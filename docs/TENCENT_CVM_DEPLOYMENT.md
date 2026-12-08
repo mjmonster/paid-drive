@@ -7,6 +7,10 @@ project, on a **new subdomain** of a domain whose ICP filing is already approved
 This is **not** a fresh-box install. The CVM already runs three sites; we slot
 PaidDrive in **next to them** without disturbing anything that already works.
 
+> **Short path:** for a normal deploy use [`DEPLOY.md`](DEPLOY.md) and
+> `scripts/deploy.sh`, which automate Steps 1–13 below. This runbook remains the
+> reference for the reasoning, restore and troubleshooting.
+
 > **Companion docs:** the primary-source facts behind these steps →
 > [`CVM_DEPLOYMENT_RESEARCH.md`](CVM_DEPLOYMENT_RESEARCH.md); the local dev box →
 > [`MAC_WORKSPACE_SETUP.md`](MAC_WORKSPACE_SETUP.md); what the code itself has

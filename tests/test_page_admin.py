@@ -3,7 +3,9 @@
 Run with ``python -m unittest discover -s tests -v`` from the project root.
 """
 from dataclasses import replace
+import os
 import unittest
+from unittest.mock import patch
 
 from app.config import Settings
 from app import page as pages
@@ -166,10 +168,17 @@ class AdminAccessTests(AdminHarness):
         self.start_app(replace(self.settings, admin_path=""))
         self.assertEqual(self.client.get(ADMIN).status_code, 404)
 
-    def test_admin_path_must_be_long_and_unguessable(self):
-        for bad in ("/admin", "admin-k3x9Qm2vLp7wTz", "/api/k3x9Qm2vLp7wTzqq", "/k3x9Qm2v/Lp7wTzqq", "/assets-k3x9Qm2vLp7w"):
+    def test_admin_path_must_be_unguessable_and_not_shadow_a_public_route(self):
+        for bad in ("/admin", "/ab/cd", "/api/k3x9Qm2vLp7wTzqq", "/assets-k3x9Qm2vLp7w", "/a//bcdefghij",
+                    "/abc/../defgh", "/qwerty/9137/", "/c/qwerty9137"):
             with self.subTest(bad), self.assertRaises(ValueError):
                 replace(self.settings, admin_path=bad).validate()
+
+    def test_multi_segment_admin_path_is_accepted_and_the_leading_slash_is_optional(self):
+        with patch.dict(os.environ, {"ADMIN_PATH": "qwerty/9137"}, clear=True):
+            settings = Settings.from_env()
+        self.assertEqual(settings.admin_path, "/qwerty/9137")
+        settings.validate()
 
     def test_portal_page_is_served_but_not_indexed(self):
         response = self.client.get(ADMIN)
@@ -255,6 +264,99 @@ class AdminEditingTests(AdminHarness):
         self.assertEqual(self.client.get(ADMIN + "/api/items/alpha/v1/image-5").status_code, 200)
         self.assertEqual(self.client.get("/media/alpha/v1/image-5").status_code, 403)
         self.assertEqual(len(data["collection"]["items"]), 5)
+
+
+class AdminFromEnvironmentTests(IsolatedProject):
+    """The admin account can be preset in .env, so deploying needs no CLI step."""
+
+    def login(self, username, password):
+        return self.client.post(ADMIN + "/api/login", json={"username": username, "password": password}, headers=ORIGIN)
+
+    def test_admin_from_env_is_created_at_startup_and_env_password_stays_authoritative(self):
+        settings = replace(self.settings, admin_path=ADMIN, admin_username="editor01", admin_password="first-password-123")
+        self.start_app(settings)
+        self.assertEqual(self.login("editor01", "first-password-123").status_code, 200)
+        self.start_app(replace(settings, admin_password="second-password-456"))  # restart with a changed .env
+        self.assertEqual(self.login("editor01", "first-password-123").status_code, 401)
+        self.assertEqual(self.login("editor01", "second-password-456").status_code, 200)
+        self.assertEqual(len(self.rows("SELECT id FROM admins")), 1)
+
+    def test_half_configured_or_weak_env_admin_is_refused(self):
+        for overrides in ({"admin_username": "editor01"}, {"admin_password": "long-enough-pass"},
+                          {"admin_username": "editor01", "admin_password": "short"},
+                          {"admin_username": "editor01", "admin_password": "long-enough-pass", "admin_path": ""}):
+            with self.subTest(overrides), self.assertRaises(ValueError):
+                replace(self.settings, **{"admin_path": ADMIN, **overrides}).validate()
+
+    def test_admin_password_never_appears_in_settings_repr(self):
+        settings = replace(self.settings, admin_username="editor01", admin_password="secret-value-123", zpay_key="zk-secret")
+        self.assertNotIn("secret-value-123", repr(settings))
+        self.assertNotIn("zk-secret", repr(settings))
+
+
+class PageSeedFileTests(IsolatedProject):
+    """A page committed under content/pages/ is what a fresh server starts with."""
+
+    def write_seed(self, **changes):
+        seed = pages.seed(dict(self.collections[0], creator="作者", subtitle="", description=""))
+        seed["profile"]["name"] = "豆包不是沙包"
+        seed["profile"]["avatar"] = {"file": "alpha/avatar.png"}
+        seed["contact"]["qr"] = {"file": "alpha/qr.png"}
+        seed.update(changes)
+        folder = self.content / "pages" / "alpha"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "avatar.png").write_bytes(PNG)
+        (folder / "qr.png").write_bytes(PNG + b"qr")
+        (self.content / "pages" / "alpha.json").write_text(__import__("json").dumps(seed, ensure_ascii=False), "utf-8")
+        return seed
+
+    def test_fresh_server_starts_with_the_committed_page_and_its_images(self):
+        self.write_seed()
+        self.start_app()
+        page = self.bootstrap()["page"]
+        self.assertEqual(page["profile"]["name"], "豆包不是沙包")
+        avatar = self.client.get(f"/page-media/{page['profile']['avatar']}")
+        self.assertEqual((avatar.status_code, avatar.content), (200, PNG))
+        self.buy_demo()
+        qr = self.bootstrap()["page"]["contact"]["qr"]
+        self.assertEqual(self.other_client().get(f"/page-media/{qr}").status_code, 403)  # contact QR stays private
+
+    def test_admin_edits_survive_a_restart_with_the_seed_still_present(self):
+        self.write_seed()
+        self.start_app(replace(self.settings, admin_path=ADMIN, admin_username="owner", admin_password="long-enough-pass"))
+        csrf = self.client.post(ADMIN + "/api/login", json={"username": "owner", "password": "long-enough-pass"}, headers=ORIGIN).json()["csrf_token"]
+        content = self.client.get(ADMIN + "/api/page", params={"slug": "alpha-collection"}).json()["content"]
+        content["profile"]["name"] = "改过的名字"
+        self.client.put(ADMIN + "/api/page", params={"slug": "alpha-collection"}, json={"content": content},
+                        headers={"X-CSRF-Token": csrf, **ORIGIN})
+        self.start_app()
+        self.assertEqual(self.bootstrap()["page"]["profile"]["name"], "改过的名字")
+        self.assertEqual(len(self.rows("SELECT id FROM page_media")), 2)  # not re-imported
+
+    def test_a_broken_seed_stops_startup_with_a_reason(self):
+        for label, changes in (("paid image in free post", {"posts": [{"locked": False, "items": ["image-5"]}]}),
+                               ("missing file", {"cover": {"image": {"file": "alpha/nope.png"}}}),
+                               ("escaping path", {"cover": {"image": {"file": "../collections.json"}}})):
+            with self.subTest(label):
+                self.write_seed(**changes)
+                with self.assertRaises(ValueError):
+                    self.start_app(replace(self.settings, database_path=self.root / f"{label}.sqlite3"))
+
+    def test_export_writes_a_seed_that_a_fresh_server_reproduces(self):
+        self.write_seed()
+        self.start_app()
+        before = self.bootstrap()["page"]
+        (self.content / "pages" / "alpha.json").unlink()
+        import shutil
+        shutil.rmtree(self.content / "pages" / "alpha")
+        with self.app.state.db.connection() as con:
+            pages.export_seed(con, self.app.state.catalog.get("alpha"), self.content)
+        self.start_app(replace(self.settings, database_path=self.root / "fresh.sqlite3"))
+        after = self.bootstrap()["page"]
+        strip = lambda p: {k: v for k, v in p.items() if k not in {"profile", "contact", "payer_count"}}
+        self.assertEqual(strip(before), strip(after))
+        self.assertEqual(after["profile"]["name"], "豆包不是沙包")
+        self.assertEqual(self.client.get(f"/page-media/{after['profile']['avatar']}").content, PNG)
 
 
 class AdminAccountTests(IsolatedProject):

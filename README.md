@@ -100,6 +100,8 @@ python scripts/import_collection.py /Users/mewtwo/Images --slug my-collection --
 
 ## 使用 Docker 部署到 CVM
 
+**最短路径：**按 [docs/DEPLOY.md](docs/DEPLOY.md) 五步完成，服务器上只需运行 `scripts/deploy.sh check / install / https`，之后用 `update`、`backup`、`status` 日常维护。下文及详细手册保留作原理说明和排错参考。
+
 完整操作顺序见 [腾讯云 CVM 与子域名详细部署手册](docs/TENCENT_CVM_DEPLOYMENT.md)。下文只概述本项目配置。使用前需要与足球分析器实际使用的 Docker/Compose、反向代理、域名和 TLS 配置核对。PaidDrive 使用独立的应用目录和代理站点配置。
 
 默认服务只监听宿主机的 **127.0.0.1:8091**，由 nginx 或已有反向代理将公开子域名转发到该端口。SQLite 数据库持久化在 `./data`，合集文件从 `./content` 以只读方式挂载。此 MVP 使用一个应用工作进程。
@@ -179,12 +181,16 @@ docker compose up -d --build --force-recreate
 
 公开页面为个人主页样式：封面、头像与简介、价格卡、动态时间线（免费动态与上锁动态）、吸底栏。一次付款解锁所有上锁动态，并显示“联系方式”卡片（微信号、二维码、备注）。价格卡上的解锁人数来自真实的已付款、未撤销订单，可在后台关闭。
 
-后台地址由 `.env` 中的 `ADMIN_PATH` 决定（`/` 加 16–64 位随机字符），不设置则后台完全不存在。登录 Cookie 只在该路径下发送。创建账号：
+后台地址由 `.env` 中的 `ADMIN_PATH` 决定（8–64 位字母、数字、`-`、`_`，可用 `/` 分段，如 `abcdef/123`），不设置则后台完全不存在。登录 Cookie 只在该路径下发送。
+
+最简单的方式是在 `.env` 中同时设置 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`：应用启动时自动创建该账号；之后修改 `.env` 中的密码并重建容器，即会更新密码并登出旧会话。仓库是公开的，这三个值只写在服务器的 `.env` 里，不要提交。也可以用命令行创建：
 
 ```bash
 python -m app.admin create-admin --username owner      # 交互输入密码（至少 12 位）
 python -m app.admin set-password --username owner      # 改密码，同时登出所有后台会话
 ```
+
+**初始页面随代码一起发布。**`content/pages/<合集 id>.json` 及同名文件夹中的图片是每个合集的初始页面：全新的服务器第一次启动时自动导入；之后管理员在后台的修改保存在数据库中，重新部署不会覆盖。想把后台改好的页面固定为新的初始版本，在 Mac 上运行 `python -m app.admin export-page --slug <slug>`，再提交生成的文件。仓库是公开的：付费内容（联系方式卡片、付费正文、私密二维码）若写进初始页面，任何人都能在仓库中看到，真实的微信号和二维码请只在后台填写。
 
 登录后直接在页面上点击文字修改，点击图片更换，动态可增删、排序、上锁和选图；点“保存”后公开页立即更新。免费动态只能放免费预览图片；联系方式二维码为私密图片，只有付款后才能访问。编辑内容和上传的图片保存在 SQLite（`pages`、`page_media` 表），随数据库一起备份。
 

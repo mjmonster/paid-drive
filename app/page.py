@@ -249,3 +249,79 @@ def sniff_image(data: bytes):
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return next((mime for magic, mime in IMAGE_SIGNATURES if data.startswith(magic)), None)
+
+
+# ---- committed starting page (content/pages/<collection id>.json) ----------
+# Image slots hold {"file": "<collection id>/<name>.<ext>"} relative to content/pages/.
+# It is imported once, when the collection has no saved page; later admin edits
+# live in the database and are never overwritten by a redeploy.
+
+MEDIA_SLOTS = ((("cover", "image"), "public"), (("profile", "avatar"), "public"),
+               (("profile", "side_button", "image"), "public"), (("contact", "qr"), "private"))
+_EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+
+def _get(node, path):
+    for key in path:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node
+
+
+def _put(node, path, value):
+    for key in path[:-1]:
+        node = node.setdefault(key, {})
+    node[path[-1]] = value
+
+
+def _seed_image(pages_root, relative):
+    root = pages_root.resolve()
+    path = (root / str(relative or "")).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError(f"page image not found inside content/pages: {relative}")
+    data = path.read_bytes()
+    mime = sniff_image(data) if len(data) <= MAX_UPLOAD_BYTES else None
+    if not mime:
+        raise ValueError(f"page image must be JPG, PNG, WebP or GIF up to 4 MB: {relative}")
+    return mime, data
+
+
+def import_seed(db, collection, content_root) -> bool:
+    pages_root = content_root / "pages"
+    seed_file = pages_root / f"{collection['id']}.json"
+    if not seed_file.is_file():
+        return False
+    with db.transaction() as con:
+        if con.execute("SELECT 1 FROM pages WHERE collection_id=?", (collection["id"],)).fetchone():
+            return False
+        raw = json.loads(seed_file.read_text("utf-8"))
+        kinds = {}
+        for path, kind in MEDIA_SLOTS:
+            ref = _get(raw, path)
+            if isinstance(ref, dict):
+                mime, data = _seed_image(pages_root, ref.get("file"))
+                media_id = uuid.uuid4().hex
+                con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)",
+                            (media_id, collection["id"], kind, mime, data, now()))
+                kinds[media_id] = kind
+                _put(raw, path, media_id)
+        store(con, collection["id"], validate(raw, collection, kinds))  # ValueError rolls everything back
+    return True
+
+
+def export_seed(con, collection, content_root):
+    """Write the collection's current page (text + images) as its committed starting page."""
+    cid = collection["id"]
+    out = deepcopy(load(con, collection))
+    folder = content_root / "pages" / cid
+    folder.mkdir(parents=True, exist_ok=True)
+    for path, _kind in MEDIA_SLOTS:
+        media_id = _get(out, path)
+        if not media_id:
+            continue
+        row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
+        name = "-".join(path) + _EXTENSIONS[row["mime"]]
+        (folder / name).write_bytes(row["data"])
+        _put(out, path, {"file": f"{cid}/{name}"})
+    target = content_root / "pages" / f"{cid}.json"
+    target.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", "utf-8")
+    return target

@@ -22,10 +22,21 @@ def main():
         p = sub.add_parser(command, help=text)
         p.add_argument("--username", required=True)
         p.add_argument("--password-stdin", action="store_true", help="Read the password from standard input instead of prompting")
+    export = sub.add_parser("export-page", help="Write a collection's current page and images to content/pages/ (commit them as the starting page)")
+    export.add_argument("--slug", required=True)
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.validate()
     db = Database(settings.database_path)
+    if args.command == "export-page":
+        from .catalog import Catalog
+        from .page import export_seed
+        collection = Catalog(settings.content_root, db).for_slug(args.slug)
+        if not collection:
+            parser.error("No collection with that slug")
+        with db.connection() as con:
+            print("Wrote", export_seed(con, collection, settings.content_root))
+        return
     if args.command in {"create-admin", "set-password"}:
         if args.password_stdin:
             password = sys.stdin.readline().rstrip("\n")

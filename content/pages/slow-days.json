@@ -1,0 +1,120 @@
+{
+  "price_cents": 6800,
+  "cover": {
+    "kicker": "豆包不是沙包 · 2026",
+    "status": "最近在线",
+    "title": "双马尾少女<br>日常碎片",
+    "subtitle": "抖音 12.8w 粉（占位符） · 每天都发",
+    "image": {
+      "file": "slow-days/cover-image.jpg"
+    }
+  },
+  "profile": {
+    "name": "豆包不是沙包",
+    "handle": "",
+    "bio": "抖音二次元区的小透明，<b>双马尾是本体的那种</b>。爱拍小裙子、小袜子、还有走路时的影子。抖音私信发不了收款码，所以把日常都挪到这儿来讲啦～",
+    "tags": [
+      "#双马尾",
+      "#闲置出售",
+      "#语音聊天",
+      "#二次元",
+      "#脚控",
+      "#已成年"
+    ],
+    "avatar": {
+      "file": "slow-days/profile-avatar.jpg"
+    },
+    "side_button": {
+      "label": "抖音",
+      "image": {
+        "file": "slow-days/profile-side_button-image.jpg"
+      }
+    },
+    "unlock_label": "解锁微信"
+  },
+  "offer": {
+    "eyebrow": "门槛费",
+    "title": "想加我微信的，<em>先过个门槛</em>",
+    "desc": "不是卖课呀，就是怕被顺手加。付完这儿直接出二维码～",
+    "line": "每天 1-3 条日常 · 微信能跟我讲话",
+    "price_note": "一次付清",
+    "tag": "付完不退",
+    "button": "付门槛，进我朋友圈",
+    "show_count": true,
+    "count_label": "个好友已过",
+    "count_text": "1,284 个好友已过（占位符）",
+    "dock_button": "付门槛"
+  },
+  "feed": {
+    "title": "我的朋友圈",
+    "note": "每天都会发",
+    "lock_button": "付个门槛看全文"
+  },
+  "checkout": {
+    "title": "付个门槛，加我微信",
+    "subtitle": "68 块，不是买课，是筛掉顺手加的",
+    "note": "过门不退哦，想清楚呀"
+  },
+  "posts": [
+    {
+      "id": "p-67b66d5094eb",
+      "time": "今天 08:42",
+      "text": "今天这组双马尾是歪的，被摄影师笑了半天。裙子是新买的，吊牌还没舍得剪。<b>下午再发九宫格</b>～",
+      "locked": false,
+      "hidden_text": "",
+      "items": [
+        "01",
+        "02",
+        "03"
+      ],
+      "note": ""
+    },
+    {
+      "id": "p-c80b07ef657e",
+      "time": "昨天 22:10",
+      "text": "有人问我，为什么好看的照片都只发在朋友圈。说个实话：公开的地方，装不下真实的我呀。",
+      "locked": true,
+      "hidden_text": "朋友圈里是另一个我：素颜、发呆、半夜突然想吃火锅、被妈妈念叨半天。还有一组我自己特别喜欢、但一直没敢放出来的照片……",
+      "items": [],
+      "note": "这条 3,102 人已过（占位符）"
+    },
+    {
+      "id": "p-bf6eda26fc32",
+      "time": "12-06 18:20",
+      "text": "下午没课，沿着河慢慢走了一圈。风把双马尾吹得乱七八糟，但我还是拍了十七张。",
+      "locked": false,
+      "hidden_text": "",
+      "items": [],
+      "note": ""
+    },
+    {
+      "id": "p-8a4d2b3c4a33",
+      "time": "12-05 09:05",
+      "text": "第一次收到陌生人寄来的信，拆的时候手都在抖。里面夹了一张我视频的截图，还有一枚硬币，说<b>“攒着给你买裙子”</b>。",
+      "locked": false,
+      "hidden_text": "",
+      "items": [],
+      "note": ""
+    },
+    {
+      "id": "p-c31d6923b306",
+      "time": "12-04 23:48",
+      "text": "把旧手机里的照片全导出来了，整整三万张。原来我这么爱拍自己呀。",
+      "locked": false,
+      "hidden_text": "",
+      "items": [],
+      "note": ""
+    }
+  ],
+  "contact": {
+    "title": "好啦，二维码在这",
+    "subtitle": "备注「已过门槛」，我通过你～",
+    "wechat_id": "ayu_daily",
+    "qr": null,
+    "notes": "· 加我的时候备注「已过门槛」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
+  },
+  "footer": {
+    "title": "豆包不是沙包 · 个人主页",
+    "text": "这儿是我的个人日常记录，不是课程也不是服务<br>© 2026"
+  }
+}
