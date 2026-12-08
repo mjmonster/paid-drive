@@ -1,10 +1,15 @@
 from dataclasses import dataclass
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+RESERVED_PREFIXES = ("admin", "api", "assets", "media", "files", "page-media", "payment", "recover",
+                     "verify", "support", "health", "login", "favicon")
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,7 @@ class Settings:
     session_days: int = 90
     support_qr_path: Path | None = None
     run_background_jobs: bool = True
+    admin_path: str = ""
 
     @classmethod
     def from_env(cls):
@@ -51,6 +57,7 @@ class Settings:
             zpay_pay_type=os.getenv("ZPAY_PAY_TYPE", "alipay").lower(),
             session_days=int(os.getenv("SESSION_DAYS", "90")),
             support_qr_path=Path(os.environ["SUPPORT_QR_PATH"]) if os.getenv("SUPPORT_QR_PATH") else None,
+            admin_path=os.getenv("ADMIN_PATH", "").strip(),
         )
 
     def validate(self):
@@ -81,6 +88,11 @@ class Settings:
                 raise ValueError("SMTP_HOST and SMTP_FROM are required for SMTP email")
             if not self.smtp_starttls and self.smtp_port != 465:
                 raise ValueError("SMTP must use STARTTLS, or port 465 for implicit TLS")
+        if self.admin_path:
+            # One unguessable path segment; must not shadow or resemble a public route.
+            segment = self.admin_path[1:].lower()
+            if not re.fullmatch(r"/[A-Za-z0-9_-]{16,64}", self.admin_path) or segment.startswith(RESERVED_PREFIXES):
+                raise ValueError("ADMIN_PATH must be '/' plus 16-64 random letters, digits, '-' or '_'")
         if self.support_qr_path and not self.support_qr_path.is_file():
             raise ValueError("SUPPORT_QR_PATH does not point to a file")
 

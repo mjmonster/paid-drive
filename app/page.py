@@ -1,0 +1,251 @@
+"""The editable profile page shown for a collection.
+
+Pure content rules (seed, validate, sanitise, project for a viewer) plus the few
+SQLite reads/writes they need. HTTP concerns live in main.py / admin_web.py.
+
+Content is stored as JSON keyed by collection id. Images uploaded for the page
+are referenced by media id; collection images by item id. A *free* post may only
+show the collection's free-preview items, so the existing media permission check
+(preview index or purchase) stays the single gate for paid originals.
+"""
+from copy import deepcopy
+from html import escape
+from html.parser import HTMLParser
+import json
+import re
+import uuid
+
+from .access import now
+
+SHORT, LINE, RICH = 40, 200, 3000
+MAX_POSTS, MAX_ITEMS, MAX_TAGS = 50, 9, 12
+MAX_PRICE_CENTS = 100_000_000
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+class _RichText(HTMLParser):
+    """Rebuilds markup from tokens: only <b>, <em> and <br> survive, text is escaped."""
+    INLINE = {"b": "b", "strong": "b", "em": "em", "i": "em"}
+    BLOCK = {"div", "p", "li"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.open = [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.INLINE:
+            name = self.INLINE[tag]
+            self.out.append(f"<{name}>")
+            self.open.append(name)
+        elif tag == "br" or (tag in self.BLOCK and self.out):
+            self.out.append("<br>")
+
+    def handle_startendtag(self, tag, attrs):
+        if tag == "br":
+            self.out.append("<br>")
+
+    def handle_endtag(self, tag):
+        name = self.INLINE.get(tag)
+        if name in self.open:
+            while self.open:
+                closing = self.open.pop()
+                self.out.append(f"</{closing}>")
+                if closing == name:
+                    break
+
+    def handle_data(self, data):
+        self.out.append(escape(_CONTROL.sub("", data), quote=False))
+
+    def result(self):
+        self.close()
+        self.out.extend(f"</{name}>" for name in reversed(self.open))
+        text = "".join(self.out)
+        return re.sub(r"^(?:<br>)+|(?:<br>)+$", "", text)
+
+
+def sanitize_rich(value) -> str:
+    parser = _RichText()
+    parser.feed(str(value or ""))
+    return parser.result()
+
+
+def _plain(value, limit, label):
+    text = _CONTROL.sub("", str(value or "")).strip()
+    if len(text) > limit:
+        raise ValueError(f"{label}太长了（最多 {limit} 个字）。")
+    return text
+
+
+def _rich(value, limit, label):
+    text = sanitize_rich(value)
+    if len(text) > limit:
+        raise ValueError(f"{label}太长了。")
+    return text
+
+
+def seed(collection) -> dict:
+    """Starting content for a collection that has never been edited."""
+    items = [item["id"] for item in collection["items"]]
+    free, paid = items[:collection["preview_count"]], items[collection["preview_count"]:]
+    name = collection.get("creator") or collection["title"]
+    posts = [{"id": "p-free", "time": "", "text": "先看看这几张。", "locked": False, "hidden_text": "", "items": free}]
+    for start in range(0, len(paid), MAX_ITEMS):
+        chunk = paid[start:start + MAX_ITEMS]
+        posts.append({"id": f"p-paid-{start // MAX_ITEMS + 1}", "time": "", "text": f"还有 {len(chunk)} 张，付款后解锁。",
+                      "locked": True, "hidden_text": "", "items": chunk})
+    return {
+        "price_cents": collection["price_cents"],
+        "cover": {"kicker": name, "status": "持续更新", "title": escape(collection["title"]),
+                  "subtitle": collection.get("subtitle") or "", "image": None},
+        "profile": {"name": name, "handle": "原创图片合集", "bio": escape(collection.get("description") or ""),
+                    "tags": [], "avatar": None, "side_button": {"label": "", "image": None}, "unlock_label": "解锁"},
+        "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>",
+                  "desc": "付款后可反复查看和下载，无需注册。", "line": "", "price_note": "一次付清",
+                  "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
+                  "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
+        "feed": {"title": "最新动态", "note": "", "lock_button": "解锁查看"},
+        "checkout": {"title": "解锁全部内容", "subtitle": "付款后可反复查看和下载。", "note": "付款后立即解锁"},
+        "posts": posts,
+        "contact": {"title": "联系方式", "subtitle": "", "wechat_id": "", "qr": None, "notes": ""},
+        "footer": {"title": name, "text": "© 2026"},
+    }
+
+
+def _media(value, kinds, want, label):
+    if value in (None, ""):
+        return None
+    if value not in kinds:
+        raise ValueError(f"{label}图片不存在，请重新上传。")
+    if kinds[value] != want:
+        raise ValueError(f"{label}需要{'公开' if want == 'public' else '私密'}图片，请重新上传。")
+    return value
+
+
+def validate(content, collection, media_kinds) -> dict:
+    """Return a clean copy of editor-submitted content, or raise ValueError (Chinese message)."""
+    if not isinstance(content, dict):
+        raise ValueError("页面内容格式不正确。")
+    get = lambda key: content.get(key) if isinstance(content.get(key), dict) else {}
+    cover, profile, offer, feed, contact, footer, checkout = (get(k) for k in ("cover", "profile", "offer", "feed", "contact", "footer", "checkout"))
+    price = content.get("price_cents")
+    if type(price) is not int or not 1 <= price <= MAX_PRICE_CENTS:
+        raise ValueError("价格需在 0.01 元到 100 万元之间。")
+    tags = profile.get("tags") or []
+    if not isinstance(tags, list) or len(tags) > MAX_TAGS:
+        raise ValueError(f"标签最多 {MAX_TAGS} 个。")
+    side = profile.get("side_button") if isinstance(profile.get("side_button"), dict) else {}
+
+    index = {item["id"]: i for i, item in enumerate(collection["items"])}
+    posts_in = content.get("posts") or []
+    if not isinstance(posts_in, list) or len(posts_in) > MAX_POSTS:
+        raise ValueError(f"动态最多 {MAX_POSTS} 条。")
+    posts, seen = [], set()
+    for number, post in enumerate(posts_in, 1):
+        if not isinstance(post, dict):
+            raise ValueError("动态格式不正确。")
+        items = post.get("items") or []
+        if not isinstance(items, list) or len(items) > MAX_ITEMS or len(set(map(str, items))) != len(items):
+            raise ValueError(f"第 {number} 条动态最多放 {MAX_ITEMS} 张不重复的图片。")
+        for item in items:
+            if item not in index:
+                raise ValueError(f"第 {number} 条动态里有一张图片已不在合集中。")
+        locked = post.get("locked") is True
+        if not locked and any(index[item] >= collection["preview_count"] for item in items):
+            raise ValueError(f"第 {number} 条是免费动态，只能放免费预览图片；付费图片请放进上锁的动态。")
+        post_id = str(post.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", post_id) or post_id in seen:
+            post_id = "p-" + uuid.uuid4().hex[:12]
+        seen.add(post_id)
+        posts.append({"id": post_id, "time": _plain(post.get("time"), SHORT, "动态时间"),
+                      "text": _rich(post.get("text"), RICH, "动态正文"), "locked": locked,
+                      "hidden_text": _rich(post.get("hidden_text"), RICH, "付费正文"), "items": list(items),
+                      "note": _plain(post.get("note"), SHORT, "上锁动态小字")})
+
+    return {
+        "price_cents": price,
+        "cover": {"kicker": _plain(cover.get("kicker"), SHORT, "封面小字"), "status": _plain(cover.get("status"), SHORT, "封面状态"),
+                  "title": _rich(cover.get("title"), LINE, "封面标题"), "subtitle": _plain(cover.get("subtitle"), LINE, "封面副标题"),
+                  "image": _media(cover.get("image"), media_kinds, "public", "封面")},
+        "profile": {"name": _plain(profile.get("name"), SHORT, "名字"), "handle": _plain(profile.get("handle"), SHORT, "名字下方小字"),
+                    "bio": _rich(profile.get("bio"), RICH, "简介"),
+                    "tags": [t for t in (_plain(t, 20, "标签") for t in tags) if t],
+                    "avatar": _media(profile.get("avatar"), media_kinds, "public", "头像"),
+                    "side_button": {"label": _plain(side.get("label"), 12, "头像旁按钮"),
+                                    "image": _media(side.get("image"), media_kinds, "public", "头像旁按钮")},
+                    "unlock_label": _plain(profile.get("unlock_label"), 12, "头像旁解锁按钮") or "解锁"},
+        "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
+                  "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
+                  "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
+                  "button": _plain(offer.get("button"), 20, "按钮文字") or "解锁", "show_count": offer.get("show_count") is not False,
+                  "count_label": _plain(offer.get("count_label"), 12, "解锁人数文字") or "人已解锁",
+                  "count_text": _plain(offer.get("count_text"), SHORT, "价格卡人数文字"),
+                  "dock_button": _plain(offer.get("dock_button"), 12, "底栏按钮") or "解锁"},
+        "feed": {"title": _plain(feed.get("title"), SHORT, "动态标题"), "note": _plain(feed.get("note"), SHORT, "动态备注"),
+                 "lock_button": _plain(feed.get("lock_button"), 16, "上锁动态按钮") or "解锁查看"},
+        "checkout": {"title": _plain(checkout.get("title"), SHORT, "付款弹窗标题") or "解锁全部内容",
+                     "subtitle": _plain(checkout.get("subtitle"), LINE, "付款弹窗说明"),
+                     "note": _plain(checkout.get("note"), LINE, "付款弹窗提示")},
+        "posts": posts,
+        "contact": {"title": _plain(contact.get("title"), SHORT, "联系方式标题"), "subtitle": _plain(contact.get("subtitle"), LINE, "联系方式说明"),
+                    "wechat_id": _plain(contact.get("wechat_id"), 64, "微信号"),
+                    "qr": _media(contact.get("qr"), media_kinds, "private", "联系方式二维码"),
+                    "notes": _rich(contact.get("notes"), RICH, "联系方式备注")},
+        "footer": {"title": _plain(footer.get("title"), SHORT, "页脚标题"), "text": _rich(footer.get("text"), LINE, "页脚文字")},
+    }
+
+
+def for_viewer(content, collection, unlocked: bool, payer_count: int) -> dict:
+    """What a browser may see: paid text, paid image ids and the contact card only after purchase."""
+    view = deepcopy(content)
+    present = {item["id"] for item in collection["items"]}
+    for post in view["posts"]:
+        post["items"] = [item for item in post["items"] if item in present]
+        if post["locked"] and not unlocked:
+            post["locked_count"] = len(post["items"])
+            post["items"] = []
+            del post["hidden_text"]
+    if not unlocked:
+        view["contact"] = None
+    view["payer_count"] = payer_count if view["offer"]["show_count"] else None
+    # Free text set by the admin; "{n}" stands for the real number of paid, unrevoked orders.
+    view["offer"]["count_text"] = view["offer"].get("count_text", "").replace("{n}", f"{payer_count:,}")
+    return view
+
+
+# ---- storage -------------------------------------------------------------
+
+def load(con, collection) -> dict:
+    row = con.execute("SELECT content_json FROM pages WHERE collection_id=?", (collection["id"],)).fetchone()
+    return json.loads(row["content_json"]) if row else seed(collection)
+
+
+def store(con, collection_id, content):
+    con.execute("INSERT INTO pages(collection_id,content_json,updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(collection_id) DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
+                (collection_id, json.dumps(content, ensure_ascii=False), now()))
+
+
+def price_cents(con, collection) -> int:
+    return load(con, collection)["price_cents"]
+
+
+def media_kinds(con, collection_id) -> dict:
+    return {r["id"]: r["kind"] for r in con.execute("SELECT id,kind FROM page_media WHERE collection_id=?", (collection_id,))}
+
+
+def payer_count(con, collection_id, mode) -> int:
+    return con.execute("SELECT COUNT(*) FROM purchases p JOIN orders o ON o.id=p.order_id "
+                       "WHERE p.collection_id=? AND o.mode=? AND o.status='paid' AND p.revoked_at IS NULL",
+                       (collection_id, mode)).fetchone()[0]
+
+
+IMAGE_SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
+                    (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+
+
+def sniff_image(data: bytes):
+    """Trust the bytes, never the declared type. SVG and HTML are refused."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return next((mime for magic, mime in IMAGE_SIGNATURES if data.startswith(magic)), None)

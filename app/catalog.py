@@ -89,6 +89,9 @@ class Catalog:
             row = con.execute("SELECT manifest_json FROM collection_versions WHERE collection_id=? AND version=?", (collection_id, version)).fetchone()
         return json.loads(row["manifest_json"]) if row else None
 
+    def all_current(self):
+        return list(self.current.values())
+
     def for_slug(self, slug: str | None):
         if not slug:
             return next(iter(self.current.values()))

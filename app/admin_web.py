@@ -1,0 +1,176 @@
+"""The admin portal: login and the inline page editor.
+
+Every route lives under ``settings.admin_path`` (an unguessable segment from
+.env); with no ADMIN_PATH nothing here is registered and the portal does not
+exist. The admin cookie is scoped to that path, so browsers never send it to
+the public site, and buyer sessions grant nothing here.
+"""
+import hmac
+from pathlib import Path
+import uuid
+
+from fastapi import HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import auth, page as pages
+from .access import audit, now
+
+ADMIN_STATIC = Path(__file__).resolve().parent / "admin_static"
+COOKIE = "paiddrive_admin"
+NOINDEX = {"X-Robots-Tag": "noindex, nofollow, noarchive"}
+SANDBOX = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+
+
+class PageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: dict
+
+
+def register(application, *, settings, db, catalog, limit, check_origin):
+    base = settings.admin_path
+    if not base:
+        return
+
+    def client_ip(request):
+        return request.client.host if request.client else "unknown"
+
+    def current_admin(request, write=False):
+        session = auth.session_for(db, request.cookies.get(COOKIE, ""))
+        if not session:
+            raise HTTPException(401, "请先登录。")
+        if write:
+            supplied = request.headers.get("x-csrf-token", "")
+            if not supplied or not hmac.compare_digest(supplied, session["csrf_token"]):
+                raise HTTPException(403, "请刷新页面后重试。")
+            check_origin(request)
+        return session
+
+    def collection_for(slug):
+        collection = catalog.for_slug(slug)
+        if not collection:
+            raise HTTPException(404, "未找到这个合集。")
+        return collection
+
+    def static(name, media_type):
+        return FileResponse(ADMIN_STATIC / name, media_type=media_type, headers=NOINDEX)
+
+    portal_html = (ADMIN_STATIC / "admin.html").read_text("utf-8").replace("__BASE__", base)
+
+    @application.get(base, include_in_schema=False)
+    def portal():
+        return HTMLResponse(portal_html, headers=NOINDEX)
+
+    @application.get(base + "/editor.js", include_in_schema=False)
+    def editor_js():
+        return static("editor.js", "text/javascript")
+
+    @application.get(base + "/editor.css", include_in_schema=False)
+    def editor_css():
+        return static("editor.css", "text/css")
+
+    @application.post(base + "/api/login", include_in_schema=False)
+    def login(payload: LoginRequest, request: Request):
+        check_origin(request)
+        limit("admin-login-ip:" + client_ip(request), 30, 900)
+        limit("admin-login-user:" + payload.username.lower(), 10, 900)
+        admin = auth.authenticate(db, payload.username, payload.password)
+        if not admin:
+            raise HTTPException(401, "用户名或密码不正确。")
+        raw, csrf = auth.open_session(db, admin["id"])
+        with db.transaction() as con:
+            audit(con, "admin_login", admin["username"])
+        response = JSONResponse({"username": admin["username"], "csrf_token": csrf}, headers=NOINDEX)
+        response.set_cookie(COOKIE, raw, max_age=auth.SESSION_SECONDS, path=base, httponly=True,
+                            secure=settings.app_mode == "live", samesite="strict")
+        return response
+
+    @application.post(base + "/api/logout", include_in_schema=False)
+    def logout(request: Request):
+        current_admin(request, write=True)
+        auth.close_session(db, request.cookies.get(COOKIE, ""))
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(COOKIE, path=base)
+        return response
+
+    @application.get(base + "/api/me", include_in_schema=False)
+    def me(request: Request):
+        session = current_admin(request)
+        return {"username": session["username"], "csrf_token": session["csrf_token"]}
+
+    @application.get(base + "/api/page", include_in_schema=False)
+    def get_page(request: Request, slug: str | None = None):
+        current_admin(request)
+        collection = collection_for(slug)
+        with db.connection() as con:
+            content = pages.load(con, collection)
+            count = pages.payer_count(con, collection["id"], settings.app_mode)
+        items = [{"id": item["id"], "title": item["title"], "width": item["width"], "height": item["height"],
+                  "is_preview": index < collection["preview_count"],
+                  "url": f"{base}/api/items/{collection['id']}/{collection['version']}/{item['id']}"}
+                 for index, item in enumerate(collection["items"])]
+        return {"content": content, "payer_count": count, "mode": settings.app_mode,
+                "collection": {"id": collection["id"], "slug": collection["slug"], "version": collection["version"],
+                               "title": collection["title"], "currency": collection["currency"],
+                               "preview_count": collection["preview_count"], "items": items},
+                "collections": [{"slug": c["slug"], "title": c["title"]} for c in catalog.all_current()]}
+
+    @application.put(base + "/api/page", include_in_schema=False)
+    def put_page(payload: PageRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            try:
+                clean = pages.validate(payload.content, collection, pages.media_kinds(con, collection["id"]))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            pages.store(con, collection["id"], clean)
+            audit(con, "page_edited", f"{collection['id']} by {session['username']}")
+        return {"content": clean}
+
+    @application.post(base + "/api/uploads", include_in_schema=False)
+    async def upload(request: Request, slug: str | None = None, kind: str = "public"):
+        current_admin(request, write=True)
+        limit("admin-upload:" + client_ip(request), 120, 3600)
+        if kind not in {"public", "private"}:
+            raise HTTPException(422, "图片类型不正确。")
+        collection = collection_for(slug)
+        data = await request.body()
+        if len(data) > pages.MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "图片不能超过 4 MB。")
+        mime = pages.sniff_image(data)
+        if not mime:
+            raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
+        media_id = uuid.uuid4().hex
+        with db.transaction() as con:
+            con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)",
+                        (media_id, collection["id"], kind, mime, data, now()))
+        return {"id": media_id, "kind": kind, "url": f"{base}/api/page-media/{media_id}"}
+
+    @application.get(base + "/api/page-media/{media_id}", include_in_schema=False)
+    def admin_media(media_id: str, request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "未找到这张图片。")
+        return Response(row["data"], media_type=row["mime"], headers={"Content-Security-Policy": SANDBOX})
+
+    @application.get(base + "/api/items/{collection_id}/{version}/{item_id}", include_in_schema=False)
+    def admin_item(collection_id: str, version: str, item_id: str, request: Request):
+        current_admin(request)
+        collection = catalog.get(collection_id, version)
+        item = next((i for i in (collection or {}).get("items", []) if i["id"] == item_id), None)
+        if not item:
+            raise HTTPException(404, "未找到这张图片。")
+        try:
+            path = catalog.checked_file(item)
+        except (FileNotFoundError, ValueError):
+            raise HTTPException(410, "图片暂不可用。") from None
+        return FileResponse(path, headers={"Content-Security-Policy": SANDBOX})
