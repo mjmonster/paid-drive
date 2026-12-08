@@ -65,9 +65,16 @@ class Notification(NamedTuple):
 
 
 class OrderStatus(NamedTuple):
-    """Result of ``api.php?act=order``: ZPay reports only paid (1) or unpaid (0)."""
+    """Result of ``api.php?act=order``: ZPay reports only paid (1) or unpaid (0).
+
+    ``paid`` is true only for status 1 on *our* merchant ID. ``reference`` and
+    ``cents`` are echoed back so the caller can match them against its own order,
+    as the notify path does; ``cents`` is ``None`` when ``money`` is unusable.
+    """
     paid: bool
     trade_no: str | None
+    reference: str | None = None
+    cents: int | None = None
 
 
 class ZPay:
@@ -113,7 +120,13 @@ class ZPay:
             raise PaymentError("支付平台暂时无法连接。") from None
         if not isinstance(body, dict) or str(body.get("code")) != "1":
             raise PaymentError("支付平台未能查询这笔订单。")
-        return OrderStatus(str(body.get("status")) == "1", str(body.get("trade_no") or "") or None)
+        try:
+            cents = parse_cents(body["money"]) if body.get("money") not in (None, "") else None
+        except PaymentError:
+            cents = None
+        ours = str(body.get("pid") or "") == self.settings.zpay_pid
+        return OrderStatus(ours and str(body.get("status")) == "1", str(body.get("trade_no") or "") or None,
+                           str(body.get("out_trade_no") or "") or None, cents)
 
     def parse_notify(self, values) -> Notification:
         signature = str(values.get("sign") or "")

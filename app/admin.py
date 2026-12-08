@@ -1,8 +1,11 @@
 """Local operator tools. No administrative endpoints are exposed over HTTP."""
 import argparse
+import getpass
 import json
+import sys
 
 from .access import audit, enqueue_link, now
+from .auth import create_admin, set_password
 from .config import Settings
 from .db import Database
 
@@ -15,10 +18,27 @@ def main():
     for command in ("restore", "revoke"):
         p = sub.add_parser(command)
         p.add_argument("--reference", required=True)
+    for command, text in (("create-admin", "Create the page-editor login"), ("set-password", "Change an admin password (signs out its sessions)")):
+        p = sub.add_parser(command, help=text)
+        p.add_argument("--username", required=True)
+        p.add_argument("--password-stdin", action="store_true", help="Read the password from standard input instead of prompting")
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.validate()
     db = Database(settings.database_path)
+    if args.command in {"create-admin", "set-password"}:
+        if args.password_stdin:
+            password = sys.stdin.readline().rstrip("\n")
+        else:
+            password = getpass.getpass("Password (12+ characters): ")
+            if getpass.getpass("Repeat password: ") != password:
+                parser.error("Passwords do not match")
+        try:
+            (create_admin if args.command == "create-admin" else set_password)(db, args.username, password)
+        except ValueError as error:
+            parser.error(str(error))
+        print(f"Admin '{args.username}' saved." + ("" if settings.admin_path else " Set ADMIN_PATH to enable the login page."))
+        return
     with db.transaction() as con:
         if args.command == "list-orders":
             records = con.execute("SELECT o.reference,o.collection_id,o.version,o.amount_cents,o.status,o.mode,o.created_at,o.paid_at,p.revoked_at FROM orders o LEFT JOIN purchases p ON p.order_id=o.id WHERE o.mode=? ORDER BY o.created_at DESC LIMIT ?", (settings.app_mode, max(1, min(args.limit, 200)))).fetchall()

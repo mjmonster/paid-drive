@@ -147,7 +147,7 @@ ssh -L 8091:127.0.0.1:8091 your-user@your-cvm-host
 | `APP_URL` | 实际 HTTPS 站点源地址，例如 `https://drive.example.com`；不要包含路径或查询参数。 |
 | `ZPAY_BASE_URL` | 现有 ZPay 接入实际使用的 HTTPS API 基础地址；代码会追加 `submit.php` 和 `api.php`，不要填写商户后台或完整接口路径。 |
 | `ZPAY_PID`、`ZPAY_KEY` | 商户 ID 和商户密钥。 |
-| `ZPAY_PAY_TYPE` | `wxpay`（微信支付，默认）或 `alipay`（支付宝）。买家不再选择付款方式，由此项决定收银台。 |
+| `ZPAY_PAY_TYPE` | 仅支持 `alipay`（支付宝，默认），可留空。买家不选择付款方式。 |
 | `MAIL_MODE` | `smtp` 开启邮件恢复；`disabled` 关闭邮箱收集和邮件恢复。 |
 | `SMTP_HOST`、`SMTP_PORT`、`SMTP_FROM` | 邮件服务配置。 |
 | `SMTP_USER`、`SMTP_PASSWORD` | 邮件服务需要的认证信息。 |
@@ -174,6 +174,19 @@ docker compose up -d --build --force-recreate
 ```
 
 由于尚未提供商户和邮件服务配置，真实 ZPay 支付、SMTP 投递以及微信内支付回跳尚未验证。接待真实买家前，应替换图片和二维码占位内容，并在实际域名和支付通道上完成支付、再次访问、下载和邮箱恢复的完整检查。退款后还应撤销相应访问权限；退款操作本身仍由人工处理。
+
+## 页面编辑后台
+
+公开页面为个人主页样式：封面、头像与简介、价格卡、动态时间线（免费动态与上锁动态）、吸底栏。一次付款解锁所有上锁动态，并显示“联系方式”卡片（微信号、二维码、备注）。价格卡上的解锁人数来自真实的已付款、未撤销订单，可在后台关闭。
+
+后台地址由 `.env` 中的 `ADMIN_PATH` 决定（`/` 加 16–64 位随机字符），不设置则后台完全不存在。登录 Cookie 只在该路径下发送。创建账号：
+
+```bash
+python -m app.admin create-admin --username owner      # 交互输入密码（至少 12 位）
+python -m app.admin set-password --username owner      # 改密码，同时登出所有后台会话
+```
+
+登录后直接在页面上点击文字修改，点击图片更换，动态可增删、排序、上锁和选图；点“保存”后公开页立即更新。免费动态只能放免费预览图片；联系方式二维码为私密图片，只有付款后才能访问。编辑内容和上传的图片保存在 SQLite（`pages`、`page_media` 表），随数据库一起备份。
 
 ## 人工客服恢复
 

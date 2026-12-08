@@ -481,7 +481,7 @@ class LivePaymentTests(IsolatedProject):
         def reply(request):
             ref = request.url.params["out_trade_no"]
             return httpx.Response(200, json={"code": 1, "msg": "查询订单号成功！", "trade_no": trade, "out_trade_no": ref,
-                                             "type": "wxpay", "pid": self.settings.zpay_pid, "money": "12.00", "status": 1})
+                                             "type": "alipay", "pid": self.settings.zpay_pid, "money": "12.00", "status": 1})
         self.gateway_reply = reply
 
     def notification(self, order, trade="provider-payment-1", **changes):
@@ -489,7 +489,7 @@ class LivePaymentTests(IsolatedProject):
 
         cents = self.rows("SELECT amount_cents FROM orders WHERE id=?", (order["id"],))[0]["amount_cents"]
         values = {"pid": self.settings.zpay_pid, "out_trade_no": order["reference"], "trade_no": trade,
-                  "money": f"{cents // 100}.{cents % 100:02d}", "type": "wxpay",
+                  "money": f"{cents // 100}.{cents % 100:02d}", "type": "alipay",
                   "trade_status": "TRADE_SUCCESS", "sign_type": "MD5", **changes}
         values["sign"] = sign_params(values, self.settings.zpay_key)
         return values
@@ -503,7 +503,7 @@ class LivePaymentTests(IsolatedProject):
         url = urlsplit(order["pay_url"])
         self.assertEqual((url.scheme, url.netloc, url.path), ("https", "gateway.example", "/submit.php"))
         query = dict(parse_qsl(url.query))
-        self.assertEqual((query["type"], query["out_trade_no"], query["money"]), ("wxpay", order["reference"], "12.00"))
+        self.assertEqual((query["type"], query["out_trade_no"], query["money"]), ("alipay", order["reference"], "12.00"))
         self.assertEqual(self.client.get(f"/api/orders/{order['id']}").json()["pay_url"], order["pay_url"])
         self.assertEqual(self.bootstrap()["latest_order"]["pay_url"], order["pay_url"])
         self.assertEqual(self.client.get(f"/checkout/zpay/{order['id']}").status_code, 404)
@@ -533,6 +533,24 @@ class LivePaymentTests(IsolatedProject):
                 result = self.post(f"/api/orders/{order['id']}/refresh")
                 self.assertEqual(result.status_code, 200, result.text)
                 self.assertEqual(result.json()["status"], "pending")
+                self.assertFalse(self.bootstrap()["access"]["unlocked"])
+
+    def test_refresh_does_not_settle_a_paid_reply_that_disagrees_with_our_order(self):
+        # Parity with the notify path: "paid" alone is not enough; the reply must be
+        # for our merchant, our order, our amount, and name the provider trade.
+        order = self.create_order()
+        mismatches = {"wrong amount": {"money": "0.01"}, "missing amount": {"money": None},
+                      "other merchant": {"pid": "someone-else"}, "other order": {"out_trade_no": "999"},
+                      "no trade number": {"trade_no": None}}
+        for label, change in mismatches.items():
+            with self.subTest(label):
+                def reply(request, change=change):
+                    body = {"code": 1, "trade_no": "T7", "out_trade_no": order["reference"],
+                            "pid": self.settings.zpay_pid, "money": "12.00", "status": 1, **change}
+                    return httpx.Response(200, json={k: v for k, v in body.items() if v is not None})
+                self.gateway_reply = reply
+                result = self.post(f"/api/orders/{order['id']}/refresh")
+                self.assertEqual(result.json()["status"], "pending", result.text)
                 self.assertFalse(self.bootstrap()["access"]["unlocked"])
 
     def test_buying_again_reuses_the_open_order_after_checking_it_is_unpaid(self):
@@ -662,23 +680,23 @@ class ZPaySigningTests(unittest.TestCase):
         from app.payments import ZPay
         self.gateway = ZPay(Settings(app_mode="live", app_url="https://shop.example",
                                      zpay_base_url="https://gw.example", zpay_pid="1001",
-                                     zpay_key="TESTKEY", zpay_pay_type="wxpay"))
+                                     zpay_key="TESTKEY", zpay_pay_type="alipay"))
 
     def test_pay_url_is_a_signed_submit_get_with_raw_values_signed_and_url_encoded(self):
         url = urlsplit(self.gateway.pay_url("R20261118001", 1200, "Alpha 合集 & more"))
         self.assertEqual((url.scheme, url.netloc, url.path), ("https", "gw.example", "/submit.php"))
         self.assertEqual(dict(parse_qsl(url.query)), {
-            "pid": "1001", "type": "wxpay", "out_trade_no": "R20261118001",
+            "pid": "1001", "type": "alipay", "out_trade_no": "R20261118001",
             "notify_url": "https://shop.example/api/payments/zpay/notify",
             "return_url": "https://shop.example/payment/return",
             "name": "Alpha 合集 & more", "money": "12.00",
-            "sign": "e02938d20ad4ea4a669b3101ddc3d60b", "sign_type": "MD5",
+            "sign": "e8a0953fd978b7f38c4053990e9a13d3", "sign_type": "MD5",
         })
 
     def notification(self, **changes):
         values = {"pid": "1001", "name": "Alpha", "money": "12.00", "out_trade_no": "R20261118001",
-                  "trade_no": "T9", "param": "", "trade_status": "TRADE_SUCCESS", "type": "wxpay",
-                  "sign": "5786c97cb3198c792d2306fa686095a1", "sign_type": "MD5"}
+                  "trade_no": "T9", "param": "", "trade_status": "TRADE_SUCCESS", "type": "alipay",
+                  "sign": "0116a9d38a2331c5b351cf3b6fe9199f", "sign_type": "MD5"}
         values.update(changes)
         return values
 
@@ -708,9 +726,15 @@ class ProductionSettingsTests(unittest.TestCase):
         valid.validate()
         for overrides in ({"app_url": "http://example.com"}, {"zpay_key": ""},
                           {"zpay_base_url": "http://gateway.example"}, {"mail_mode": "file"},
-                          {"zpay_pay_type": "bitcoin"}):
+                          {"zpay_pay_type": "bitcoin"}, {"zpay_pay_type": "wxpay"}):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 replace(valid, **overrides).validate()
+
+
+    def test_alipay_is_the_default_and_only_pay_type(self):
+        self.assertEqual(Settings().zpay_pay_type, "alipay")
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(Settings.from_env().zpay_pay_type, "alipay")
 
 
 class AnalyticsTests(IsolatedProject):

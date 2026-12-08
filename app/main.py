@@ -12,11 +12,12 @@ import uuid
 import zipfile
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
+from . import admin_web, page as pages
 from .access import (audit, email_hint, enqueue_link, fulfil_order, normalize_email,
                      now, order_payload, session_purchase, token_hash)
 from .catalog import Catalog
@@ -107,6 +108,9 @@ def create_app(settings: Settings | None = None):
         supplied = request.headers.get("x-csrf-token", "")
         if not supplied or not hmac.compare_digest(supplied, request.state.csrf):
             raise HTTPException(403, "请刷新页面后重试。")
+        check_origin(request)
+
+    def check_origin(request):
         origin = request.headers.get("origin")
         allowed = {settings.app_url}
         if settings.app_mode == "demo":
@@ -135,7 +139,9 @@ def create_app(settings: Settings | None = None):
             status = await gateway.query(order["reference"])
         except PaymentError:
             return False
-        if not status.paid:
+        # Same bar as the notify path: our order, our amount, a provider trade number.
+        if not (status.paid and status.trade_no and status.reference == order["reference"]
+                and status.cents == order["amount_cents"]):
             return False
         fulfil_order(db, settings, order["id"], status.trade_no)
         return True
@@ -149,7 +155,8 @@ def create_app(settings: Settings | None = None):
     async def browser_session(request, call_next):
         # Public CSS/JS and the provider callback need no browser session.
         path = request.url.path
-        needs_session = not path.startswith("/assets/") and path not in {"/health", "/favicon.ico", "/api/payments/zpay/notify", "/support-qr"}
+        in_admin = bool(settings.admin_path) and (path == settings.admin_path or path.startswith(settings.admin_path + "/"))
+        needs_session = not in_admin and not path.startswith("/assets/") and path not in {"/health", "/favicon.ico", "/api/payments/zpay/notify", "/support-qr"}
         if needs_session:
             raw = request.cookies.get(cookie_name, "")
             sid = token_hash(raw) if raw else ""
@@ -163,7 +170,8 @@ def create_app(settings: Settings | None = None):
                 csrf = session["csrf_token"]
             request.state.sid, request.state.csrf = sid, csrf
         # Limit large request bodies before JSON/form processing.
-        if request.headers.get("content-length", "0").isdigit() and int(request.headers.get("content-length", "0")) > 16384:
+        body_limit = pages.MAX_UPLOAD_BYTES if in_admin and path.endswith("/api/uploads") else 16384
+        if request.headers.get("content-length", "0").isdigit() and int(request.headers.get("content-length", "0")) > body_limit:
             response = JSONResponse({"detail": "请求内容过大。"}, status_code=413)
         else:
             response = await call_next(request)
@@ -215,7 +223,11 @@ def create_app(settings: Settings | None = None):
                           "url": f"/media/{collection['id']}/{collection['version']}/{item['id']}" if allowed else None})
         with db.connection() as con:
             latest = selected_order or con.execute("SELECT * FROM orders WHERE session_id=? AND collection_id=? AND mode=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (request.state.sid, current["id"], settings.app_mode)).fetchone()
-        public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "price_cents", "currency", "preview_count")}
+        with db.connection() as con:
+            content = pages.load(con, current)
+            payers = pages.payer_count(con, current["id"], settings.app_mode)
+        public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "currency", "preview_count")}
+        public["price_cents"] = content["price_cents"]
         public.update({"total_count": len(items), "items": items, "size_bytes": sum(i["size_bytes"] for i in collection["items"]),
                        "download_url": f"/files/{collection['id']}/{collection['version']}/download" if purchase else None})
         return {
@@ -228,6 +240,7 @@ def create_app(settings: Settings | None = None):
                        "email_hint": email_hint(purchase["verified_email"]) if purchase else None,
                        "email_verified": bool(purchase and purchase["verified_email"])},
             "latest_order": public_order(latest) if latest else None,
+            "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers),
         }
 
     @application.post("/api/orders")
@@ -246,11 +259,12 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(503, "邮箱恢复暂不可用。你可以不填邮箱继续购买，需要帮助时联系微信客服。")
         sid = request.state.sid
         with db.connection() as con:
+            price = pages.price_cents(con, collection)
             if session_purchase(con, sid, collection_id=collection["id"], version=collection["version"], mode=settings.app_mode):
                 raise HTTPException(409, "当前浏览器已购买这个合集，请刷新页面查看。")
             existing = None if settings.app_mode == "demo" else con.execute(
                 "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
-                (sid, collection["id"], collection["version"], collection["price_cents"])).fetchone()
+                (sid, collection["id"], collection["version"], price)).fetchone()
         if existing:
             # The buyer may have paid before the notify reached us: settle instead of re-billing.
             if not await settle_if_paid(existing):
@@ -261,7 +275,7 @@ def create_app(settings: Settings | None = None):
         reference = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + f"{secrets.randbelow(10**14):014d}"
         method = "demo" if settings.app_mode == "demo" else settings.zpay_pay_type
         with db.transaction() as con:
-            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (order_id, reference, sid, collection["id"], collection["version"], collection["price_cents"], "CNY", email, method, settings.app_mode, now()))
+            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now()))
             audit(con, "order_created", reference)
         if settings.app_mode == "demo":
             fulfil_order(db, settings, order_id, "demo-" + order_id)
@@ -430,6 +444,20 @@ def create_app(settings: Settings | None = None):
             archive_path.unlink(missing_ok=True)
             raise HTTPException(410, "合集暂不可用，请联系微信客服。") from None
         return FileResponse(archive_path, media_type="application/zip", filename=f"{collection['slug']}-{version}.zip", background=BackgroundTask(archive_path.unlink, missing_ok=True))
+
+    @application.get("/page-media/{media_id}")
+    def page_media(media_id: str, request: Request):
+        """Images uploaded in the editor. Private ones (the contact QR) need a purchase."""
+        with db.connection() as con:
+            row = con.execute("SELECT collection_id,kind,mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "未找到这张图片。")
+        if row["kind"] == "private" and not my_purchase(request.state.sid, collection_id=row["collection_id"]):
+            raise HTTPException(403, "购买后即可查看。")
+        return Response(row["data"], media_type=row["mime"],
+                        headers={"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
+
+    admin_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_origin=check_origin)
 
     @application.get("/support-qr")
     def support_qr(download: bool = False):

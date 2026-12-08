@@ -1,0 +1,277 @@
+"""Profile page content, its paid/unpaid projection, and the hidden admin editor.
+
+Run with ``python -m unittest discover -s tests -v`` from the project root.
+"""
+from dataclasses import replace
+import unittest
+
+from app.config import Settings
+from app import page as pages
+from test_app import IsolatedProject
+
+ADMIN = "/studio-k3x9Qm2vLp7wTz"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+ORIGIN = {"Origin": "http://testserver"}
+
+
+class RichTextTests(unittest.TestCase):
+    def test_keeps_bold_italic_and_line_breaks_and_escapes_everything_else(self):
+        dirty = '<b onclick="x()">粗</b> & <em>斜</em><br><script>alert(1)</script><a href="javascript:x">链</a><div>段</div>'
+        self.assertEqual(pages.sanitize_rich(dirty), "<b>粗</b> &amp; <em>斜</em><br>alert(1)链<br>段")
+
+    def test_strong_and_i_normalise_and_unclosed_tags_are_closed(self):
+        self.assertEqual(pages.sanitize_rich("<strong>a<i>b"), "<b>a<em>b</em></b>")
+
+
+class PageModelTests(IsolatedProject):
+    def setUp(self):
+        super().setUp()
+        self.collection = dict(self.collections[0], subtitle="", description="说明", creator="作者")
+
+    def test_seed_puts_previews_in_a_free_post_and_the_rest_in_a_locked_post(self):
+        content = pages.seed(self.collection)
+        free, locked = content["posts"]
+        self.assertEqual((free["locked"], free["items"]), (False, ["image-1", "image-2", "image-3"]))
+        self.assertEqual((locked["locked"], locked["items"]), (True, ["image-4", "image-5"]))
+        self.assertEqual(content["price_cents"], 1200)
+
+    def test_every_button_and_popup_label_is_editable_and_survives_validation(self):
+        content = pages.seed(self.collection)
+        content["profile"]["unlock_label"] = "解锁微信"
+        content["offer"].update(count_label="个好友已过", dock_button="付门槛")
+        content["feed"]["lock_button"] = "付个门槛看全文"
+        content["checkout"] = {"title": "付个门槛，加我微信", "subtitle": "68 块，不是买课", "note": "过门不退哦，想清楚呀"}
+        clean = pages.validate(content, self.collection, media_kinds={})
+        self.assertEqual(clean["profile"]["unlock_label"], "解锁微信")
+        self.assertEqual((clean["offer"]["count_label"], clean["offer"]["dock_button"]), ("个好友已过", "付门槛"))
+        self.assertEqual(clean["feed"]["lock_button"], "付个门槛看全文")
+        self.assertEqual(clean["checkout"], content["checkout"])
+
+    def test_content_saved_before_the_new_labels_still_validates(self):
+        content = pages.seed(self.collection)
+        for section, key in (("profile", "unlock_label"), ("offer", "count_label"), ("offer", "dock_button"), ("feed", "lock_button")):
+            del content[section][key]
+        del content["checkout"]
+        clean = pages.validate(content, self.collection, media_kinds={})
+        self.assertEqual(clean["offer"]["count_label"], "人已解锁")
+
+    def test_count_text_and_post_notes_are_free_text_with_optional_real_count(self):
+        content = pages.seed(self.collection)
+        content["offer"]["count_text"] = "1,284 个好友已过（占位符）"
+        content["posts"][1]["note"] = "这条 3,102 人已过（占位符）"
+        clean = pages.validate(content, self.collection, media_kinds={})
+        view = pages.for_viewer(clean, self.collection, unlocked=False, payer_count=2)
+        self.assertEqual(view["offer"]["count_text"], "1,284 个好友已过（占位符）")
+        self.assertEqual(view["posts"][1]["note"], "这条 3,102 人已过（占位符）")
+        clean["offer"]["count_text"] = "{n} 个好友已过"
+        self.assertEqual(pages.for_viewer(clean, self.collection, unlocked=False, payer_count=1284)["offer"]["count_text"], "1,284 个好友已过")
+
+    def test_free_post_may_not_show_a_paid_image(self):
+        content = pages.seed(self.collection)
+        content["posts"][0]["items"].append("image-5")
+        with self.assertRaisesRegex(ValueError, "免费"):
+            pages.validate(content, self.collection, media_kinds={})
+
+    def test_unknown_image_and_wrong_media_visibility_are_rejected(self):
+        content = pages.seed(self.collection)
+        content["posts"][1]["items"] = ["nope"]
+        with self.assertRaises(ValueError):
+            pages.validate(content, self.collection, media_kinds={})
+        content = pages.seed(self.collection)
+        content["contact"]["qr"] = "m1"
+        with self.assertRaisesRegex(ValueError, "私密"):
+            pages.validate(content, self.collection, media_kinds={"m1": "public"})
+        content = pages.seed(self.collection)
+        content["profile"]["avatar"] = "m2"
+        with self.assertRaisesRegex(ValueError, "公开"):
+            pages.validate(content, self.collection, media_kinds={"m2": "private"})
+
+
+class AdminHarness(IsolatedProject):
+    password = "correct horse battery staple"
+
+    def setUp(self):
+        super().setUp()
+        self.start_app(replace(self.settings, admin_path=ADMIN))
+        from app.auth import create_admin
+        create_admin(self.app.state.db, "owner", self.password)
+
+    def login(self, client=None, password=None):
+        client = client or self.client
+        response = client.post(ADMIN + "/api/login", json={"username": "owner", "password": password or self.password}, headers=ORIGIN)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["csrf_token"]
+
+    def admin_page(self, client=None):
+        client = client or self.client
+        response = client.get(ADMIN + "/api/page", params={"slug": "alpha-collection"})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def save(self, content, csrf, client=None):
+        client = client or self.client
+        return client.put(ADMIN + "/api/page", params={"slug": "alpha-collection"}, json={"content": content},
+                          headers={"X-CSRF-Token": csrf, **ORIGIN})
+
+    def upload(self, csrf, body=PNG, kind="public", content_type="image/png"):
+        return self.client.post(ADMIN + "/api/uploads", params={"slug": "alpha-collection", "kind": kind}, content=body,
+                                headers={"X-CSRF-Token": csrf, "Content-Type": content_type, **ORIGIN})
+
+
+class ViewerProjectionTests(AdminHarness):
+    def test_visitor_sees_free_posts_but_not_locked_text_images_or_contact(self):
+        page = self.bootstrap()["page"]
+        free, locked = page["posts"]
+        self.assertEqual(free["items"], ["image-1", "image-2", "image-3"])
+        self.assertNotIn("hidden_text", locked)
+        self.assertEqual((locked["items"], locked["locked_count"]), ([], 2))
+        self.assertIsNone(page["contact"])
+
+    def test_buyer_sees_locked_text_images_and_contact_card(self):
+        self.buy_demo()
+        page = self.bootstrap()["page"]
+        locked = page["posts"][1]
+        self.assertEqual(locked["items"], ["image-4", "image-5"])
+        self.assertIn("hidden_text", locked)
+        self.assertIsNotNone(page["contact"])
+
+    def test_payer_count_counts_only_live_unrevoked_purchases_and_can_be_hidden(self):
+        self.assertEqual(self.bootstrap()["page"]["payer_count"], 0)
+        self.buy_demo()
+        self.buy_demo(client=self.other_client())
+        self.buy_demo("beta", client=self.other_client())  # another collection does not count
+        self.assertEqual(self.bootstrap()["page"]["payer_count"], 2)
+        self.execute("UPDATE purchases SET revoked_at=1 WHERE rowid=(SELECT MIN(rowid) FROM purchases)")
+        self.assertEqual(self.bootstrap()["page"]["payer_count"], 1)
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        content["offer"]["show_count"] = False
+        self.assertEqual(self.save(content, csrf).status_code, 200)
+        self.assertIsNone(self.bootstrap()["page"]["payer_count"])
+
+    def test_edited_price_is_what_the_next_order_charges(self):
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        content["price_cents"] = 6800
+        self.assertEqual(self.save(content, csrf).status_code, 200)
+        self.assertEqual(self.bootstrap()["collection"]["price_cents"], 6800)
+        self.buy_demo()
+        self.assertEqual(self.rows("SELECT amount_cents FROM orders")[0]["amount_cents"], 6800)
+
+
+class AdminAccessTests(AdminHarness):
+    def test_admin_is_absent_without_admin_path_and_obvious_paths_never_exist(self):
+        for path in ("/admin", "/api/admin/page", "/login", "/admin/login"):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+        self.start_app(replace(self.settings, admin_path=""))
+        self.assertEqual(self.client.get(ADMIN).status_code, 404)
+
+    def test_admin_path_must_be_long_and_unguessable(self):
+        for bad in ("/admin", "admin-k3x9Qm2vLp7wTz", "/api/k3x9Qm2vLp7wTzqq", "/k3x9Qm2v/Lp7wTzqq", "/assets-k3x9Qm2vLp7w"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                replace(self.settings, admin_path=bad).validate()
+
+    def test_portal_page_is_served_but_not_indexed(self):
+        response = self.client.get(ADMIN)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("noindex", response.headers["x-robots-tag"])
+
+    def test_login_failures_look_identical_and_are_rate_limited(self):
+        wrong = self.client.post(ADMIN + "/api/login", json={"username": "owner", "password": "nope-nope-nope"}, headers=ORIGIN)
+        unknown = self.client.post(ADMIN + "/api/login", json={"username": "ghost", "password": "nope-nope-nope"}, headers=ORIGIN)
+        self.assertEqual((wrong.status_code, unknown.status_code), (401, 401))
+        self.assertEqual(wrong.json(), unknown.json())
+        codes = [self.client.post(ADMIN + "/api/login", json={"username": "owner", "password": "x" * 12}, headers=ORIGIN).status_code
+                 for _ in range(10)]
+        self.assertIn(429, codes)
+        locked_out = self.client.post(ADMIN + "/api/login", json={"username": "owner", "password": self.password}, headers=ORIGIN)
+        self.assertEqual(locked_out.status_code, 429)
+
+    def test_session_cookie_is_scoped_to_the_hidden_path(self):
+        self.login()
+        cookie = next(c for c in self.client.cookies.jar if c.name == "paiddrive_admin")
+        self.assertEqual(cookie.path, ADMIN)
+        self.assertTrue(cookie.has_nonstandard_attr("HttpOnly"))
+
+    def test_editing_needs_an_admin_session_and_csrf(self):
+        self.assertEqual(self.client.get(ADMIN + "/api/page", params={"slug": "alpha-collection"}).status_code, 401)
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        self.assertEqual(self.save(content, "wrong").status_code, 403)
+        other = self.other_client()
+        self.assertEqual(self.save(content, csrf, client=other).status_code, 401)
+
+    def test_logout_ends_the_session(self):
+        csrf = self.login()
+        self.client.post(ADMIN + "/api/logout", headers={"X-CSRF-Token": csrf, **ORIGIN})
+        self.assertEqual(self.client.get(ADMIN + "/api/page", params={"slug": "alpha-collection"}).status_code, 401)
+
+
+class AdminEditingTests(AdminHarness):
+    def test_saved_text_is_sanitised_and_shown_to_visitors(self):
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        content["profile"]["bio"] = "你好<b>朋友</b><img src=x onerror=alert(1)><script>x</script>"
+        content["profile"]["tags"] = ["#风景", "#慢生活"]
+        response = self.save(content, csrf)
+        self.assertEqual(response.status_code, 200, response.text)
+        page = self.bootstrap()["page"]
+        self.assertEqual(page["profile"]["bio"], "你好<b>朋友</b>x")
+        self.assertEqual(page["profile"]["tags"], ["#风景", "#慢生活"])
+
+    def test_invalid_content_is_refused_with_a_reason(self):
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        content["posts"][0]["items"].append("image-5")
+        response = self.save(content, csrf)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("免费", response.json()["detail"])
+
+    def test_uploads_accept_images_only_within_the_size_limit(self):
+        csrf = self.login()
+        self.assertEqual(self.upload(csrf).status_code, 200)
+        self.assertEqual(self.upload(csrf, b"<svg onload=alert(1)>", content_type="image/svg+xml").status_code, 415)
+        self.assertEqual(self.upload(csrf, b"<html>", content_type="image/png").status_code, 415)
+        self.assertEqual(self.upload(csrf, PNG + b"\x00" * (4 * 1024 * 1024)).status_code, 413)
+
+    def test_private_contact_qr_is_only_served_to_buyers(self):
+        csrf = self.login()
+        public_id = self.upload(csrf).json()["id"]
+        private_id = self.upload(csrf, kind="private").json()["id"]
+        content = self.admin_page()["content"]
+        content["profile"]["avatar"] = public_id
+        content["contact"]["qr"] = private_id
+        self.assertEqual(self.save(content, csrf).status_code, 200)
+        visitor = self.other_client()
+        self.assertEqual(visitor.get(f"/page-media/{public_id}").status_code, 200)
+        self.assertEqual(visitor.get(f"/page-media/{private_id}").status_code, 403)
+        self.buy_demo(client=visitor)
+        served = visitor.get(f"/page-media/{private_id}")
+        self.assertEqual((served.status_code, served.headers["content-type"], served.content), (200, "image/png", PNG))
+
+    def test_admin_can_preview_paid_images_without_buying(self):
+        self.login()
+        data = self.admin_page()
+        self.assertEqual(self.client.get(ADMIN + "/api/items/alpha/v1/image-5").status_code, 200)
+        self.assertEqual(self.client.get("/media/alpha/v1/image-5").status_code, 403)
+        self.assertEqual(len(data["collection"]["items"]), 5)
+
+
+class AdminAccountTests(IsolatedProject):
+    def test_password_is_stored_as_a_salted_hash_and_usernames_are_unique(self):
+        from app.auth import create_admin, verify_password
+        from app.db import Database
+        db = Database(self.settings.database_path)
+        create_admin(db, "owner", "a long passphrase")
+        stored = self.rows("SELECT password_hash FROM admins")[0]["password_hash"]
+        self.assertNotIn("a long passphrase", stored)
+        self.assertTrue(verify_password("a long passphrase", stored))
+        self.assertFalse(verify_password("a long passphrasE", stored))
+        with self.assertRaises(ValueError):
+            create_admin(db, "owner", "another passphrase")
+        with self.assertRaises(ValueError):
+            create_admin(db, "second", "short")
+
+
+if __name__ == "__main__":
+    unittest.main()

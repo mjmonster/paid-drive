@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>页面管理</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="__BASE__/editor.css">
+  <script src="/assets/render.js" defer></script>
+  <script src="__BASE__/editor.js" defer data-base="__BASE__" id="editorScript"></script>
+</head>
+<body class="admin">
+  <section class="login" id="login" hidden>
+    <form class="login-card" id="loginForm">
+      <h1>页面管理</h1>
+      <p>登录后可以直接在页面上修改文字和图片。</p>
+      <label for="username">用户名</label>
+      <input class="text-input" id="username" name="username" autocomplete="username" required maxlength="64">
+      <label for="password">密码</label>
+      <input class="text-input" id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+      <button class="btn btn-primary btn-block" type="submit">登录</button>
+      <p class="form-message form-error" id="loginError" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <div class="editor" id="editor" hidden>
+    <header class="toolbar">
+      <div class="toolbar-row">
+        <strong>页面编辑</strong>
+        <select id="collectionSelect" aria-label="选择合集"></select>
+        <span class="save-state" id="saveState">已保存</span>
+        <button class="btn btn-primary" id="saveBtn" type="button" disabled>保存</button>
+      </div>
+      <div class="toolbar-row secondary">
+        <div class="seg" role="tablist" aria-label="视角">
+          <button type="button" data-view="edit" class="is-on">编辑</button>
+          <button type="button" data-view="visitor">访客看到的</button>
+          <button type="button" data-view="buyer">买家看到的</button>
+        </div>
+        <a class="tool-link" id="openPublic" target="_blank" rel="noopener">打开公开页 ↗</a>
+        <button class="tool-link" id="logoutBtn" type="button">退出</button>
+      </div>
+      <p class="hint" id="hint">点击文字直接修改 · 选中文字后按 ⌘B / Ctrl+B 加粗 · 点击图片更换</p>
+    </header>
+    <div id="app"></div>
+  </div>
+
+  <dialog id="picker" aria-labelledby="pickerTitle"><div id="pickerContent"></div></dialog>
+  <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

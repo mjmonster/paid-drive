@@ -80,6 +80,31 @@ CREATE TABLE IF NOT EXISTS audit_events (
     reference TEXT,
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS admins (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    id TEXT PRIMARY KEY,
+    admin_id TEXT NOT NULL REFERENCES admins(id),
+    csrf_token TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pages (
+    collection_id TEXT PRIMARY KEY,
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS page_media (
+    id TEXT PRIMARY KEY,
+    collection_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('public','private')),
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_purchase_email ON purchases(verified_email);
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
