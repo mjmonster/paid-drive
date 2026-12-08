@@ -135,7 +135,9 @@ def create_app(settings: Settings | None = None):
             status = await gateway.query(order["reference"])
         except PaymentError:
             return False
-        if not status.paid:
+        # Same bar as the notify path: our order, our amount, a provider trade number.
+        if not (status.paid and status.trade_no and status.reference == order["reference"]
+                and status.cents == order["amount_cents"]):
             return False
         fulfil_order(db, settings, order["id"], status.trade_no)
         return True

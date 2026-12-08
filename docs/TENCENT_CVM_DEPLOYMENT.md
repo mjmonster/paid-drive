@@ -680,7 +680,7 @@ replace these:
 > dashboard and protocol before using that endpoint here. Never copy credential
 > strings out of documentation, or soccer's env file. Like soccer, PaidDrive opens a
 > signed `submit.php` GET URL, accepts the GET notify, and polls `api.php?act=order`;
-> set `ZPAY_PAY_TYPE` (`wxpay`/`alipay`) to match the channel soccer uses.
+> set `ZPAY_PAY_TYPE=alipay` (the only supported channel, and the default).
 
 PaidDrive derives its callbacks from `APP_URL`:
 

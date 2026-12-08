@@ -147,7 +147,7 @@ ssh -L 8091:127.0.0.1:8091 your-user@your-cvm-host
 | `APP_URL` | 实际 HTTPS 站点源地址，例如 `https://drive.example.com`；不要包含路径或查询参数。 |
 | `ZPAY_BASE_URL` | 现有 ZPay 接入实际使用的 HTTPS API 基础地址；代码会追加 `submit.php` 和 `api.php`，不要填写商户后台或完整接口路径。 |
 | `ZPAY_PID`、`ZPAY_KEY` | 商户 ID 和商户密钥。 |
-| `ZPAY_PAY_TYPE` | `wxpay`（微信支付，默认）或 `alipay`（支付宝）。买家不再选择付款方式，由此项决定收银台。 |
+| `ZPAY_PAY_TYPE` | 仅支持 `alipay`（支付宝，默认），可留空。买家不选择付款方式。 |
 | `MAIL_MODE` | `smtp` 开启邮件恢复；`disabled` 关闭邮箱收集和邮件恢复。 |
 | `SMTP_HOST`、`SMTP_PORT`、`SMTP_FROM` | 邮件服务配置。 |
 | `SMTP_USER`、`SMTP_PASSWORD` | 邮件服务需要的认证信息。 |
