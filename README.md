@@ -100,6 +100,8 @@ python scripts/import_collection.py /Users/mewtwo/Images --slug my-collection --
 
 ## 使用 Docker 部署到 CVM
 
+**最短路径：**按 [docs/DEPLOY.md](docs/DEPLOY.md) 五步完成，服务器上只需运行 `scripts/deploy.sh check / install / https`，之后用 `update`、`backup`、`status` 日常维护。下文及详细手册保留作原理说明和排错参考。
+
 完整操作顺序见 [腾讯云 CVM 与子域名详细部署手册](docs/TENCENT_CVM_DEPLOYMENT.md)。下文只概述本项目配置。使用前需要与足球分析器实际使用的 Docker/Compose、反向代理、域名和 TLS 配置核对。PaidDrive 使用独立的应用目录和代理站点配置。
 
 默认服务只监听宿主机的 **127.0.0.1:8091**，由 nginx 或已有反向代理将公开子域名转发到该端口。SQLite 数据库持久化在 `./data`，合集文件从 `./content` 以只读方式挂载。此 MVP 使用一个应用工作进程。

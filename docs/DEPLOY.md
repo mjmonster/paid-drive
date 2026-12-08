@@ -1,0 +1,119 @@
+# Deploy PaidDrive to the Tencent CVM
+
+Five steps, about 20 minutes. Every server command is `scripts/deploy.sh <command>`,
+run from `/opt/paiddrive` over SSH. The script only touches PaidDrive's own paths,
+validates nginx before every reload, and never restarts nginx or Docker, so the
+other sites on this box (`dolphincoder.cn`, `132855.cn`, `soccer.dolphincoder.cn`)
+keep running throughout.
+
+The long runbook, [`TENCENT_CVM_DEPLOYMENT.md`](TENCENT_CVM_DEPLOYMENT.md), explains
+the reasoning behind each step and covers restore, troubleshooting and manual
+rollback. You don't need it for a normal deploy.
+
+| What | Value |
+|------|-------|
+| Server | `119.45.126.188` (TencentOS 3, nginx + certbot + Docker already installed) |
+| Site | `https://drive.dolphincoder.cn` |
+| App port | `127.0.0.1:8091`, loopback only; no Security Group change |
+| Code | `/opt/paiddrive` (this repo) |
+| Data | `/var/lib/paiddrive` (SQLite database, uploaded images, collection files) |
+
+## 0. Before you start (once)
+
+1. **DNS** — Tencent DNSPod → zone `dolphincoder.cn` → add `drive` · `A` ·
+   `119.45.126.188`. Keep every existing record.
+2. **ZPay key** — the current key sits in plain text in soccer-match-analyzer's
+   `zpay.txt`. Reset it in the ZPay dashboard, and update soccer's server config
+   at the same time so soccer keeps working.
+
+## 1. Get the code onto the server
+
+```bash
+ssh YOUR_USER@119.45.126.188
+sudo install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" /opt/paiddrive
+git clone https://github.com/mjmonster/paid-drive.git /opt/paiddrive
+cd /opt/paiddrive
+```
+
+## 2. Fill in `.env`
+
+```bash
+cp .env.example .env && chmod 600 .env && vi .env
+```
+
+Set these. Leave everything else as it is.
+
+| Setting | Value |
+|---------|-------|
+| `APP_MODE` | `live` |
+| `APP_URL` | `https://drive.dolphincoder.cn` |
+| `ZPAY_BASE_URL` | `https://zpayz.cn` |
+| `ZPAY_PID`, `ZPAY_KEY` | merchant ID and the **new** key (note the name `ZPAY_KEY`) |
+| `MAIL_MODE` | `disabled` (buyers who switch devices recover through WeChat support) |
+| `ADMIN_PATH`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | your editor login; the account is created at startup |
+
+`ZPAY_PAY_TYPE` defaults to `alipay`. `FORWARDED_ALLOW_IPS` is filled in by
+`install`. This file is the only place these secrets live: never commit it.
+
+## 3. Install and start (still private)
+
+```bash
+scripts/deploy.sh check      # read-only: port, nginx -t, Docker, SELinux, DNS
+scripts/deploy.sh install    # folders, build, tests, start on 127.0.0.1:8091
+```
+
+The site isn't public yet. The page you committed in `content/pages/` is loaded
+on this first start.
+
+## 4. Go public over HTTPS
+
+```bash
+scripts/deploy.sh https
+```
+
+This adds one file, `/etc/nginx/conf.d/paiddrive.conf`, gets the Let's Encrypt
+certificate (certbot asks for an email the first time), switches it to HTTPS,
+adds a renewal hook and does a renewal dry run. It ends by fetching
+`https://drive.dolphincoder.cn/health`. If `nginx -t` fails at any point, the
+previous file is put back and nothing is reloaded.
+
+Check the other sites still answer:
+
+```bash
+curl -I https://dolphincoder.cn/ https://132855.cn/ https://soccer.dolphincoder.cn/matches
+```
+
+## 5. Prove payment end to end
+
+1. Open `https://drive.dolphincoder.cn/<ADMIN_PATH>`, log in, click the price and
+   set it to `0.01`, then 保存 (save).
+2. On the server, watch: `sudo docker compose logs -f paid-drive | grep -E "zpay/notify|refresh"`
+3. On your phone, open `https://drive.dolphincoder.cn/c/slow-days`, tap 付门槛 and
+   pay with Alipay.
+4. All four must hold:
+   - The log shows `GET /api/payments/zpay/notify?...` with **200**. This proves
+     ZPay can reach the server; the page may unlock earlier via the status check.
+   - `sudo docker compose exec paid-drive python -m app.admin list-orders --limit 5`
+     shows the order as `paid`.
+   - The ZPay dashboard shows the same order number and `0.01`.
+   - The locked post and the contact card unlock, the ZIP downloads, and a
+     different browser still gets 403 on the paid images.
+5. Clean up: refund the 0.01 in the ZPay dashboard **first**, then
+   `sudo docker compose exec paid-drive python -m app.admin revoke --reference <order number>`.
+   Set the price back, replace the "（占位符）" placeholder numbers, and enter
+   the real WeChat ID and QR in the editor.
+
+If the payment succeeds but no notify line appears, check the ZPay dashboard for
+an IP allowlist or a single fixed callback address. The notify URL is
+`https://drive.dolphincoder.cn/api/payments/zpay/notify`.
+
+## Day to day
+
+```bash
+scripts/deploy.sh update    # backup → pull main → build → test → restart; rolls back by itself on failure
+scripts/deploy.sh backup    # archive in /var/lib/paiddrive/data/backups/; copy it off the server
+scripts/deploy.sh status    # container, health, recent log lines, latest orders
+```
+
+`update` never touches the database or the page the admin edited. To change the
+admin password, edit `.env` and run `sudo docker compose up -d --force-recreate`.
