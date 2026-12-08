@@ -57,5 +57,26 @@ class NginxConfigurationTests(unittest.TestCase):
                 render_config("drive.example.com", phase, port)
 
 
+
+class DeployScriptTests(unittest.TestCase):
+    """scripts/deploy.sh runs on a shared server: it must parse and stay in PaidDrive's lane."""
+    SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "deploy.sh"
+
+    def test_script_parses_and_is_executable(self):
+        import os, shutil, subprocess
+        self.assertTrue(os.access(self.SCRIPT, os.X_OK))
+        if shutil.which("bash"):
+            subprocess.run(["bash", "-n", str(self.SCRIPT)], check=True)
+
+    def test_only_paiddrive_paths_are_written_and_shared_services_are_never_restarted(self):
+        text = self.SCRIPT.read_text("utf-8")
+        self.assertIn("/etc/nginx/conf.d/paiddrive.conf", text)
+        for forbidden in ("systemctl restart", "systemctl stop", "docker system prune", "docker image prune",
+                          "rm -rf", "git clean", "git reset --hard", "nginx.conf\n", "setenforce"):
+            self.assertNotIn(forbidden, text, forbidden)
+        self.assertIn("nginx -t", text)
+        self.assertIn("never served publicly", text)  # https refuses demo mode
+
+
 if __name__ == "__main__":
     unittest.main()
