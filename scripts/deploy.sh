@@ -8,6 +8,10 @@
 #   scripts/deploy.sh backup    consistent SQLite + content archive
 #   scripts/deploy.sh status    container, health, recent logs and orders
 #
+# A server installed before this script existed updates once with:
+#   cd /opt/paiddrive && git fetch origin main
+#   PD_ROOT="$PWD" bash <(git show FETCH_HEAD:scripts/deploy.sh) update
+#
 # Shared-box rules it keeps: it only ever writes PaidDrive's own paths
 # (/opt/paiddrive, /var/lib/paiddrive, /etc/nginx/conf.d/paiddrive.conf, its ACME
 # webroot and its certbot lineage/hook), runs `nginx -t` before every reload and
@@ -15,7 +19,7 @@
 # serves demo mode publicly. See docs/DEPLOY.md.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="${PD_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 DATA="${PD_DATA:-/var/lib/paiddrive}"
 SUDO="${SUDO-sudo}"
 NGINX_CONF="${PD_NGINX_CONF:-/etc/nginx/conf.d/paiddrive.conf}"
@@ -186,9 +190,33 @@ cmd_backup() {
   echo "Backup: $DATA/data/backups/$name  (source $(git rev-parse --short HEAD))"
 }
 
+# Settings a release needs, checked before anything changes on the server.
+check_settings() {
+  local pay; pay="$(env_get ZPAY_PAY_TYPE)"
+  if [ "$(env_get APP_MODE)" = live ] && [ -n "$pay" ] && [ "$pay" != alipay ]; then
+    die "ZPAY_PAY_TYPE=$pay in .env: this release supports alipay only. Set ZPAY_PAY_TYPE=alipay (or delete the line) and rerun."
+  fi
+  if [ -n "$(env_get ADMIN_USERNAME)" ] && [ -z "$(env_get ADMIN_PATH)" ]; then
+    die "ADMIN_USERNAME is set without ADMIN_PATH in .env."
+  fi
+  [ -n "$(env_get ADMIN_PATH)" ] || echo "note: no ADMIN_PATH in .env, so the page editor stays off (docs/DEPLOY.md step 2)."
+}
+
+# The container reads content from $DATA, not from the checkout: bring over committed
+# starting pages. Collections and their images are never touched; nothing is deleted.
+sync_pages() {
+  [ -d content/pages ] || return 0
+  mkdir -p "$DATA/content/pages"
+  cp -R content/pages/. "$DATA/content/pages/"
+  own -R ":10001" "$DATA/content/pages"
+  find "$DATA/content/pages" -type d -exec chmod 0750 {} +
+  find "$DATA/content/pages" -type f -exec chmod 0640 {} +
+}
+
 cmd_update() {
   need_env
   [ -e "$DATA" ] || die "not installed yet. Run 'install'."
+  check_settings
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the checkout has local edits; resolve them (git status), never discard blindly."
   say "Backup first"
   cmd_backup
@@ -209,6 +237,7 @@ cmd_update() {
   }
   compose build paid-drive || rollback "build"
   run_tests || rollback "tests"
+  sync_pages
   compose up -d --no-build --force-recreate --wait --wait-timeout 180 paid-drive || rollback "start"
   health || rollback "health check"
   say "Updated to $(git rev-parse --short HEAD)"
@@ -228,5 +257,5 @@ case "${1:-}" in
   update) cmd_update ;;
   backup) cmd_backup ;;
   status) cmd_status ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
 esac
