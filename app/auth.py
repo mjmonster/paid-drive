@@ -66,6 +66,17 @@ def set_password(db, username: str, password: str):
         con.execute("DELETE FROM admin_sessions WHERE admin_id=(SELECT id FROM admins WHERE username=?)", (username,))
 
 
+def ensure_admin(db, username: str, password: str):
+    """Make .env the source of truth for a preset admin: create it, or reset its
+    password (signing out its sessions) when .env holds a different one."""
+    with db.connection() as con:
+        row = con.execute("SELECT password_hash FROM admins WHERE username=?", (username,)).fetchone()
+    if not row:
+        create_admin(db, username, password)
+    elif not verify_password(password, row["password_hash"]):
+        set_password(db, username, password)
+
+
 def authenticate(db, username: str, password: str):
     with db.connection() as con:
         row = con.execute("SELECT * FROM admins WHERE username=?", (username,)).fetchone()

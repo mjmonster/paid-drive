@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, page as pages
+from . import admin_web, auth, page as pages
 from .access import (audit, email_hint, enqueue_link, fulfil_order, normalize_email,
                      now, order_payload, session_purchase, token_hash)
 from .catalog import Catalog
@@ -59,7 +59,14 @@ def create_app(settings: Settings | None = None):
     if private_root.is_relative_to(public_root) or public_root.is_relative_to(private_root):
         raise ValueError("CONTENT_ROOT 必须与公开静态资源目录分开，不能互相包含。")
     db = Database(settings.database_path)
+    if settings.admin_username:
+        auth.ensure_admin(db, settings.admin_username, settings.admin_password)
     catalog = Catalog(settings.content_root, db)
+    for collection in catalog.all_current():
+        try:
+            pages.import_seed(db, collection, settings.content_root)
+        except ValueError as error:
+            raise ValueError(f"content/pages/{collection['id']}.json: {error}") from None
     gateway = ZPay(settings)
     cookie_name = "paiddrive_live" if settings.app_mode == "live" else "paiddrive_demo"
 

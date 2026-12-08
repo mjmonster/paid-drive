@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 import re
 from pathlib import Path
@@ -12,6 +12,14 @@ RESERVED_PREFIXES = ("admin", "api", "assets", "media", "files", "page-media", "
                      "verify", "support", "health", "login", "favicon")
 
 
+RESERVED_SEGMENTS = {"c"}
+
+
+def _admin_path(raw):
+    raw = raw.strip()
+    return "/" + raw if raw and not raw.startswith("/") else raw
+
+
 @dataclass(frozen=True)
 class Settings:
     app_mode: str = "demo"
@@ -23,17 +31,19 @@ class Settings:
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
-    smtp_password: str = ""
+    smtp_password: str = field(default="", repr=False)
     smtp_from: str = ""
     smtp_starttls: bool = True
     zpay_base_url: str = ""
     zpay_pid: str = ""
-    zpay_key: str = ""
+    zpay_key: str = field(default="", repr=False)
     zpay_pay_type: str = "alipay"
     session_days: int = 90
     support_qr_path: Path | None = None
     run_background_jobs: bool = True
     admin_path: str = ""
+    admin_username: str = ""
+    admin_password: str = field(default="", repr=False)
 
     @classmethod
     def from_env(cls):
@@ -57,7 +67,9 @@ class Settings:
             zpay_pay_type=os.getenv("ZPAY_PAY_TYPE", "alipay").lower(),
             session_days=int(os.getenv("SESSION_DAYS", "90")),
             support_qr_path=Path(os.environ["SUPPORT_QR_PATH"]) if os.getenv("SUPPORT_QR_PATH") else None,
-            admin_path=os.getenv("ADMIN_PATH", "").strip(),
+            admin_path=_admin_path(os.getenv("ADMIN_PATH", "")),
+            admin_username=os.getenv("ADMIN_USERNAME", "").strip(),
+            admin_password=os.getenv("ADMIN_PASSWORD", ""),
         )
 
     def validate(self):
@@ -89,10 +101,21 @@ class Settings:
             if not self.smtp_starttls and self.smtp_port != 465:
                 raise ValueError("SMTP must use STARTTLS, or port 465 for implicit TLS")
         if self.admin_path:
-            # One unguessable path segment; must not shadow or resemble a public route.
-            segment = self.admin_path[1:].lower()
-            if not re.fullmatch(r"/[A-Za-z0-9_-]{16,64}", self.admin_path) or segment.startswith(RESERVED_PREFIXES):
-                raise ValueError("ADMIN_PATH must be '/' plus 16-64 random letters, digits, '-' or '_'")
+            # Unguessable, and must not shadow or resemble a public route such as /c/{slug} or /api.
+            first = self.admin_path[1:].split("/")[0].lower()
+            if (not re.fullmatch(r"(/[A-Za-z0-9_-]+)+", self.admin_path) or not 8 <= len(self.admin_path) - 1 <= 64
+                    or first in RESERVED_SEGMENTS or first.startswith(RESERVED_PREFIXES)):
+                raise ValueError("ADMIN_PATH must be 8-64 letters, digits, '-', '_' (segments split by '/'), "
+                                 "and must not start like a public route")
+        if bool(self.admin_username) != bool(self.admin_password):
+            raise ValueError("Set ADMIN_USERNAME and ADMIN_PASSWORD together")
+        if self.admin_username:
+            if not self.admin_path:
+                raise ValueError("ADMIN_USERNAME/ADMIN_PASSWORD need ADMIN_PATH, or the login page does not exist")
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", self.admin_username):
+                raise ValueError("ADMIN_USERNAME must be 3-32 letters, digits, '.', '_' or '-'")
+            if len(self.admin_password) < 12:
+                raise ValueError("ADMIN_PASSWORD must be at least 12 characters")
         if self.support_qr_path and not self.support_qr_path.is_file():
             raise ValueError("SUPPORT_QR_PATH does not point to a file")
 
