@@ -18,6 +18,28 @@ rollback. You don't need it for a normal deploy.
 | Code | `/opt/paiddrive` (this repo) |
 | Data | `/var/lib/paiddrive` (SQLite database, uploaded images, collection files) |
 
+## Already running on the server? Update in three steps
+
+For a server set up earlier (with the long runbook), you don't need the steps
+below.
+
+1. Add to `/opt/paiddrive/.env`: `ADMIN_PATH`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
+   If it has `ZPAY_PAY_TYPE=wxpay`, change it to `alipay` (the update stops and
+   says so otherwise, before changing anything).
+2. Update. The first time, the script comes straight from git because the old
+   checkout doesn't have it yet:
+   ```bash
+   cd /opt/paiddrive && git fetch origin main
+   PD_ROOT="$PWD" bash <(git show FETCH_HEAD:scripts/deploy.sh) update
+   ```
+   It backs up, checks out the new `main`, builds, runs the tests, copies the
+   committed starting page into `/var/lib/paiddrive/content/pages`, and
+   restarts. If anything fails, it rolls back to the running version by itself.
+   Orders and the database are kept.
+3. Open `https://drive.dolphincoder.cn/<ADMIN_PATH>` and log in.
+
+From then on it's just `scripts/deploy.sh update`.
+
 ## 0. Before you start (once)
 
 1. **DNS** — Tencent DNSPod → zone `dolphincoder.cn` → add `drive` · `A` ·
