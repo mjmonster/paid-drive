@@ -59,18 +59,21 @@ body.admin{padding-top:0;padding-bottom:60px}
 .post-tools button:disabled{opacity:.4;cursor:default}
 .add-post{text-align:center;margin-top:12px}
 
-/* picker */
-dialog#picker{border:0;padding:0;background:transparent;width:100%;max-width:none;height:100%;max-height:none;margin:0;display:none;align-items:center;justify-content:center}
-dialog#picker[open]{display:flex}
-dialog#picker::backdrop{background:rgba(16,18,22,.5)}
-.picker-panel{max-width:520px;border-radius:22px}
-.pick-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
-.pick{position:relative;display:block;border-radius:10px;overflow:hidden;border:2px solid transparent;cursor:pointer;background:var(--bg)}
-.pick:has(input:checked){border-color:#ff7a45}
-.pick input{position:absolute;top:6px;left:6px;width:18px;height:18px;accent-color:#ff5722}
-.pick img{width:100%;aspect-ratio:1;object-fit:cover}
-.pick span{display:block;font-size:10.5px;color:var(--sub);padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pick.disabled{opacity:.4;cursor:not-allowed}
+/* editor cards: side-button icon + pop-up image; picture tools inside a post */
+.slot-row{display:flex;gap:14px;margin-top:10px}
+.slot-box{display:flex;flex-direction:column;align-items:center;gap:6px}
+.slot-cap{font-size:11px;color:var(--sub)}
+.icon-slot,.popup-slot{position:relative;display:grid;place-items:center;border-radius:10px;background:#fff;border:1px dashed #d7dbe1}
+.icon-slot{width:120px;min-height:80px;padding-top:10px}
+.icon-slot img,.icon-slot svg{width:28px;height:28px;object-fit:contain;fill:none;stroke:#0f1114;stroke-width:2}
+.popup-slot{width:120px;min-height:120px}
+.popup-slot img{width:120px;border-radius:10px}
+.popup-slot .qr-ph{width:120px;height:120px;border:0}
+.icon-slot .media-bar,.popup-slot .media-bar{position:static;justify-content:center;margin:6px 0}
+.icon-slot .media-bar button,.popup-slot .media-bar button{background:#f2f3f5;color:var(--ink-2)}
+.ph.media-slot .media-bar{right:4px;bottom:4px}
+.ph.media-slot .media-bar button{height:20px;padding:0 7px;font-size:10px}
+.post-tools button:disabled{opacity:.45}
 .cover>.media-bar{bottom:32px}
 .count-label-edit{font-size:10px;color:var(--sub-2)}
 .inline-edit{color:var(--ink-2);font-weight:600}

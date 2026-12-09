@@ -16,7 +16,7 @@
   };
   const state = {
     slug: getSlug(), data: null, latestOrder: null, modal: null, lightbox: [], lightboxIndex: 0,
-    checkoutEmail: '', recoveryToken: '', recoveryPurpose: '', busy: false,
+    recoveryToken: '', recoveryPurpose: '', busy: false,
     toastTimer: null, pollTimer: null, pollCount: 0, previousFocus: null, returnRecovery: false,
   };
   const modal = $('#modal');
@@ -133,9 +133,8 @@
     $('#app').innerHTML = `<div class="phone"><section class="return-recovery">
       <p class="eyebrow">找回购买记录</p><h1>付款后，回到了另一个浏览器？</h1>
       <p>当前浏览器暂未识别到这笔购买。请先回到发起付款时的浏览器，打开原页面查询付款结果。</p>
-      <p>已经换了设备？验证过邮箱的可以用邮箱恢复；没有邮箱也可以联系客服，提供订单和付款信息。</p>
-      <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="restore">邮箱恢复访问</button>
-      <button class="btn btn-ghost btn-block" type="button" data-action="support">联系客服</button>
+      <p>已经换了设备？请联系客服，提供订单和付款信息。</p>
+      <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="support">${esc(supportLabel())}</button>
       <button class="text-button" type="button" data-action="retry">重新检查当前浏览器</button></div>
       <p class="fine">返回链接本身不能证明购买成功。确认付款结果前，请勿重复支付。</p></section></div>`;
   }
@@ -161,10 +160,10 @@
     if (state.previousFocus?.isConnected) state.previousFocus.focus({preventScroll: true});
   });
   modal.addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+  // The dialog covers the whole screen and its panels sit inside it, so a click that lands on
+  // the dialog itself (not on a panel) is a click on the grey area around the panel.
   modal.addEventListener('click', event => {
-    if (event.target !== modal || state.busy) return;
-    const r = modal.getBoundingClientRect();
-    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeModal();
+    if (event.target === modal || event.target.classList.contains('photo-panel')) closeModal();
   });
   function showToast(message, error = false) {
     clearTimeout(state.toastTimer);
@@ -191,24 +190,20 @@
     else if (button.dataset.original) button.innerHTML = button.dataset.original;
     button.disabled = busy;
   }
-  const demoMail = () => state.data.site.mail_mode === 'file';
-  const demoMailNote = () => demoMail() ? '<p class="demo-note">仅本地演示：不会发送邮件，链接保存在本地 data/outbox/。</p>' : '';
+  const supportLabel = () => state.data?.page?.support?.label || '联系客服';
   const receipt = (label, reference) => `<div class="receipt-row"><div><span class="receipt-label">${esc(label)}</span><span class="order-reference">${esc(reference)}</span></div><button type="button" class="copy-btn" data-action="copy-order" aria-label="复制订单号">${icons.copy}</button></div>`;
 
   // ---- purchase flow -------------------------------------------------------
   function showCheckout() {
     if (unlocked()) { scrollToContact(); return; }
     if (pendingOrder()) { showPending(); return; }
-    const {page, site} = state.data;
+    const {page} = state.data;
     const co = page.checkout || {};
     openModal('checkout', shell({title: co.title || '解锁', lead: co.subtitle, body: `
       <div class="m-price"><span class="mp-num"><i>¥</i>${esc(window.PDPage.yuan(page.price_cents))}</span><span class="mp-txt">${esc(page.offer.price_note)}<br><b>${esc(co.note || '付款后立即解锁')}</b></span></div>
       <p class="m-label">支付方式</p>
       <div class="pay-method">${icons.alipay}支付宝</div>
       <form data-form="checkout">
-        <label class="m-label" for="checkoutEmail">找回邮箱（选填）</label>
-        <input class="text-input" id="checkoutEmail" name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" ${site.email_enabled ? '' : 'disabled'} value="${esc(state.checkoutEmail)}">
-        <p class="fine">${site.email_enabled ? '验证邮箱后，可以在其他设备恢复访问。无需注册。' : '请保存订单号，丢失访问时可联系客服。'}</p>
         <button class="btn btn-primary btn-block" type="submit">去支付宝付款 ${esc(price())}</button>
         <p class="fine center">将在新页面打开支付宝，付款完成后本页自动解锁。</p>
       </form>`}));
@@ -222,7 +217,7 @@
       <div class="form-message" role="status">正在等待付款结果…</div>
       <div class="stack"><button class="btn btn-primary btn-block" data-action="check-payment" type="button">我已完成付款，刷新状态</button>
       ${order.pay_url ? '<button class="btn btn-ghost btn-block" data-action="continue-payment" type="button">重新打开付款页面</button>' : ''}
-      <button class="text-button" data-action="support" type="button">联系客服</button></div>`}));
+      <button class="text-button" data-action="support" type="button">${esc(supportLabel())}</button></div>`}));
   }
 
   function contactBlock() {
@@ -242,8 +237,7 @@
       <p class="done-s">${esc(page.contact?.subtitle || '全部内容已解锁，可反复查看和下载。')}</p>
       ${contactBlock()}
       ${receipt('请保存订单号', a.order_reference)}
-      <p class="fine">${a.email_verified ? '已验证的邮箱可在其他设备恢复访问。' : '当前浏览器会记住访问权限。添加并验证邮箱，可在其他设备找回。'}</p>
-      ${site.email_enabled && !a.email_verified ? '<button class="text-button" type="button" data-action="attach">添加找回邮箱</button>' : ''}
+      <p class="fine">当前浏览器会记住访问权限。换设备时，请${esc(supportLabel())}并提供订单号。</p>
       <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="close">查看全部内容</button>
       ${download ? `<a class="btn btn-ghost btn-block" href="${esc(download)}" download>${icons.download}下载整套 ZIP</a>` : ''}</div></div>`);
   }
@@ -311,23 +305,16 @@
   }
 
   // ---- other dialogs -------------------------------------------------------
-  function showRestore() {
-    const enabled = state.data.site.email_enabled;
-    openModal('restore', shell({title: '恢复访问', lead: '填写购买时验证过的邮箱，我们会发送临时链接，在当前浏览器重新解锁。', body: enabled
-      ? `${demoMailNote()}<form data-form="restore"><label class="m-label" for="restoreEmail">已验证的找回邮箱</label><input class="text-input" id="restoreEmail" name="email" type="email" autocomplete="email" placeholder="you@example.com" maxlength="254" required><button class="btn btn-primary btn-block" type="submit">${demoMail() ? '生成演示找回链接' : '发送找回链接'}</button></form><p class="fine center">没有填写邮箱？<button type="button" class="text-button" data-action="support">联系客服</button></p>`
-      : '<p class="fine">邮箱找回暂未开放。请联系客服，并提供订单和付款信息。</p><button class="btn btn-primary btn-block" data-action="support" type="button">联系客服</button>'}));
-  }
-  function showAttach() {
-    if (!unlocked() || !state.data.site.email_enabled) return;
-    openModal('attach', shell({title: '添加找回邮箱', lead: '完成邮件验证后，即可在其他设备恢复访问。', body: `${demoMailNote()}<form data-form="attach"><label class="m-label" for="attachEmail">找回邮箱</label><input class="text-input" id="attachEmail" name="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@example.com" value="${esc(state.checkoutEmail)}"><button class="btn btn-primary btn-block" type="submit">${demoMail() ? '生成演示验证链接' : '发送验证链接'}</button></form>`}));
-  }
+  // Set in the editor; until a QR is uploaded there, the server's SUPPORT_QR_PATH (or placeholder) is used.
   function showSupport() {
     const {site} = state.data;
-    const qr = safeLocalUrl(site.support_qr_url);
+    const s = state.data.page?.support || {};
+    const qr = s.qr ? '/page-media/' + encodeURIComponent(s.qr) : safeLocalUrl(site.support_qr_url);
+    const placeholder = !s.qr && site.support_is_placeholder;
     const reference = state.returnRecovery ? '' : receiptReference();
-    openModal('support', shell({title: '联系客服', lead: '遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。', body: `
-      ${qr ? `<img class="qr-img" src="${esc(qr)}" alt="${site.support_is_placeholder ? '客服二维码占位图，无法扫码' : '客服微信二维码'}">` : ''}
-      ${site.support_is_placeholder ? '<p class="fine center">客服二维码待设置，当前为占位图。</p>' : '<p class="fine center">可截图保存二维码，在微信扫一扫中从相册识别。</p>'}
+    openModal('support', shell({title: s.title || '联系客服', lead: s.text, body: `
+      ${qr ? `<img class="qr-img" src="${esc(qr)}" alt="${placeholder ? '客服二维码占位图，无法扫码' : '客服微信二维码'}">` : ''}
+      ${placeholder ? '<p class="fine center">客服二维码待设置，当前为占位图。</p>' : '<p class="fine center">可截图保存二维码，在微信扫一扫中从相册识别。</p>'}
       ${reference ? receipt('订单号', reference) : ''}`}));
   }
   function showSideImage() {
@@ -339,13 +326,13 @@
     const verify = state.recoveryPurpose === 'verify';
     openModal('redeem', shell({title: verify ? '确认你的邮箱' : '欢迎回来', lead: verify ? '确认邮箱后即可启用找回功能，并在当前浏览器解锁。' : '使用这条找回链接，在当前浏览器重新解锁。', body: state.recoveryToken
       ? `<p class="fine">这条临时链接只能使用一次。</p><button class="btn btn-primary btn-block" type="button" data-action="redeem">${verify ? '验证邮箱并打开' : '恢复访问'}</button>`
-      : '<div class="form-message form-error" role="alert">链接不完整，请重新申请找回链接，或联系客服。</div><button class="btn btn-primary btn-block" type="button" data-action="restore">重新申请链接</button>'}));
+      : `<div class="form-message form-error" role="alert">链接不完整，请${esc(supportLabel())}。</div><button class="btn btn-primary btn-block" type="button" data-action="support">${esc(supportLabel())}</button>`}));
   }
 
-  function showLightbox(itemId) {
-    const items = itemsById();
-    state.lightbox = [...document.querySelectorAll('[data-action="lightbox"]')].map(el => items.get(el.dataset.item)).filter(i => i?.unlocked);
-    state.lightboxIndex = Math.max(0, state.lightbox.findIndex(i => i.id === itemId));
+  function showLightbox(tile) {
+    const tiles = [...document.querySelectorAll('#app [data-action="lightbox"]')];
+    state.lightbox = tiles.map(el => ({url: el.dataset.src, title: el.dataset.title || ''})).filter(i => safeLocalUrl(i.url));
+    state.lightboxIndex = Math.max(0, tiles.indexOf(tile));
     renderLightbox();
   }
   function renderLightbox() {
@@ -395,14 +382,12 @@
       else showCheckout();
     }
     else if (action === 'contact') scrollToContact();
-    else if (action === 'restore') showRestore();
-    else if (action === 'attach') showAttach();
     else if (action === 'support') showSupport();
     else if (action === 'side-image') showSideImage();
     else if (action === 'pending') showPending();
     else if (action === 'copy-order') await copyText(receiptReference(), '订单号已复制');
     else if (action === 'copy-contact') await copyText(state.data.page.contact?.wechat_id, '已复制微信号');
-    else if (action === 'lightbox') showLightbox(button.dataset.item);
+    else if (action === 'lightbox') showLightbox(button);
     else if (action === 'prev-image') stepImage(-1);
     else if (action === 'next-image') stepImage(1);
     else if (action === 'retry') { try { await loadCollection(); } catch (error) { showToast(error.message, true); } }
@@ -433,16 +418,14 @@
     if (!form) return;
     event.preventDefault();
     if (state.busy || !form.reportValidity()) return;
-    const email = String(new FormData(form).get('email') || '').trim();
     const button = $('button[type="submit"]', form);
     const kind = form.dataset.form;
-    setBusy(true, button, kind === 'checkout' ? '正在创建订单…' : '正在发送…');
+    if (kind !== 'checkout') return;
+    setBusy(true, button, '正在创建订单…');
     try {
       if (kind === 'checkout') {
-        state.checkoutEmail = email;
         const payWindow = window.open('', '_blank'); // claim the tab while the click still counts as user activation
         const body = {collection_id: state.data.collection.id};
-        if (email) body.email = email;
         let order;
         try { order = await request('/api/orders', {method: 'POST', body}); }
         catch (error) { payWindow?.close(); throw error; }
@@ -451,15 +434,6 @@
         render();
         if (order.status === 'paid') { payWindow?.close(); unparkOrder(); await loadCollection({quiet: true}); showSuccess(); }
         else { parkOrder(order.id); openCashier(order, payWindow); showPending(); startPolling(); }
-      } else if (kind === 'restore') {
-        const result = await request('/api/access/request', {method: 'POST', body: {email}});
-        setBusy(false, button);
-        formMessage(demoMail() ? '没有发送真实邮件。如果该邮箱关联了已验证的购买，演示链接会保存在 data/outbox/。' : result.message || '如果该邮箱关联了已验证的购买，我们会发送找回链接。');
-      } else if (kind === 'attach') {
-        state.checkoutEmail = email;
-        const result = await request('/api/email/attach', {method: 'POST', body: {purchase_id: state.data.access.purchase_id, email}});
-        setBusy(false, button);
-        formMessage(demoMail() ? '演示验证邮件已保存到 data/outbox/，没有发送真实邮件。' : result.message || '请查看邮箱，打开验证链接完成设置。');
       }
     } catch (error) { setBusy(false, button); formMessage(error.message, true); }
   });

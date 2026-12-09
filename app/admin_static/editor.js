@@ -198,11 +198,18 @@
       const bar = document.createElement('div');
       bar.className = 'post-tools';
       bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 免费'}</button>
-        <button type="button" data-edit="pick" data-i="${i}">图片 ${post.items.length}/9</button>
+        <button type="button" data-edit="add-images" data-i="${i}" ${post.items.length >= 9 ? 'disabled' : ''}>+ 图片 ${post.items.length}/9</button>
         <button type="button" data-edit="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
         <button type="button" data-edit="down" data-i="${i}" ${i === state.content.posts.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
         <button type="button" data-edit="delete" data-i="${i}" class="danger">删除</button>`;
       article.prepend(bar);
+    }
+    for (const tile of $$('[data-tile]', root)) {
+      const tools = document.createElement('div');
+      tools.className = 'media-bar';
+      tools.innerHTML = `<button type="button" data-edit="replace-image" data-i="${tile.dataset.post}" data-j="${tile.dataset.tile}">换图</button><button type="button" data-edit="remove-image" data-i="${tile.dataset.post}" data-j="${tile.dataset.tile}">移除</button>`;
+      tile.classList.add('media-slot');
+      tile.appendChild(tools);
     }
     $('[data-posts]', root)?.insertAdjacentHTML('afterend', '<div class="add-post"><button type="button" class="btn btn-ghost" data-edit="add-post">+ 新动态</button></div>');
   }
@@ -266,7 +273,7 @@
       return;
     }
     const target = event.target.closest('[data-edit]');
-    if (!target || !$('#app').contains(target) && !$('#picker').contains(target)) {
+    if (!target || !$('#app').contains(target)) {
       // In edit mode, page buttons (purchase, lightbox…) do nothing.
       if (event.target.closest('#app [data-action]') && !event.target.closest('[contenteditable]')) event.preventDefault();
       return;
@@ -277,9 +284,13 @@
     const posts = state.content.posts;
     if (action === 'upload') {
       const bar = target.closest('.media-bar');
-      state.uploadSlot = {path: bar.dataset.slot, kind: bar.dataset.kind};
-      $('#fileInput').value = '';
-      $('#fileInput').click();
+      chooseFiles({path: bar.dataset.slot, kind: bar.dataset.kind});
+      return;
+    }
+    if (action === 'add-images' || action === 'replace-image') {
+      // Uploads follow the post: public in a free post, buyers-only in a locked one.
+      const kind = posts[i].locked ? 'private' : 'public';
+      chooseFiles(action === 'add-images' ? {post: i, kind} : {post: i, tile: Number(target.dataset.j), kind}, action === 'add-images');
       return;
     }
     if (action === 'remove-media') setPath(target.closest('.media-bar').dataset.slot, null);
@@ -287,11 +298,16 @@
       if (state.content.profile.tags.length >= 12) { toast('标签最多 12 个。', true); return; }
       state.content.profile.tags.push('#新标签');
     }
+    else if (action === 'remove-image') posts[i].items.splice(Number(target.dataset.j), 1);
     else if (action === 'toggle-lock') {
       const post = posts[i];
       const preview = new Set(state.data.collection.items.filter(x => x.is_preview).map(x => x.id));
+      if (post.items.some(entry => typeof entry === 'object')) {
+        toast('先移除这条动态里上传的图片，切换后再重新上传：付费动态的图片只有买家能看到。', true);
+        return;
+      }
       if (post.locked && post.items.some(id => !preview.has(id))) {
-        toast('这条动态里有付费图片。先在「图片」里移除它们，才能改成免费。', true);
+        toast('这条动态里有付费图片。先移除它们，才能改成免费。', true);
         return;
       }
       post.locked = !post.locked;
@@ -306,61 +322,46 @@
       if (posts.length >= 50) { toast('动态最多 50 条。', true); return; }
       posts.unshift({id: '', time: '刚刚', text: '新动态', locked: true, hidden_text: '', items: []});
     }
-    else if (action === 'pick') { openPicker(i); return; }
-    else if (action === 'picker-done') { applyPicker(); return; }
-    else if (action === 'picker-close') { $('#picker').close(); return; }
     else return;
     setDirty(true);
     draw();
   });
 
+  function chooseFiles(slot, many = false) {
+    state.uploadSlot = slot;
+    const input = $('#fileInput');
+    input.multiple = many;
+    input.value = '';
+    input.click();
+  }
+  async function uploadOne(file, kind) {
+    if (file.size > 4 * 1024 * 1024) throw new Error(`${file.name}：图片不能超过 4 MB。`);
+    const result = await api(`/api/uploads?slug=${encodeURIComponent(state.slug)}&kind=${kind}`, {method: 'POST', raw: file, contentType: file.type});
+    return result.id;
+  }
   $('#fileInput').addEventListener('change', async event => {
-    const file = event.target.files[0];
     const slot = state.uploadSlot;
-    if (!file || !slot) return;
-    if (file.size > 4 * 1024 * 1024) { toast('图片不能超过 4 MB。', true); return; }
+    let files = [...event.target.files];
+    if (!files.length || !slot) return;
+    const post = slot.post === undefined ? null : state.content.posts[slot.post];
+    if (post && slot.tile === undefined) {
+      const room = 9 - post.items.length;
+      if (files.length > room) toast(`每条动态最多 9 张，只上传前 ${room} 张。`, true);
+      files = files.slice(0, room);
+    }
     toast('正在上传…');
+    let done = 0;
     try {
-      const result = await api(`/api/uploads?slug=${encodeURIComponent(state.slug)}&kind=${slot.kind}`, {method: 'POST', raw: file, contentType: file.type});
-      setPath(slot.path, result.id);
-      setDirty(true);
-      draw();
+      for (const file of files) {
+        const id = await uploadOne(file, slot.kind);
+        if (!post) setPath(slot.path, id);
+        else if (slot.tile !== undefined) post.items[slot.tile] = {media: id};
+        else post.items.push({media: id});
+        done += 1;
+      }
       toast(slot.kind === 'private' ? '已上传，买家付款后才能看到。保存后生效。' : '已上传，保存后生效。');
     } catch (error) { toast(error.message, true); }
-  });
-
-  // ---- image picker for a post --------------------------------------------
-  function openPicker(index) {
-    const post = state.content.posts[index];
-    const chosen = new Set(post.items);
-    const list = state.data.collection.items.map(item => {
-      const disabled = !post.locked && !item.is_preview;
-      return `<label class="pick ${disabled ? 'disabled' : ''}"><input type="checkbox" value="${esc(item.id)}" ${chosen.has(item.id) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
-        <img src="${esc(item.url)}" alt="" loading="lazy"><span>${esc(item.title)}${item.is_preview ? ' · 免费预览' : ''}</span></label>`;
-    }).join('');
-    $('#pickerContent').innerHTML = `<div class="modal-panel picker-panel" data-index="${index}">
-      <button class="modal-x" type="button" data-edit="picker-close" aria-label="关闭">✕</button>
-      <h3 class="m-title" id="pickerTitle">选择图片（最多 9 张）</h3>
-      <p class="m-sub">${post.locked ? '这是付费动态：付款后才能看到这些图片。' : '这是免费动态：只能选免费预览图片。付费图片请放进上锁的动态。'}</p>
-      <div class="pick-grid">${list}</div>
-      <button class="btn btn-primary btn-block" type="button" data-edit="picker-done">完成</button></div>`;
-    $('#picker').showModal();
-  }
-  function applyPicker() {
-    const panel = $('.picker-panel');
-    const index = Number(panel.dataset.index);
-    const post = state.content.posts[index];
-    const checked = $$('input:checked', panel).map(input => input.value);
-    if (checked.length > 9) { toast('每条动态最多 9 张。', true); return; }
-    const kept = post.items.filter(id => checked.includes(id));
-    post.items = [...kept, ...checked.filter(id => !kept.includes(id))]; // keep existing order, append new picks
-    $('#picker').close();
-    setDirty(true);
-    draw();
-  }
-  document.addEventListener('click', event => {
-    const picker = $('#picker');
-    if (event.target === picker) picker.close();
+    if (done) { setDirty(true); draw(); }
   });
 
   boot();

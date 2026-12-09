@@ -44,11 +44,13 @@ window.PDPage = (() => {
   function hero(v, ctx) {
     const p = v.profile;
     const side = p.side_button || {};
-    const unlockBtn = ctx.unlocked
-      ? `<button class="btn btn-green" type="button" data-action="contact">${check}联系方式</button>`
+    // The editor shows the before-payment button; its after-payment label sits in the side-button card.
+    const unlockBtn = ctx.unlocked && !ctx.editing
+      ? `<button class="btn btn-green" type="button" data-action="contact">${check}${esc(p.paid_label || '联系方式')}</button>`
       : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
+    const icon = side.icon ? `<img class="btn-icon" src="${esc(ctx.mediaUrl(side.icon))}" alt="">` : image;
     const sideBtn = show(ctx, side.label)
-      ? `<${btn(ctx)} class="btn btn-dark" type="button" data-action="side-image" data-media-slot="profile.side_button.image" data-media-kind="public">${image}${text('span', '', 'profile.side_button.label', side.label, {placeholder: '按钮文字'})}</${btn(ctx)}>` : '';
+      ? `<${btn(ctx)} class="btn btn-dark" type="button" data-action="side-image">${icon}${text('span', '', 'profile.side_button.label', side.label, {placeholder: '按钮文字'})}</${btn(ctx)}>` : '';
     return `<header class="hero">
       <div class="hero-top">
         <div class="avatar" data-media-slot="profile.avatar" data-media-kind="public">${avatar(v, ctx)}</div>
@@ -90,6 +92,30 @@ window.PDPage = (() => {
     </div></section>`;
   }
 
+  // Editor-only: what the two buttons beside the avatar show and open.
+  function buttonsCard(v, ctx) {
+    const p = v.profile;
+    const side = p.side_button || {};
+    return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">头像旁的按钮</span>
+      <p class="fine">绿色按钮付款后显示：${text('span', 'inline-edit', 'profile.paid_label', p.paid_label, {placeholder: '联系方式'})}（付款前的文字直接点上方绿色按钮修改）</p>
+      <p class="fine">黑色按钮：文字直接点上方按钮修改，清空就不显示。下面换它的小图标和点开后的大图。</p>
+      <div class="slot-row">
+        <div class="slot-box"><span class="slot-cap">按钮小图标</span><div class="icon-slot" data-media-slot="profile.side_button.icon" data-media-kind="public">${side.icon ? `<img src="${esc(ctx.mediaUrl(side.icon))}" alt="">` : image}</div></div>
+        <div class="slot-box"><span class="slot-cap">点开后的大图</span><div class="popup-slot" data-media-slot="profile.side_button.image" data-media-kind="public">${side.image ? `<img src="${esc(ctx.mediaUrl(side.image))}" alt="">` : '<span class="qr-ph">点击上传</span>'}</div></div>
+      </div>
+    </div></section>`;
+  }
+
+  // Editor-only preview of the 联系客服 pop-up. Its QR is public: people who cannot pay or open the page need it.
+  function supportCard(v, ctx) {
+    const s = v.support || {};
+    return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">客服弹窗</span>
+      ${text('h3', 'm-title', 'support.title', s.title, {placeholder: '弹窗标题'})}
+      ${text('p', 'm-sub', 'support.text', s.text, {placeholder: '弹窗说明'})}
+      <div class="wx-card"><div class="qr-slot" data-media-slot="support.qr" data-media-kind="public">${s.qr ? `<img src="${esc(ctx.mediaUrl(s.qr))}" alt="客服二维码">` : '<span class="qr-ph">点击上传客服二维码</span>'}</div></div>
+    </div></section>`;
+  }
+
   function contact(v, ctx) {
     const c = v.contact;
     if (!c) return '';
@@ -106,13 +132,17 @@ window.PDPage = (() => {
     </div></section>`;
   }
 
-  function grid(ids, ctx) {
-    if (!ids.length) return '';
-    const cols = ids.length === 1 ? 1 : (ids.length === 2 || ids.length === 4) ? 2 : 3;
-    return `<div class="grid grid-${cols}">${ids.map(id => {
-      const url = ctx.itemUrl(id);
-      const meta = ctx.item(id) || {};
-      return url ? `<button class="ph has-img" type="button" data-action="lightbox" data-item="${esc(id)}" aria-label="查看：${esc(meta.title)}"><img src="${esc(url)}" alt="${esc(meta.title)}" loading="lazy"></button>` : '';
+  // A post picture is "<item id>" (from the collection) or {media: id} (uploaded in the editor).
+  function tile(entry, ctx) {
+    if (entry && typeof entry === 'object') return {url: entry.media ? ctx.mediaUrl(entry.media) : '', title: ''};
+    return {url: ctx.itemUrl(entry), title: (ctx.item(entry) || {}).title || ''};
+  }
+  function grid(entries, ctx, postIndex) {
+    if (!entries.length) return '';
+    const cols = entries.length === 1 ? 1 : (entries.length === 2 || entries.length === 4) ? 2 : 3;
+    return `<div class="grid grid-${cols}">${entries.map((entry, j) => {
+      const {url, title} = tile(entry, ctx);
+      return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(url)}" alt="${esc(title)}" loading="lazy"></${btn(ctx)}>` : '';
     }).join('')}</div>`;
   }
 
@@ -129,7 +159,7 @@ window.PDPage = (() => {
     let paid = '';
     if (showPaid) {
       if (p.locked && (ctx.editing || !blank(p.hidden_text))) paid += `<div class="paid-text">${ctx.editing ? '<span class="edit-badge">付款后可见的文字</span>' : ''}${text('p', 'post-text', `posts.${i}.hidden_text`, p.hidden_text, {rich: true, placeholder: '付款后才显示的文字（可留空）'})}</div>`;
-      paid += grid(p.items, ctx);
+      paid += grid(p.items, ctx, i);
       if (p.locked && ctx.editing) paid += `<p class="lock-note-edit">锁上时按钮下的小字：${text('span', 'inline-edit', `posts.${i}.note`, p.note, {placeholder: '可留空'})}</p>`;
     } else {
       paid = `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask"><button class="lock-btn" type="button" data-action="purchase">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
@@ -143,14 +173,16 @@ window.PDPage = (() => {
       ${cover(v, ctx)}
       ${hero(v, ctx)}
       ${!ctx.unlocked || ctx.editing ? offer(v, ctx) : ''}
+      ${ctx.editing ? buttonsCard(v, ctx) : ''}
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
       ${ctx.unlocked || ctx.editing ? contact(v, ctx) : ''}
       <section class="section">
         <div class="section-head">${text('h2', '', 'feed.title', v.feed.title, {placeholder: '动态标题'})}${text('span', '', 'feed.note', v.feed.note, {placeholder: '备注'})}</div>
         <div class="timeline" data-posts>${posts.length ? posts.map((p, i) => post(v, ctx, p, i)).join('') : '<p class="empty-feed">还没有动态。</p>'}</div>
       </section>
+      ${ctx.editing ? supportCard(v, ctx) : ''}
       <footer class="foot">
-        <div class="foot-actions"><button class="kf-btn" type="button" data-action="support">${chat}联系客服</button>${ctx.editing ? '' : '<button class="kf-btn" type="button" data-action="restore">找回已购</button>'}</div>
+        <div class="foot-actions"><${btn(ctx)} class="kf-btn" type="button" data-action="support">${chat}${text('span', '', 'support.label', (v.support || {}).label || '联系客服', {placeholder: '联系客服'})}</${btn(ctx)}></div>
         ${text('b', '', 'footer.title', v.footer.title, {placeholder: '页脚标题'})}
         ${text('span', 'foot-text', 'footer.text', v.footer.text, {rich: true, placeholder: '页脚文字'})}
       </footer>
