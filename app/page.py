@@ -18,6 +18,7 @@ import uuid
 from .access import now
 
 SHORT, LINE, RICH = 40, 200, 3000
+SUPPORT_TEXT = "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。"
 MAX_POSTS, MAX_ITEMS, MAX_TAGS = 50, 9, 12
 MAX_PRICE_CENTS = 100_000_000
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -98,7 +99,8 @@ def seed(collection) -> dict:
         "cover": {"kicker": name, "status": "持续更新", "title": escape(collection["title"]),
                   "subtitle": collection.get("subtitle") or "", "image": None},
         "profile": {"name": name, "handle": "原创图片合集", "bio": escape(collection.get("description") or ""),
-                    "tags": [], "avatar": None, "side_button": {"label": "", "image": None}, "unlock_label": "解锁"},
+                    "tags": [], "avatar": None, "side_button": {"label": "", "icon": None, "image": None},
+                    "unlock_label": "解锁", "paid_label": "联系方式"},
         "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>",
                   "desc": "付款后可反复查看和下载，无需注册。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
@@ -107,6 +109,7 @@ def seed(collection) -> dict:
         "checkout": {"title": "解锁全部内容", "subtitle": "付款后可反复查看和下载。", "note": "付款后立即解锁"},
         "posts": posts,
         "contact": {"title": "联系方式", "subtitle": "", "wechat_id": "", "qr": None, "notes": ""},
+        "support": {"label": "联系客服", "title": "联系客服", "text": SUPPORT_TEXT, "qr": None},
         "footer": {"title": name, "text": "© 2026"},
     }
 
@@ -119,6 +122,31 @@ def _media(value, kinds, want, label):
     if kinds[value] != want:
         raise ValueError(f"{label}需要{'公开' if want == 'public' else '私密'}图片，请重新上传。")
     return value
+
+
+def _post_items(items, number, locked, index, preview_count, media_kinds) -> list:
+    """A post's pictures: "<item id>" picks a collection picture, {"media": id} is an upload.
+    Uploads follow the post: public in a free post, private (buyers only) in a locked one."""
+    if not isinstance(items, list) or len(items) > MAX_ITEMS:
+        raise ValueError(f"第 {number} 条动态最多放 {MAX_ITEMS} 张图片。")
+    clean, seen = [], set()
+    for item in items:
+        if isinstance(item, dict):
+            media = _media(item.get("media"), media_kinds, "private" if locked else "public", f"第 {number} 条动态的")
+            if not media:
+                raise ValueError(f"第 {number} 条动态里有一张图片不存在，请重新上传。")
+            entry, key = {"media": media}, "media:" + media
+        else:
+            if not isinstance(item, str) or item not in index:
+                raise ValueError(f"第 {number} 条动态里有一张图片已不在合集中。")
+            if not locked and index[item] >= preview_count:
+                raise ValueError(f"第 {number} 条是免费动态，只能放免费预览图片；付费图片请放进上锁的动态。")
+            entry, key = item, "item:" + item
+        if key in seen:
+            raise ValueError(f"第 {number} 条动态里有重复的图片。")
+        seen.add(key)
+        clean.append(entry)
+    return clean
 
 
 def validate(content, collection, media_kinds) -> dict:
@@ -134,6 +162,7 @@ def validate(content, collection, media_kinds) -> dict:
     if not isinstance(tags, list) or len(tags) > MAX_TAGS:
         raise ValueError(f"标签最多 {MAX_TAGS} 个。")
     side = profile.get("side_button") if isinstance(profile.get("side_button"), dict) else {}
+    support = content["support"] if isinstance(content.get("support"), dict) else {"text": SUPPORT_TEXT}
 
     index = {item["id"]: i for i, item in enumerate(collection["items"])}
     posts_in = content.get("posts") or []
@@ -143,15 +172,8 @@ def validate(content, collection, media_kinds) -> dict:
     for number, post in enumerate(posts_in, 1):
         if not isinstance(post, dict):
             raise ValueError("动态格式不正确。")
-        items = post.get("items") or []
-        if not isinstance(items, list) or len(items) > MAX_ITEMS or len(set(map(str, items))) != len(items):
-            raise ValueError(f"第 {number} 条动态最多放 {MAX_ITEMS} 张不重复的图片。")
-        for item in items:
-            if item not in index:
-                raise ValueError(f"第 {number} 条动态里有一张图片已不在合集中。")
         locked = post.get("locked") is True
-        if not locked and any(index[item] >= collection["preview_count"] for item in items):
-            raise ValueError(f"第 {number} 条是免费动态，只能放免费预览图片；付费图片请放进上锁的动态。")
+        items = _post_items(post.get("items"), number, locked, index, collection["preview_count"], media_kinds)
         post_id = str(post.get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", post_id) or post_id in seen:
             post_id = "p-" + uuid.uuid4().hex[:12]
@@ -171,8 +193,10 @@ def validate(content, collection, media_kinds) -> dict:
                     "tags": [t for t in (_plain(t, 20, "标签") for t in tags) if t],
                     "avatar": _media(profile.get("avatar"), media_kinds, "public", "头像"),
                     "side_button": {"label": _plain(side.get("label"), 12, "头像旁按钮"),
-                                    "image": _media(side.get("image"), media_kinds, "public", "头像旁按钮")},
-                    "unlock_label": _plain(profile.get("unlock_label"), 12, "头像旁解锁按钮") or "解锁"},
+                                    "icon": _media(side.get("icon"), media_kinds, "public", "头像旁按钮图标"),
+                                    "image": _media(side.get("image"), media_kinds, "public", "头像旁按钮弹窗")},
+                    "unlock_label": _plain(profile.get("unlock_label"), 12, "头像旁解锁按钮") or "解锁",
+                    "paid_label": _plain(profile.get("paid_label"), 12, "付款后头像旁按钮") or "联系方式"},
         "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
                   "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
                   "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
@@ -190,6 +214,11 @@ def validate(content, collection, media_kinds) -> dict:
                     "wechat_id": _plain(contact.get("wechat_id"), 64, "微信号"),
                     "qr": _media(contact.get("qr"), media_kinds, "private", "联系方式二维码"),
                     "notes": _rich(contact.get("notes"), RICH, "联系方式备注")},
+        # Shown to everyone (it is how buyers without access get help), so its QR is public.
+        "support": {"label": _plain(support.get("label"), 12, "客服按钮") or "联系客服",
+                    "title": _plain(support.get("title"), SHORT, "客服弹窗标题") or "联系客服",
+                    "text": _plain(support.get("text"), LINE, "客服弹窗说明"),
+                    "qr": _media(support.get("qr"), media_kinds, "public", "客服二维码")},
         "footer": {"title": _plain(footer.get("title"), SHORT, "页脚标题"), "text": _rich(footer.get("text"), LINE, "页脚文字")},
     }
 
@@ -199,7 +228,7 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int) -> dict:
     view = deepcopy(content)
     present = {item["id"] for item in collection["items"]}
     for post in view["posts"]:
-        post["items"] = [item for item in post["items"] if item in present]
+        post["items"] = [item for item in post["items"] if isinstance(item, dict) or item in present]
         if post["locked"] and not unlocked:
             post["locked_count"] = len(post["items"])
             post["items"] = []
@@ -257,19 +286,36 @@ def sniff_image(data: bytes):
 # live in the database and are never overwritten by a redeploy.
 
 MEDIA_SLOTS = ((("cover", "image"), "public"), (("profile", "avatar"), "public"),
-               (("profile", "side_button", "image"), "public"), (("contact", "qr"), "private"))
+               (("profile", "side_button", "icon"), "public"), (("profile", "side_button", "image"), "public"),
+               (("support", "qr"), "public"), (("contact", "qr"), "private"))
+
+
+def media_slots(content):
+    """Every image slot in a page: the fixed ones, then each post's uploads (private when locked)."""
+    yield from MEDIA_SLOTS
+    posts = content.get("posts") if isinstance(content, dict) else None
+    for i, post in enumerate(posts if isinstance(posts, list) else []):
+        items = post.get("items") if isinstance(post, dict) else None
+        for j, item in enumerate(items if isinstance(items, list) else []):
+            if isinstance(item, dict):
+                yield ("posts", i, "items", j, "media"), "private" if post.get("locked") is True else "public"
 _EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
 
 def _get(node, path):
     for key in path:
-        node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node = node.get(key)
+        elif isinstance(node, list) and isinstance(key, int) and key < len(node):
+            node = node[key]
+        else:
+            return None
     return node
 
 
 def _put(node, path, value):
     for key in path[:-1]:
-        node = node.setdefault(key, {})
+        node = node[key] if isinstance(node, list) else node.setdefault(key, {})
     node[path[-1]] = value
 
 
@@ -295,7 +341,7 @@ def import_seed(db, collection, content_root) -> bool:
             return False
         raw = json.loads(seed_file.read_text("utf-8"))
         kinds = {}
-        for path, kind in MEDIA_SLOTS:
+        for path, kind in list(media_slots(raw)):
             ref = _get(raw, path)
             if isinstance(ref, dict):
                 mime, data = _seed_image(pages_root, ref.get("file"))
@@ -314,12 +360,12 @@ def export_seed(con, collection, content_root):
     out = deepcopy(load(con, collection))
     folder = content_root / "pages" / cid
     folder.mkdir(parents=True, exist_ok=True)
-    for path, _kind in MEDIA_SLOTS:
+    for path, _kind in list(media_slots(out)):
         media_id = _get(out, path)
         if not media_id:
             continue
         row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
-        name = "-".join(path) + _EXTENSIONS[row["mime"]]
+        name = "-".join(map(str, path)) + _EXTENSIONS[row["mime"]]
         (folder / name).write_bytes(row["data"])
         _put(out, path, {"file": f"{cid}/{name}"})
     target = content_root / "pages" / f"{cid}.json"
