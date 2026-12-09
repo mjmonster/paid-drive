@@ -74,6 +74,7 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 .btn:active{transform:scale(.97)}
 .btn:disabled{opacity:.6;cursor:default}
 .btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.btn .btn-icon{width:16px;height:16px;object-fit:contain;border-radius:4px}
 .btn-primary{background:var(--grad);color:#fff;box-shadow:0 8px 20px rgba(255,77,109,.28)}
 .btn-ghost{background:#f2f3f5;color:var(--ink-2)}
 .btn-green{background:var(--wx);color:#fff;box-shadow:0 8px 20px rgba(7,193,96,.26)}

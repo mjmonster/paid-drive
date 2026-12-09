@@ -74,6 +74,42 @@ class PageModelTests(IsolatedProject):
         with self.assertRaisesRegex(ValueError, "免费"):
             pages.validate(content, self.collection, media_kinds={})
 
+    def test_after_payment_button_side_icon_and_support_are_editable(self):
+        content = pages.seed(self.collection)
+        content["profile"]["paid_label"] = "加我微信"
+        content["profile"]["side_button"].update(label="抖音", icon="ico", image="pop")
+        content["support"] = {"label": "找我", "title": "有问题找我", "text": "付款或打不开都可以", "qr": "kf"}
+        kinds = {"ico": "public", "pop": "public", "kf": "public"}
+        clean = pages.validate(content, self.collection, media_kinds=kinds)
+        self.assertEqual(clean["profile"]["paid_label"], "加我微信")
+        self.assertEqual(clean["profile"]["side_button"], {"label": "抖音", "icon": "ico", "image": "pop"})
+        self.assertEqual(clean["support"], content["support"])
+        visitor = pages.for_viewer(clean, self.collection, unlocked=False, payer_count=0)
+        self.assertEqual(visitor["support"]["qr"], "kf")  # needed before paying
+        content["support"]["qr"] = "secret"
+        with self.assertRaisesRegex(ValueError, "公开"):
+            pages.validate(content, self.collection, media_kinds={**kinds, "secret": "private"})
+
+    def test_page_saved_before_these_fields_gets_the_old_wording(self):
+        clean = pages.validate(pages.seed(self.collection), self.collection, media_kinds={})
+        self.assertEqual(clean["profile"]["paid_label"], "联系方式")
+        self.assertIsNone(clean["profile"]["side_button"]["icon"])
+        self.assertEqual((clean["support"]["label"], clean["support"]["title"], clean["support"]["qr"]), ("联系客服", "联系客服", None))
+
+    def test_posts_take_uploaded_images_public_when_free_and_private_when_locked(self):
+        content = pages.seed(self.collection)
+        content["posts"][0]["items"] = ["image-1", {"media": "pub"}]
+        content["posts"][1]["items"] = [{"media": "priv"}, "image-4"]
+        clean = pages.validate(content, self.collection, media_kinds={"pub": "public", "priv": "private"})
+        self.assertEqual(clean["posts"][0]["items"], ["image-1", {"media": "pub"}])
+        self.assertEqual(clean["posts"][1]["items"], [{"media": "priv"}, "image-4"])
+        for post, kinds, reason in ((0, {"x": "private"}, "公开"), (1, {"x": "public"}, "私密"), (1, {}, "不存在")):
+            with self.subTest(post=post, kinds=kinds):
+                content = pages.seed(self.collection)
+                content["posts"][post]["items"] = [{"media": "x"}]
+                with self.assertRaisesRegex(ValueError, reason):
+                    pages.validate(content, self.collection, media_kinds=kinds)
+
     def test_unknown_image_and_wrong_media_visibility_are_rejected(self):
         content = pages.seed(self.collection)
         content["posts"][1]["items"] = ["nope"]
@@ -136,6 +172,19 @@ class ViewerProjectionTests(AdminHarness):
         self.assertEqual(locked["items"], ["image-4", "image-5"])
         self.assertIn("hidden_text", locked)
         self.assertIsNotNone(page["contact"])
+
+    def test_uploaded_image_in_a_locked_post_reaches_buyers_only(self):
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        media = self.upload(csrf, kind="private").json()["id"]
+        content["posts"][1]["items"].append({"media": media})
+        self.assertEqual(self.save(content, csrf).status_code, 200)
+        locked = self.bootstrap()["page"]["posts"][1]
+        self.assertEqual((locked["items"], locked["locked_count"]), ([], 3))
+        self.assertEqual(self.client.get(f"/page-media/{media}").status_code, 403)
+        self.buy_demo()
+        self.assertIn({"media": media}, self.bootstrap()["page"]["posts"][1]["items"])
+        self.assertEqual(self.client.get(f"/page-media/{media}").status_code, 200)
 
     def test_payer_count_counts_only_live_unrevoked_purchases_and_can_be_hidden(self):
         self.assertEqual(self.bootstrap()["page"]["payer_count"], 0)
@@ -320,6 +369,43 @@ class PageSeedFileTests(IsolatedProject):
         self.buy_demo()
         qr = self.bootstrap()["page"]["contact"]["qr"]
         self.assertEqual(self.other_client().get(f"/page-media/{qr}").status_code, 403)  # contact QR stays private
+
+    def test_committed_page_carries_post_uploads_side_icon_and_support_qr_through_export(self):
+        seed = self.write_seed()
+        folder = self.content / "pages" / "alpha"
+        for name in ("icon", "kf", "free", "paid"):
+            (folder / f"{name}.png").write_bytes(PNG + name.encode())
+        seed["profile"]["side_button"].update(label="抖音", icon={"file": "alpha/icon.png"})
+        seed["support"] = {"label": "找我", "title": "客服", "text": "", "qr": {"file": "alpha/kf.png"}}
+        seed["posts"][0]["items"].append({"media": {"file": "alpha/free.png"}})
+        seed["posts"][1]["items"].append({"media": {"file": "alpha/paid.png"}})
+        self.write_seed(**seed)
+        for name in ("icon", "kf", "free", "paid"):
+            (folder / f"{name}.png").write_bytes(PNG + name.encode())
+        self.start_app()
+
+        def check(page, client, bought):
+            fetch = lambda media_id: client.get(f"/page-media/{media_id}")
+            self.assertEqual(fetch(page["profile"]["side_button"]["icon"]).content, PNG + b"icon")
+            self.assertEqual(fetch(page["support"]["qr"]).content, PNG + b"kf")
+            self.assertEqual(fetch(page["posts"][0]["items"][-1]["media"]).content, PNG + b"free")
+            if bought:
+                self.assertEqual(fetch(page["posts"][1]["items"][-1]["media"]).content, PNG + b"paid")
+            else:
+                self.assertEqual(page["posts"][1]["items"], [])
+        check(self.bootstrap()["page"], self.client, bought=False)
+        self.buy_demo()
+        check(self.bootstrap()["page"], self.client, bought=True)
+
+        import shutil
+        (self.content / "pages" / "alpha.json").unlink()
+        shutil.rmtree(folder)
+        with self.app.state.db.connection() as con:
+            pages.export_seed(con, self.app.state.catalog.get("alpha"), self.content)
+        self.start_app(replace(self.settings, database_path=self.root / "fresh.sqlite3"))
+        check(self.bootstrap()["page"], self.client, bought=False)
+        self.buy_demo()
+        check(self.bootstrap()["page"], self.client, bought=True)
 
     def test_admin_edits_survive_a_restart_with_the_seed_still_present(self):
         self.write_seed()
