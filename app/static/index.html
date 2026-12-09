@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="/assets/app.css">
   <script src="/assets/render.js" defer></script>
   <script src="/assets/app.js" defer></script>
-  <!-- 51.la analytics. The SDK tag is synchronous: a slow sdk.51.la delays first render.
-       Editing the inline LA.init line changes its CSP hash in app/main.py (tests will fail). -->
-<script charset="UTF-8" id="LA_COLLECT" src="//sdk.51.la/js-sdk-pro.min.js"></script>
-<script>LA.init({id:"JqVcFfP1irXgU1KM",ck:"JqVcFfP1irXgU1KM"})</script>
+  <!-- 51.la analytics, loaded in the background so a slow or blocked sdk.51.la never holds up the page.
+       Editing the inline init line changes its CSP hash in app/main.py (tests will fail). -->
+<script charset="UTF-8" id="LA_COLLECT" src="//sdk.51.la/js-sdk-pro.min.js" async></script>
+<script>addEventListener("load",function(){window.LA&&LA.init({id:"JqVcFfP1irXgU1KM",ck:"JqVcFfP1irXgU1KM"})})</script>
 </head>
 <body>
   <div class="environment-banner" id="environmentBanner" hidden></div>
