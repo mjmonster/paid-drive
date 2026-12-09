@@ -105,6 +105,16 @@ CREATE TABLE IF NOT EXISTS page_media (
     data BLOB NOT NULL,
     created_at INTEGER NOT NULL
 );
+-- Page statistics (app/stats.py): one row per browser, page and day.
+CREATE TABLE IF NOT EXISTS page_visits (
+    day TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    views INTEGER NOT NULL DEFAULT 0,
+    pay_taps INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, mode, collection_id, visitor)
+);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_purchase_email ON purchases(verified_email);
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);

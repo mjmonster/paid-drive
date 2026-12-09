@@ -5,6 +5,7 @@ import hmac
 import json
 import mimetypes
 from pathlib import Path
+from typing import Literal
 import secrets
 import tempfile
 from urllib.parse import parse_qsl
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, page as pages
+from . import admin_web, auth, page as pages, stats
 from .access import (audit, email_hint, enqueue_link, fulfil_order, normalize_email,
                      now, order_payload, session_purchase, token_hash)
 from .catalog import Catalog
@@ -36,6 +37,11 @@ class Payload(BaseModel):
 class OrderRequest(Payload):
     collection_id: str = Field(max_length=80)
     email: str | None = Field(default=None, max_length=254)
+
+
+class StatsEvent(Payload):
+    collection_id: str = Field(max_length=80)
+    kind: Literal["view", "pay_tap"]
 
 
 class EmailRequest(Payload):
@@ -191,7 +197,7 @@ def create_app(settings: Settings | None = None):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if settings.app_mode == "live":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' sdk.51.la 'sha256-JrfMJr3EuvK6osPs6dVYRIv2puYsjuG9Rz0+J3rxRX4='; style-src 'self'; img-src 'self' data: *.51.la; font-src 'self'; connect-src 'self' *.51.la; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' sdk.51.la 'sha256-Pg0NPevH4KohtqrZK3iz7boHOpnaPxRh5yL18bDsX+Y='; style-src 'self'; img-src 'self' data: *.51.la; font-src 'self'; connect-src 'self' *.51.la; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if not path.startswith("/assets/"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -249,6 +255,17 @@ def create_app(settings: Settings | None = None):
             "latest_order": public_order(latest) if latest else None,
             "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers),
         }
+
+    @application.post("/api/stats/event", status_code=204)
+    def stats_event(payload: StatsEvent, request: Request):
+        """The public page reports a view or a pay-button tap (one row per browser and day)."""
+        check_csrf(request)
+        limit("stats:" + (request.client.host if request.client else "unknown"), 600, 60)
+        if not catalog.get(payload.collection_id):
+            raise HTTPException(422, "未找到这个合集。")
+        with db.transaction() as con:
+            stats.record(con, settings.app_mode, payload.collection_id, request.state.sid, payload.kind)
+        return Response(status_code=204)
 
     @application.post("/api/orders")
     async def create_order(payload: OrderRequest, request: Request):

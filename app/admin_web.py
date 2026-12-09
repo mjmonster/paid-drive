@@ -13,7 +13,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, page as pages
+from . import auth, page as pages, stats
 from .access import audit, now
 
 ADMIN_STATIC = Path(__file__).resolve().parent / "admin_static"
@@ -120,6 +120,15 @@ def register(application, *, settings, db, catalog, limit, check_origin):
                                "title": collection["title"], "currency": collection["currency"],
                                "preview_count": collection["preview_count"], "items": items},
                 "collections": [{"slug": c["slug"], "title": c["title"]} for c in catalog.all_current()]}
+
+    @application.get(base + "/api/stats", include_in_schema=False)
+    def get_stats(request: Request, days: int = 7):
+        """Daily funnel for every account page, plus an all-pages total."""
+        current_admin(request)
+        with db.connection() as con:
+            # Name each page by its persona (profile name) when it has one.
+            listed = [dict(c, title=pages.load(con, c)["profile"].get("name") or c["title"]) for c in catalog.all_current()]
+            return {"mode": settings.app_mode, **stats.report(con, settings.app_mode, listed, days)}
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):
