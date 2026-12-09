@@ -81,3 +81,20 @@ body.admin{padding-top:0;padding-bottom:60px}
 .checkout-preview .edit-badge{position:static;margin-bottom:8px}
 .editing .placeholder-text{outline:2px dashed #e5484d !important;background:rgba(229,72,77,.08)}
 .lock-note-edit{font-size:11px;color:var(--sub-2);margin-top:8px}
+
+/* 数据 */
+.stats{max-width:760px;margin:0 auto;padding:0 14px 40px}
+.stats-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stats-bar select{height:32px;border-radius:8px;border:1px solid var(--line);padding:0 8px;font:inherit;font-size:13px;background:#fff}
+.stat-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat-tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.stat-label{font-size:12px;color:var(--sub)}
+.stat-value{font-size:22px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.stats-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:12.5px}
+.stats-table th,.stats-table td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+.stats-table thead th{color:var(--sub);font-weight:500;background:#fafbfc}
+.stats-table th[scope=row],.stats-table thead th:first-child{text-align:left;color:var(--ink-2)}
+.stats-table tbody tr:last-child>*{border-bottom:0}
+.stats-note{font-size:11.5px;color:var(--sub-2);margin-top:10px}
+.stats-loading{text-align:center;color:var(--sub);padding:40px 0}
+@media (max-width:640px){.stats-table{display:block;overflow-x:auto}}

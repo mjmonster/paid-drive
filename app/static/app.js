@@ -370,6 +370,12 @@
     } catch { showToast('当前浏览器无法复制，请手动记下。', true); }
   }
 
+  // Our own page statistics (admin 「数据」): fire-and-forget, never in the way of the page.
+  function track(kind) {
+    if (!state.data?.collection?.id || state.returnRecovery) return;
+    request('/api/stats/event', {method: 'POST', body: {collection_id: state.data.collection.id, kind}}).catch(() => {});
+  }
+
   // ---- events --------------------------------------------------------------
   document.addEventListener('click', async event => {
     const button = event.target.closest('[data-action]');
@@ -378,6 +384,7 @@
     if (state.busy && !['copy-order', 'copy-contact'].includes(action)) return;
     if (action === 'close') closeModal();
     else if (action === 'purchase') {
+      if (!unlocked()) track('pay_tap');
       if (state.data.site.mode === 'demo' && !unlocked()) await unlockDemo(button);
       else showCheckout();
     }
@@ -458,6 +465,7 @@
     try {
       await loadCollection();
       if (state.returnRecovery) return;
+      track('view');
       if (state.recoveryPurpose) showRedeem();
       else if (location.pathname === '/payment/return') {
         history.replaceState(null, '', '/c/' + encodeURIComponent(state.slug));
