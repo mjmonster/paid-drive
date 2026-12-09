@@ -88,6 +88,7 @@ cmd_check() {
 cmd_install() {
   need_env
   [ ! -e "$DATA" ] || die "$DATA already exists: this server is installed. Use 'update'."
+  check_settings
   say "Creating $DATA (data is private to the container's UID 10001)"
   $SUDO install -d -m 0750 -o "$(id -un)" -g "$(id -gn)" "$DATA"
   $SUDO install -d -m 0700 "$DATA/data" "$DATA/data/tmp"

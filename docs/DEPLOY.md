@@ -1,10 +1,9 @@
 # Deploy PaidDrive to the Tencent CVM
 
-Five steps, about 20 minutes. Every server command is `scripts/deploy.sh <command>`,
-run from `/opt/paiddrive` over SSH. The script only touches PaidDrive's own paths,
-validates nginx before every reload, and never restarts nginx or Docker, so the
-other sites on this box (`dolphincoder.cn`, `132855.cn`, `soccer.dolphincoder.cn`)
-keep running throughout.
+Every server command is `scripts/deploy.sh <command>`, run from `/opt/paiddrive`
+over SSH. The script only touches PaidDrive's own paths, validates nginx before
+every reload, and never restarts nginx or Docker, so the other sites on this box
+(`dolphincoder.cn`, `132855.cn`, `soccer.dolphincoder.cn`) keep running throughout.
 
 The long runbook, [`TENCENT_CVM_DEPLOYMENT.md`](TENCENT_CVM_DEPLOYMENT.md), explains
 the reasoning behind each step and covers restore, troubleshooting and manual
@@ -18,29 +17,81 @@ rollback. You don't need it for a normal deploy.
 | Code | `/opt/paiddrive` (this repo) |
 | Data | `/var/lib/paiddrive` (SQLite database, uploaded images, collection files) |
 
-## Already running on the server? Update in three steps
+**Which section?** `https://drive.dolphincoder.cn` is already live, set up with the
+long runbook, so follow **A**. Section **B** is only for building a new server
+from nothing.
 
-For a server set up earlier (with the long runbook), you don't need the steps
-below.
+## A. Update the live server
 
-1. Add to `/opt/paiddrive/.env`: `ADMIN_PATH`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
-   If it has `ZPAY_PAY_TYPE=wxpay`, change it to `alipay` (the update stops and
-   says so otherwise, before changing anything).
-2. Update. The first time, the script comes straight from git because the old
-   checkout doesn't have it yet:
-   ```bash
-   cd /opt/paiddrive && git fetch origin main
-   PD_ROOT="$PWD" bash <(git show FETCH_HEAD:scripts/deploy.sh) update
-   ```
-   It backs up, checks out the new `main`, builds, runs the tests, copies the
-   committed starting page into `/var/lib/paiddrive/content/pages`, and
-   restarts. If anything fails, it rolls back to the running version by itself.
-   Orders and the database are kept.
-3. Open `https://drive.dolphincoder.cn/<ADMIN_PATH>` and log in.
+About 15 minutes. The site stays up; buyers and orders are kept.
 
-From then on it's just `scripts/deploy.sh update`.
+### A1. Add the new settings to `.env`
 
-## 0. Before you start (once)
+```bash
+ssh YOUR_USER@119.45.126.188
+cd /opt/paiddrive && vi .env
+```
+
+Add `ADMIN_PATH`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` (see the table in B2).
+If `ZPAY_PAY_TYPE` is anything other than `alipay`, change it to `alipay`.
+`update` checks both before changing anything and stops with the reason.
+
+### A2. Update the app
+
+The first time, the script comes straight from git, because the checkout on the
+server is older than the script:
+
+```bash
+git fetch origin main
+PD_ROOT="$PWD" bash <(git show FETCH_HEAD:scripts/deploy.sh) update
+```
+
+It backs up, checks out the new `main`, builds, runs the tests, copies the
+committed starting page into `/var/lib/paiddrive/content/pages`, and restarts.
+If anything fails, it rolls back to the running version by itself. Orders and
+the database are kept. From then on it's just `scripts/deploy.sh update`.
+
+> **Visitors now see the starting page**, with "（占位符）" placeholder numbers
+> and a placeholder WeChat contact. Do A4 straight after this step.
+
+### A3. Install the new nginx file
+
+The editor uploads images of up to 4 MB; the nginx file from the long runbook
+rejects anything over 64 KB. Replace it:
+
+```bash
+scripts/deploy.sh https
+```
+
+The certificate already exists, so this only swaps
+`/etc/nginx/conf.d/paiddrive.conf`, runs `nginx -t`, reloads, does a renewal dry
+run and fetches `https://drive.dolphincoder.cn/health`. If `nginx -t` fails, the
+previous file is put back and nothing is reloaded. Then check the other sites:
+
+```bash
+curl -I https://dolphincoder.cn/ https://132855.cn/ https://soccer.dolphincoder.cn/matches
+```
+
+### A4. Replace the placeholders
+
+Open `https://drive.dolphincoder.cn/<ADMIN_PATH>` and log in. Replace the
+"（占位符）" numbers, enter the real price, WeChat ID and QR code, upload an
+image to confirm uploads work, and 保存 (save).
+
+### A5. Prove payment still works
+
+The payment channel is now Alipay only, so check it end to end: follow
+[step 5](#5-prove-payment-end-to-end) below.
+
+> **The site is public:** while the price is `0.01`, anyone can buy at that price.
+> Keep the window to a few minutes, then run `list-orders` and revoke any other
+> `0.01` order the same way.
+
+## B. Build a new server from nothing
+
+Six steps (0–5), about 20 minutes.
+
+### 0. Before you start (once)
 
 1. **DNS** — Tencent DNSPod → zone `dolphincoder.cn` → add `drive` · `A` ·
    `119.45.126.188`. Keep every existing record.
@@ -48,7 +99,7 @@ From then on it's just `scripts/deploy.sh update`.
    `zpay.txt`. Reset it in the ZPay dashboard, and update soccer's server config
    at the same time so soccer keeps working.
 
-## 1. Get the code onto the server
+### 1. Get the code onto the server
 
 ```bash
 ssh YOUR_USER@119.45.126.188
@@ -57,7 +108,7 @@ git clone https://github.com/mjmonster/paid-drive.git /opt/paiddrive
 cd /opt/paiddrive
 ```
 
-## 2. Fill in `.env`
+### 2. Fill in `.env`
 
 ```bash
 cp .env.example .env && chmod 600 .env && vi .env
@@ -72,22 +123,22 @@ Set these. Leave everything else as it is.
 | `ZPAY_BASE_URL` | `https://zpayz.cn` |
 | `ZPAY_PID`, `ZPAY_KEY` | merchant ID and the **new** key (note the name `ZPAY_KEY`) |
 | `MAIL_MODE` | `disabled` (buyers who switch devices recover through WeChat support) |
-| `ADMIN_PATH`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | your editor login; the account is created at startup |
+| `ADMIN_PATH`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | your editor login, created at startup; the path is 8–64 letters/digits/`-`/`_`, the password 12+ characters |
 
 `ZPAY_PAY_TYPE` defaults to `alipay`. `FORWARDED_ALLOW_IPS` is filled in by
 `install`. This file is the only place these secrets live: never commit it.
 
-## 3. Install and start (still private)
+### 3. Install and start (still private)
 
 ```bash
 scripts/deploy.sh check      # read-only: port, nginx -t, Docker, SELinux, DNS
-scripts/deploy.sh install    # folders, build, tests, start on 127.0.0.1:8091
+scripts/deploy.sh install    # settings, folders, build, tests, start on 127.0.0.1:8091
 ```
 
 The site isn't public yet. The page you committed in `content/pages/` is loaded
 on this first start.
 
-## 4. Go public over HTTPS
+### 4. Go public over HTTPS
 
 ```bash
 scripts/deploy.sh https
@@ -105,7 +156,7 @@ Check the other sites still answer:
 curl -I https://dolphincoder.cn/ https://132855.cn/ https://soccer.dolphincoder.cn/matches
 ```
 
-## 5. Prove payment end to end
+### 5. Prove payment end to end
 
 1. Open `https://drive.dolphincoder.cn/<ADMIN_PATH>`, log in, click the price and
    set it to `0.01`, then 保存 (save).
@@ -138,4 +189,9 @@ scripts/deploy.sh status    # container, health, recent log lines, latest orders
 ```
 
 `update` never touches the database or the page the admin edited. To change the
-admin password, edit `.env` and run `sudo docker compose up -d --force-recreate`.
+admin password, edit `.env`, then restart and wait until it's healthy:
+
+```bash
+sudo docker compose up -d --force-recreate --wait --wait-timeout 180 paid-drive
+scripts/deploy.sh status
+```

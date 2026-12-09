@@ -38,6 +38,17 @@ class NginxConfigurationTests(unittest.TestCase):
         self.assertNotIn("alias /", result)
         self.assertIn("proxy_cache off;", result)
 
+    def test_https_lets_through_every_image_the_editor_accepts(self):
+        import re
+        from app.page import MAX_UPLOAD_BYTES
+        result = render_config("photos.example.org", "https", 8092)
+        size = re.search(r"client_max_body_size (\d+)([km]?);", result)
+        self.assertIsNotNone(size, "the HTTPS site must cap request bodies")
+        number, unit = int(size.group(1)), size.group(2)
+        nginx_limit = number * {"": 1, "k": 1024, "m": 1024 * 1024}[unit]
+        self.assertGreater(nginx_limit, 0, "0 would switch nginx's cap off")
+        self.assertGreaterEqual(nginx_limit, MAX_UPLOAD_BYTES)
+
     def test_never_overwrites_existing_file_or_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "site.conf"
@@ -76,6 +87,26 @@ class DeployScriptTests(unittest.TestCase):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertIn("nginx -t", text)
         self.assertIn("never served publicly", text)  # https refuses demo mode
+
+    def test_install_refuses_unsupported_settings_before_creating_anything(self):
+        import os, shutil, subprocess
+        if not shutil.which("bash"):
+            self.skipTest("needs bash")
+        cases = {
+            "ZPAY_PAY_TYPE": "APP_MODE=live\nZPAY_PAY_TYPE=wxpay\n",
+            "ADMIN_PATH": "APP_MODE=live\nADMIN_USERNAME=owner\n",
+        }
+        for named, env_text in cases.items():
+            with self.subTest(named=named), tempfile.TemporaryDirectory() as root:
+                Path(root, ".env").write_text(env_text)
+                data = Path(root, "server-data")
+                result = subprocess.run(
+                    ["bash", str(self.SCRIPT), "install"], capture_output=True, text=True,
+                    env={**os.environ, "PD_ROOT": root, "PD_DATA": str(data), "SUDO": ""})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("STOP:", result.stderr)
+                self.assertIn(named, result.stderr)
+                self.assertFalse(data.exists(), "nothing may be created on refusal")
 
 
 if __name__ == "__main__":
