@@ -38,6 +38,17 @@ class NginxConfigurationTests(unittest.TestCase):
         self.assertNotIn("alias /", result)
         self.assertIn("proxy_cache off;", result)
 
+    def test_https_lets_through_every_image_the_editor_accepts(self):
+        import re
+        from app.page import MAX_UPLOAD_BYTES
+        result = render_config("photos.example.org", "https", 8092)
+        size = re.search(r"client_max_body_size (\d+)([km]?);", result)
+        self.assertIsNotNone(size, "the HTTPS site must cap request bodies")
+        number, unit = int(size.group(1)), size.group(2)
+        nginx_limit = number * {"": 1, "k": 1024, "m": 1024 * 1024}[unit]
+        self.assertGreater(nginx_limit, 0, "0 would switch nginx's cap off")
+        self.assertGreaterEqual(nginx_limit, MAX_UPLOAD_BYTES)
+
     def test_never_overwrites_existing_file_or_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "site.conf"

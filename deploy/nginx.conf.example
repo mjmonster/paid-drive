@@ -30,7 +30,9 @@ server {
 
     access_log /var/log/nginx/paiddrive.access.log;
     error_log /var/log/nginx/paiddrive.error.log warn;
-    client_max_body_size 64k;
+    # The page editor uploads images of up to 4 MB (app/page.py MAX_UPLOAD_BYTES).
+    # The app itself caps every other request at 16 KB.
+    client_max_body_size 4m;
 
     # Authenticated pages, API responses and files must not enter a shared cache.
     # Never add an alias/root that exposes /app/content or the host content folder.
