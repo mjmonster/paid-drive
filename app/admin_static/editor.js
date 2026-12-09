@@ -7,7 +7,8 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const {esc, yuan} = window.PDPage;
-  const state = {csrf: '', slug: '', data: null, content: null, view: 'edit', dirty: false, switchArmed: false, uploadSlot: null};
+  const state = {csrf: '', slug: '', data: null, content: null, view: 'edit', dirty: false, switchArmed: false, uploadSlot: null,
+    stats: {days: 7, page: 'all', data: null}};
 
   // ---- plumbing ------------------------------------------------------------
   async function api(path, {method = 'GET', body, raw, contentType} = {}) {
@@ -148,6 +149,7 @@
     return view;
   }
   function draw() {
+    if (state.view === 'stats') { drawStats(); return; }
     const map = items();
     const editing = state.view === 'edit';
     const ctx = {
@@ -161,6 +163,54 @@
     $('#hint').hidden = !editing;
     if (editing) decorate();
   }
+
+  // ---- 数据: daily funnel per account page ----------------------------------
+  const METRICS = [
+    ['views', '访问', '页面被打开的次数'], ['visitors', '访客', '不同浏览器（每天每页各算一次）'],
+    ['tapped', '点了付款', '点过付款按钮的访客'], ['orders', '下单', '创建的订单'],
+    ['paid', '付款', '付款成功的订单'], ['revenue_cents', '收入', '付款成功的金额'],
+  ];
+  const fmt = (key, value) => key === 'revenue_cents' ? '¥' + yuan(value) : Number(value).toLocaleString('en-US');
+  const rate = (paid, visitors) => visitors ? (paid / visitors * 100).toFixed(1) + '%' : '—';
+  async function drawStats() {
+    $('#hint').hidden = true;
+    $('#app').classList.remove('editing');
+    const s = state.stats;
+    if (!s.data || s.data.days.length !== s.days) {
+      $('#app').innerHTML = '<p class="stats-loading">正在加载数据…</p>';
+      try { s.data = await api('/api/stats?days=' + s.days); }
+      catch (error) { $('#app').innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
+      if (state.view !== 'stats') return;
+    }
+    const data = s.data;
+    const page = data.pages.find(p => p.collection_id === s.page);
+    const totals = page ? page.totals : data.total;
+    const rows = page ? page.days : data.days.map((day, i) => {
+      const row = {day};
+      for (const [key] of METRICS) row[key] = data.pages.reduce((sum, p) => sum + p.days[i][key], 0);
+      return row;
+    });
+    const choices = [['all', `全部账号（${data.pages.length}）`], ...data.pages.map(p => [p.collection_id, p.title])];
+    $('#app').innerHTML = `<div class="stats">
+      <div class="stats-bar">
+        <select id="statsPage" aria-label="选择账号">${choices.map(([id, name]) => `<option value="${esc(id)}" ${id === s.page ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>
+        <div class="seg" role="group" aria-label="时间范围">${[7, 30].map(n => `<button type="button" data-stats-days="${n}" class="${n === s.days ? 'is-on' : ''}">近 ${n} 天</button>`).join('')}</div>
+        ${data.mode === 'demo' ? '<span class="stats-note">演示模式的数据，和正式数据分开统计</span>' : ''}
+      </div>
+      <div class="stat-tiles">${METRICS.map(([key, label, help]) => `<div class="stat-tile" title="${esc(help)}"><span class="stat-label">${label}</span><span class="stat-value">${fmt(key, totals[key])}</span></div>`).join('')}
+        <div class="stat-tile" title="付款 ÷ 访客"><span class="stat-label">转化率</span><span class="stat-value">${rate(totals.paid, totals.visitors)}</span></div></div>
+      <table class="stats-table"><thead><tr><th scope="col">日期</th>${METRICS.map(([, label]) => `<th scope="col">${label}</th>`).join('')}<th scope="col">转化率</th></tr></thead>
+        <tbody>${[...rows].reverse().map(r => `<tr><th scope="row">${esc(r.day.slice(5))}</th>${METRICS.map(([key]) => `<td>${fmt(key, r[key])}</td>`).join('')}<td>${rate(r.paid, r.visitors)}</td></tr>`).join('')}</tbody></table>
+      <p class="stats-note">日期按北京时间。访客按浏览器计算：同一个人换浏览器或清除缓存会算成新访客。收入来自订单记录，不含已退款的调整。</p>
+    </div>`;
+    $('#statsPage').addEventListener('change', event => { s.page = event.target.value; drawStats(); });
+  }
+  document.addEventListener('click', event => {
+    const range = event.target.closest('[data-stats-days]');
+    if (!range) return;
+    state.stats.days = Number(range.dataset.statsDays);
+    drawStats();
+  });
 
   const PLAIN_ONLY = (() => { const d = document.createElement('div'); d.contentEditable = 'plaintext-only'; return d.contentEditable === 'plaintext-only'; })();
   function decorate() {
@@ -268,6 +318,7 @@
     const viewBtn = event.target.closest('[data-view]');
     if (viewBtn) {
       state.view = viewBtn.dataset.view;
+      if (state.view === 'stats') state.stats.data = null;
       $$('[data-view]').forEach(b => b.classList.toggle('is-on', b === viewBtn));
       draw();
       return;

@@ -740,10 +740,11 @@ class ProductionSettingsTests(unittest.TestCase):
 class AnalyticsTests(IsolatedProject):
     """51.la snippet is on every page; CSP permits its inline init by hash, never 'unsafe-inline'."""
 
-    # 51.la's two-line snippet, chosen by the site owner in 157db05. The SDK tag is
-    # synchronous, so a slow sdk.51.la delays first render: an accepted trade-off.
-    SNIPPET = ('<script charset="UTF-8" id="LA_COLLECT" src="//sdk.51.la/js-sdk-pro.min.js"></script>\n'
-               '<script>LA.init({id:"JqVcFfP1irXgU1KM",ck:"JqVcFfP1irXgU1KM"})</script>')
+    # 51.la's snippet, chosen by the site owner in 157db05, loaded in the background:
+    # an unreachable sdk.51.la must never keep the page from rendering. The init runs
+    # on window load (which waits for async scripts) and only if the SDK arrived.
+    SNIPPET = ('<script charset="UTF-8" id="LA_COLLECT" src="//sdk.51.la/js-sdk-pro.min.js" async></script>\n'
+               '<script>addEventListener("load",function(){window.LA&&LA.init({id:"JqVcFfP1irXgU1KM",ck:"JqVcFfP1irXgU1KM"})})</script>')
 
     def setUp(self):
         super().setUp()
