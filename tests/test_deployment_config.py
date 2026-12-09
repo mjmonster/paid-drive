@@ -88,6 +88,39 @@ class DeployScriptTests(unittest.TestCase):
         self.assertIn("nginx -t", text)
         self.assertIn("never served publicly", text)  # https refuses demo mode
 
+    def test_update_applies_env_changes_when_the_code_is_already_current(self):
+        """Editing .env (e.g. APP_MODE=live) and running update must restart with it."""
+        import os, shutil, subprocess
+        if not (shutil.which("bash") and shutil.which("git")):
+            self.skipTest("needs bash and git")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            git = lambda *a, cwd=tmp: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+            git("init", "-q", "--bare", "-b", "main", "origin.git")
+            root = tmp / "checkout"
+            git("clone", "-q", str(tmp / "origin.git"), str(root))
+            Path(root, "README").write_text("x")
+            git("add", "README", cwd=root)
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x", cwd=root)
+            git("push", "-q", "origin", "HEAD:main", cwd=root)
+            Path(root, ".env").write_text("APP_MODE=live\nADMIN_PATH=abcdefgh\n")
+            (tmp / "data").mkdir()
+            bin_dir, calls = tmp / "bin", tmp / "docker-calls"
+            bin_dir.mkdir()
+            Path(bin_dir, "docker").write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\necho sha256:old\n')
+            Path(bin_dir, "curl").write_text('#!/bin/sh\necho \'{"status":"ok"}\'\n')
+            for stub in bin_dir.iterdir():
+                stub.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(self.SCRIPT), "update"], capture_output=True, text=True, timeout=60,
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "PD_ROOT": str(root),
+                     "PD_DATA": str(tmp / "data"), "SUDO": ""})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            recreated = [line for line in calls.read_text().splitlines() if line.startswith("compose up")]
+            self.assertTrue(recreated, "the container must be recreated so it reads .env again")
+            self.assertIn("--force-recreate", recreated[-1])
+            self.assertIn("--no-build", recreated[-1])
+
     def test_install_refuses_unsupported_settings_before_creating_anything(self):
         import os, shutil, subprocess
         if not shutil.which("bash"):

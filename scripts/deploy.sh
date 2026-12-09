@@ -5,6 +5,7 @@
 #   scripts/deploy.sh install   first install: folders, build, tests, start (loopback only)
 #   scripts/deploy.sh https     nginx site + certificate + renewal hook; opens the site
 #   scripts/deploy.sh update    backup, pull main, build, test, restart; auto-rollback on failure
+#                               (already current: restarts anyway, so .env edits apply)
 #   scripts/deploy.sh backup    consistent SQLite + content archive
 #   scripts/deploy.sh status    container, health, recent logs and orders
 #
@@ -226,7 +227,14 @@ cmd_update() {
   old_image="$($SUDO docker inspect --format '{{.Image}}' "$(compose ps -q paid-drive)")"
   $SUDO docker image tag "$old_image" paiddrive:rollback
   git fetch --quiet origin main
-  if [ "$(git rev-parse FETCH_HEAD)" = "$old_sha" ]; then say "Already at origin/main ($(git rev-parse --short HEAD))."; return; fi
+  if [ "$(git rev-parse FETCH_HEAD)" = "$old_sha" ]; then
+    # The container reads .env only when created: recreate it so edits (APP_MODE, admin) apply.
+    say "Already at origin/main ($(git rev-parse --short HEAD)). Restarting to apply .env"
+    compose up -d --no-build --force-recreate --wait --wait-timeout 180 paid-drive || die "restart failed; see: scripts/deploy.sh status"
+    health || die "not healthy after restart; see: scripts/deploy.sh status"
+    say "Running with .env (mode $(env_get APP_MODE))"
+    return
+  fi
   say "Updating $(git rev-parse --short HEAD) -> $(git rev-parse --short FETCH_HEAD)"
   git log --oneline "HEAD..FETCH_HEAD"
   git checkout --quiet --detach FETCH_HEAD
@@ -258,5 +266,5 @@ case "${1:-}" in
   update) cmd_update ;;
   backup) cmd_backup ;;
   status) cmd_status ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac

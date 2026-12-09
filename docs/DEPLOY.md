@@ -183,15 +183,14 @@ an IP allowlist or a single fixed callback address. The notify URL is
 ## Day to day
 
 ```bash
-scripts/deploy.sh update    # backup → pull main → build → test → restart; rolls back by itself on failure
+scripts/deploy.sh update    # backup → pull main → build → test → restart; rolls back by itself on failure.
+                            # Already current? It still restarts, so .env edits take effect.
 scripts/deploy.sh backup    # archive in /var/lib/paiddrive/data/backups/; copy it off the server
 scripts/deploy.sh status    # container, health, recent log lines, latest orders
 ```
 
-`update` never touches the database or the page the admin edited. To change the
-admin password, edit `.env`, then restart and wait until it's healthy:
+`update` never touches the database or the page the admin edited.
 
-```bash
-sudo docker compose up -d --force-recreate --wait --wait-timeout 180 paid-drive
-scripts/deploy.sh status
-```
+**Changed `.env`** (`APP_MODE`, the admin password, ZPay settings)? Run
+`scripts/deploy.sh update`. The app reads `.env` only when it starts, and `update`
+always restarts it, then confirm the mode: `curl -s http://127.0.0.1:8091/health`.
