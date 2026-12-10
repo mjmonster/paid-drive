@@ -320,7 +320,7 @@
   function showSideImage() {
     const side = state.data.page.profile.side_button;
     if (!side?.image) return;
-    openModal('side', `<div class="photo-panel"><h3 class="sr-only" id="modalTitle" tabindex="-1">${esc(side.label)}</h3><img src="/page-media/${encodeURIComponent(side.image)}" alt="${esc(side.label)}"><button class="photo-cap" type="button" data-action="close">点一下关闭</button></div>`, {wide: true});
+    openModal('side', `<div class="photo-panel"><h3 class="sr-only" id="modalTitle" tabindex="-1">${esc(side.label)}</h3><img src="${esc(window.PDPage.sized('/page-media/' + encodeURIComponent(side.image), 'display'))}" alt="${esc(side.label)}"><button class="photo-cap" type="button" data-action="close">点一下关闭</button></div>`, {wide: true});
   }
   function showRedeem() {
     const verify = state.recoveryPurpose === 'verify';
@@ -342,7 +342,7 @@
     const many = state.lightbox.length > 1;
     openModal('lightbox', `<div class="lightbox-shell">
       <div class="lightbox-head"><h3 id="modalTitle" tabindex="-1">${esc(item.title)}</h3><button class="modal-x" type="button" data-action="close" aria-label="关闭">✕</button></div>
-      <div class="lightbox-stage"><img src="${esc(url)}" alt="${esc(item.title)}">${many ? `<button class="lightbox-nav prev" type="button" data-action="prev-image" aria-label="上一张">${icons.left}</button><button class="lightbox-nav next" type="button" data-action="next-image" aria-label="下一张">${icons.right}</button>` : ''}</div>
+      <div class="lightbox-stage"><img src="${esc(window.PDPage.sized(url, 'display'))}" alt="${esc(item.title)}">${many ? `<button class="lightbox-nav prev" type="button" data-action="prev-image" aria-label="上一张">${icons.left}</button><button class="lightbox-nav next" type="button" data-action="next-image" aria-label="下一张">${icons.right}</button>` : ''}</div>
       <div class="lightbox-bottom"><span>${state.lightboxIndex + 1} / ${state.lightbox.length}</span>${unlocked() ? `<a class="btn btn-ghost" href="${esc(downloadUrl(url))}" download>${icons.download}下载</a>` : ''}</div></div>`, {wide: true});
   }
   function stepImage(delta) {

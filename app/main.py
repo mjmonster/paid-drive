@@ -26,8 +26,15 @@ from .config import BASE_DIR, Settings
 from .db import Database
 from .mail import process_mail_jobs
 from .payments import PaymentError, ZPay
+from .variants import ImageVariants
 
 STATIC = BASE_DIR / "app/static"
+
+
+def cache_for_a_year(public: bool) -> dict:
+    """Image URLs name fixed bytes, so browsers may keep them. "private" keeps a
+    paid image in the buyer's own browser and out of any shared cache or CDN."""
+    return {"Cache-Control": f"{'public' if public else 'private'}, max-age=31536000, immutable"}
 
 
 class Payload(BaseModel):
@@ -68,6 +75,8 @@ def create_app(settings: Settings | None = None):
     if settings.admin_username:
         auth.ensure_admin(db, settings.admin_username, settings.admin_password)
     catalog = Catalog(settings.content_root, db)
+    # A disposable cache: it lives beside the database, outside backups and content.
+    variants = ImageVariants(settings.database_path.parent / "variants")
     for collection in catalog.all_current():
         try:
             pages.import_seed(db, collection, settings.content_root)
@@ -199,7 +208,8 @@ def create_app(settings: Settings | None = None):
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' sdk.51.la 'sha256-Pg0NPevH4KohtqrZK3iz7boHOpnaPxRh5yL18bDsX+Y='; style-src 'self'; img-src 'self' data: *.51.la; font-src 'self'; connect-src 'self' *.51.la; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if not path.startswith("/assets/"):
-            response.headers["Cache-Control"] = "private, no-store"
+            # Routes that serve fixed images set their own policy; errors never do.
+            response.headers.setdefault("Cache-Control", "private, no-store")
         return response
 
     @application.get("/health")
@@ -428,7 +438,8 @@ def create_app(settings: Settings | None = None):
         return {"message": "已恢复访问，可以在当前浏览器查看已购买的合集。", "collection_slug": collection["slug"]}
 
     @application.get("/media/{collection_id}/{version}/{item_id}")
-    def media(collection_id: str, version: str, item_id: str, request: Request, download: bool = False):
+    def media(collection_id: str, version: str, item_id: str, request: Request, download: bool = False,
+              size: Literal["thumb", "display"] | None = None):
         collection = catalog.get(collection_id, version)
         if not collection:
             raise HTTPException(404, "未找到这张图片。")
@@ -443,7 +454,11 @@ def create_app(settings: Settings | None = None):
             path = catalog.checked_file(item)
         except (FileNotFoundError, ValueError):
             raise HTTPException(410, "图片暂不可用，请联系微信客服。") from None
-        headers = {}
+        # Downloads stay no-store; only images shown in the page are cached.
+        headers = {} if download else cache_for_a_year(public=index < collection["preview_count"])
+        copy = variants.get(item["sha256"], size, path.read_bytes) if size and not download else None
+        if copy:
+            return FileResponse(copy, media_type="image/webp", headers=headers)
         if path.suffix.lower() == ".svg":
             headers["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
         return FileResponse(path, filename=path.name if download else None, headers=headers)
@@ -470,16 +485,26 @@ def create_app(settings: Settings | None = None):
         return FileResponse(archive_path, media_type="application/zip", filename=f"{collection['slug']}-{version}.zip", background=BackgroundTask(archive_path.unlink, missing_ok=True))
 
     @application.get("/page-media/{media_id}")
-    def page_media(media_id: str, request: Request):
+    def page_media(media_id: str, request: Request, size: Literal["thumb", "display"] | None = None):
         """Images uploaded in the editor. Private ones (the contact QR) need a purchase."""
         with db.connection() as con:
-            row = con.execute("SELECT collection_id,kind,mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
+            row = con.execute("SELECT collection_id,kind,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
         if not row:
             raise HTTPException(404, "未找到这张图片。")
         if row["kind"] == "private" and not my_purchase(request.state.sid, collection_id=row["collection_id"]):
             raise HTTPException(403, "购买后即可查看。")
-        return Response(row["data"], media_type=row["mime"],
-                        headers={"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
+
+        def data():
+            with db.connection() as con:
+                return con.execute("SELECT data FROM page_media WHERE id=?", (media_id,)).fetchone()["data"]
+
+        # Uploads are never rewritten in place, so the media id names fixed bytes.
+        headers = cache_for_a_year(public=row["kind"] == "public")
+        copy = variants.get("page-" + media_id, size, data) if size else None
+        if copy:
+            return FileResponse(copy, media_type="image/webp", headers=headers)
+        return Response(data(), media_type=row["mime"],
+                        headers={**headers, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
 
     admin_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_origin=check_origin)
 
