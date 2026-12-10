@@ -22,17 +22,20 @@ window.PDPage = (() => {
   const btn = ctx => ctx.editing ? 'div' : 'button';
   const blank = (v) => !String(v ?? '').replace(/<br>/g, '').trim();
   const show = (ctx, v) => ctx.editing || !blank(v);
+  // The server keeps resized WebP copies: "thumb" (720px) for tiles and small
+  // pictures, "display" (1600px) for full-width ones. Originals stay for downloads.
+  const sized = (url, size) => url ? `${url}${url.includes('?') ? '&' : '?'}size=${size}` : '';
 
   function avatar(view, ctx, cls) {
     const id = view.profile.avatar;
     const initial = esc((view.profile.name || '·').trim().slice(0, 1));
-    return id ? `<img src="${esc(ctx.mediaUrl(id))}" alt="" class="${cls || ''}">` : `<span class="avatar-initial">${initial}</span>`;
+    return id ? `<img src="${esc(sized(ctx.mediaUrl(id), 'thumb'))}" alt="" class="${cls || ''}" decoding="async">` : `<span class="avatar-initial">${initial}</span>`;
   }
 
   function cover(v, ctx) {
     const c = v.cover;
     return `<div class="cover" data-media-slot="cover.image" data-media-kind="public">
-      ${c.image ? `<img class="cover-img" src="${esc(ctx.mediaUrl(c.image))}" alt="">` : '<div class="cover-img cover-blank"></div>'}
+      ${c.image ? `<img class="cover-img" src="${esc(sized(ctx.mediaUrl(c.image), 'display'))}" alt="" fetchpriority="high">` : '<div class="cover-img cover-blank"></div>'}
       <div class="cover-inner">
         <div class="cover-top">${text('span', 'cover-kicker', 'cover.kicker', c.kicker, {placeholder: '封面小字'})}
           ${show(ctx, c.status) ? `<span class="cover-live"><i class="dot"></i>${text('span', '', 'cover.status', c.status, {placeholder: '状态'})}</span>` : ''}</div>
@@ -48,7 +51,7 @@ window.PDPage = (() => {
     const unlockBtn = ctx.unlocked && !ctx.editing
       ? `<button class="btn btn-green" type="button" data-action="contact">${check}${esc(p.paid_label || '联系方式')}</button>`
       : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
-    const icon = side.icon ? `<img class="btn-icon" src="${esc(ctx.mediaUrl(side.icon))}" alt="">` : image;
+    const icon = side.icon ? `<img class="btn-icon" src="${esc(sized(ctx.mediaUrl(side.icon), 'thumb'))}" alt="" decoding="async">` : image;
     const sideBtn = show(ctx, side.label)
       ? `<${btn(ctx)} class="btn btn-dark" type="button" data-action="side-image">${icon}${text('span', '', 'profile.side_button.label', side.label, {placeholder: '按钮文字'})}</${btn(ctx)}>` : '';
     return `<header class="hero">
@@ -142,7 +145,7 @@ window.PDPage = (() => {
     const cols = entries.length === 1 ? 1 : (entries.length === 2 || entries.length === 4) ? 2 : 3;
     return `<div class="grid grid-${cols}">${entries.map((entry, j) => {
       const {url, title} = tile(entry, ctx);
-      return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(url)}" alt="${esc(title)}" loading="lazy"></${btn(ctx)}>` : '';
+      return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(sized(url, 'thumb'))}" alt="${esc(title)}" loading="lazy" decoding="async"></${btn(ctx)}>` : '';
     }).join('')}</div>`;
   }
 
@@ -201,5 +204,5 @@ window.PDPage = (() => {
       <button class="btn btn-primary" type="button" data-action="${ctx.pending ? 'pending' : 'purchase'}">${ctx.pending ? '查询付款' : esc(v.offer.dock_button || '解锁')}</button>`;
   }
 
-  return {render, dock, yuan, esc};
+  return {render, dock, yuan, esc, sized};
 })();
