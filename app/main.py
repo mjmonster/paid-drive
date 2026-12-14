@@ -25,7 +25,8 @@ from .catalog import Catalog
 from .config import BASE_DIR, Settings
 from .db import Database
 from .mail import process_mail_jobs
-from .payments import PaymentError, ZPay
+from .payment_log import PaymentLog
+from .payments import PaymentError, ZPay, money_text
 from .variants import ImageVariants
 
 STATIC = BASE_DIR / "app/static"
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None):
         except ValueError as error:
             raise ValueError(f"content/pages/{collection['id']}.json: {error}") from None
     gateway = ZPay(settings)
+    payment_log = PaymentLog(db)
     cookie_name = "paiddrive_live" if settings.app_mode == "live" else "paiddrive_demo"
 
     async def mail_worker():
@@ -157,16 +159,35 @@ def create_app(settings: Settings | None = None):
     async def settle_if_paid(order):
         """Ask ZPay about a pending order; settle it if paid. Fail-soft: gateway
         trouble leaves it pending so the browser simply polls again."""
+        reference = order["reference"]
+        log = lambda outcome, reason=None, **details: payment_log.record("check", outcome, reference, reason, **details)
         try:
-            status = await gateway.query(order["reference"])
-        except PaymentError:
+            status = await gateway.query(reference)
+        except PaymentError as error:
+            log("failed", error.reason)
             return False
         # Same bar as the notify path: our order, our amount, a provider trade number.
-        if not (status.paid and status.trade_no and status.reference == order["reference"]
-                and status.cents == order["amount_cents"]):
-            return False
-        fulfil_order(db, settings, order["id"], status.trade_no)
-        return True
+        if status.foreign:
+            log("rejected", "other_merchant", trade_no=status.trade_no)
+        elif not status.paid:
+            log("pending", "unpaid")
+        elif status.reference != reference:
+            log("rejected", "reference_mismatch", trade_no=status.trade_no, reply_ref=status.reference)
+        elif status.cents != order["amount_cents"]:
+            log("rejected", "amount_mismatch", trade_no=status.trade_no,
+                paid=money_text(status.cents) if status.cents is not None else None,
+                expected=money_text(order["amount_cents"]))
+        elif not status.trade_no:
+            log("rejected", "no_trade_no")
+        else:
+            try:
+                fulfil_order(db, settings, order["id"], status.trade_no)
+            except HTTPException:
+                log("rejected", "trade_conflict", trade_no=status.trade_no)
+                raise
+            log("accepted", trade_no=status.trade_no)
+            return True
+        return False
 
     def my_purchase(sid, **filters):
         with db.connection() as con:
@@ -343,33 +364,43 @@ def create_app(settings: Settings | None = None):
         """
         if settings.app_mode != "live":
             return PlainTextResponse("fail", status_code=404)
+        log = lambda outcome, reference=None, reason=None, **details: payment_log.record(
+            "notify", outcome, reference, reason, **details)
         raw = request.url.query
-        if len(raw) > 8192:
-            return PlainTextResponse("fail", status_code=400)
         try:
-            pairs = parse_qsl(raw, keep_blank_values=True, max_num_fields=32)
+            pairs = parse_qsl(raw, keep_blank_values=True, max_num_fields=32) if len(raw) <= 8192 else None
         except ValueError:
-            return PlainTextResponse("fail", status_code=400)
-        if len({key for key, value in pairs}) != len(pairs):
+            pairs = None
+        if pairs is None or len({key for key, value in pairs}) != len(pairs):
+            log("rejected", reason="bad_request")
             return PlainTextResponse("fail", status_code=400)
         notice = gateway.parse_notify(dict(pairs))
         if not notice.valid:
+            log("rejected", notice.reference, "bad_signature")
             return PlainTextResponse("fail", status_code=400)
         if not notice.success:
+            log("ignored", notice.reference, "not_paid", status=dict(pairs).get("trade_status"))
             return PlainTextResponse("success")
         with db.connection() as con:
             order = con.execute("SELECT * FROM orders WHERE reference=? AND mode='live'", (notice.reference,)).fetchone()
         if not order:
+            log("rejected", notice.reference, "unknown_order", trade_no=notice.trade_no)
             return PlainTextResponse("fail", status_code=400)
         if order["status"] == "paid":
+            log("ignored", notice.reference, "already_paid", trade_no=notice.trade_no)
             return PlainTextResponse("success")
         if notice.cents is None or notice.cents != order["amount_cents"]:
+            log("rejected", notice.reference, "amount_mismatch", trade_no=notice.trade_no,
+                paid=money_text(notice.cents) if notice.cents is not None else None,
+                expected=money_text(order["amount_cents"]))
             return PlainTextResponse("fail", status_code=400)
         try:
             fulfil_order(db, settings, order["id"], notice.trade_no)
         except HTTPException:
             # e.g. this gateway trade number already paid for another order
+            log("rejected", notice.reference, "trade_conflict", trade_no=notice.trade_no)
             return PlainTextResponse("fail", status_code=409)
+        log("accepted", notice.reference, trade_no=notice.trade_no)
         return PlainTextResponse("success")
 
     @application.post("/api/email/attach")

@@ -115,6 +115,14 @@ CREATE TABLE IF NOT EXISTS page_visits (
     pay_taps INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, mode, collection_id, visitor)
 );
+-- Payment trail (app/payment_log.py): notify / status-check outcomes for known orders.
+CREATE TABLE IF NOT EXISTS payment_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reference TEXT NOT NULL,
+    line TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_purchase_email ON purchases(verified_email);
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);

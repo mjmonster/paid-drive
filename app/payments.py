@@ -26,7 +26,11 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 class PaymentError(Exception):
-    pass
+    """``reason`` is a short code for the payment log; the message is for buyers."""
+
+    def __init__(self, message: str, reason: str = "invalid"):
+        super().__init__(message)
+        self.reason = reason
 
 
 def money_text(cents: int):
@@ -75,6 +79,7 @@ class OrderStatus(NamedTuple):
     trade_no: str | None
     reference: str | None = None
     cents: int | None = None
+    foreign: bool = False  # the reply names a different merchant ID
 
 
 class ZPay:
@@ -115,18 +120,21 @@ class ZPay:
                 })
                 response.raise_for_status()
                 body = response.json()
+        # Never include the exception: its request URL contains the merchant key.
+        except httpx.TransportError:
+            raise PaymentError("支付平台暂时无法连接。", "unreachable") from None
         except (httpx.HTTPError, ValueError):
-            # Never include the exception: its request URL contains the merchant key.
-            raise PaymentError("支付平台暂时无法连接。") from None
+            raise PaymentError("支付平台暂时无法连接。", "gateway_error") from None
         if not isinstance(body, dict) or str(body.get("code")) != "1":
-            raise PaymentError("支付平台未能查询这笔订单。")
+            raise PaymentError("支付平台未能查询这笔订单。", "gateway_error")
         try:
             cents = parse_cents(body["money"]) if body.get("money") not in (None, "") else None
         except PaymentError:
             cents = None
-        ours = str(body.get("pid") or "") == self.settings.zpay_pid
+        pid = str(body.get("pid") or "")
+        ours = pid == self.settings.zpay_pid
         return OrderStatus(ours and str(body.get("status")) == "1", str(body.get("trade_no") or "") or None,
-                           str(body.get("out_trade_no") or "") or None, cents)
+                           str(body.get("out_trade_no") or "") or None, cents, bool(pid) and not ours)
 
     def parse_notify(self, values) -> Notification:
         signature = str(values.get("sign") or "")

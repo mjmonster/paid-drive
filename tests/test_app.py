@@ -621,6 +621,118 @@ class LivePaymentTests(IsolatedProject):
         self.assertEqual(len(self.rows("SELECT id FROM purchases")), 1)
         self.assertFalse(self.bootstrap(collection_id="beta")["access"]["unlocked"])
 
+    def payment_lines(self, action):
+        """Run ``action``; return the payment log lines it wrote."""
+        with self.assertLogs("paiddrive.payments", "INFO") as captured:
+            action()
+        return captured.output
+
+    def test_every_notify_outcome_is_logged_with_its_reason(self):
+        order = self.create_order()
+        other = self.create_order("beta")
+        forged = {**self.notification(order), "sign": "0" * 32}
+        cases = [  # (label, notification, expected fragments of the single log line)
+            ("malformed", {f"unexpected_{i}": "x" for i in range(33)}, ["notify rejected", "reason=bad_request"]),
+            ("forged", forged, ["notify rejected", f"ref={order['reference']}", "reason=bad_signature"]),
+            ("unpaid status", self.notification(order, trade_status="WAIT_BUYER_PAY"),
+             ["notify ignored", f"ref={order['reference']}", "reason=not_paid", "status=WAIT_BUYER_PAY"]),
+            ("unknown order", self.notification(order, out_trade_no="unknown-order"),
+             ["notify rejected", "ref=unknown-order", "reason=unknown_order"]),
+            ("wrong amount", self.notification(order, money="0.01"),
+             ["notify rejected", "reason=amount_mismatch", "paid=0.01", "expected=12.00"]),
+            ("bad amount", self.notification(order, money="abc"), ["reason=amount_mismatch", "paid=None"]),
+            ("paid", self.notification(order, trade="T1"),
+             ["notify accepted", f"ref={order['reference']}", "trade_no=T1"]),
+            ("duplicate", self.notification(order, trade="T1"), ["notify ignored", "reason=already_paid"]),
+            ("trade reused", self.notification(other, trade="T1"),
+             ["notify rejected", f"ref={other['reference']}", "reason=trade_conflict", "trade_no=T1"]),
+        ]
+        for label, notification, fragments in cases:
+            with self.subTest(label):
+                lines = self.payment_lines(lambda: self.notify(notification))
+                self.assertEqual(len(lines), 1, lines)
+                for fragment in fragments:
+                    self.assertIn(fragment, lines[0])
+
+    def test_every_status_check_outcome_is_logged_with_its_reason(self):
+        order = self.create_order()
+        ref = order["reference"]
+
+        def unreachable(request):
+            raise httpx.ConnectError("down")
+
+        def paid(**change):
+            body = {"code": 1, "trade_no": "T7", "out_trade_no": ref, "pid": self.settings.zpay_pid,
+                    "money": "12.00", "status": 1, **change}
+            return lambda request: httpx.Response(200, json={k: v for k, v in body.items() if v is not None})
+        cases = [  # (label, gateway reply, expected fragments of the single log line)
+            ("unreachable", unreachable, ["check failed", f"ref={ref}", "reason=unreachable"]),
+            ("http 500", lambda r: httpx.Response(500, text="oops"), ["check failed", "reason=gateway_error"]),
+            ("error code", lambda r: httpx.Response(200, json={"code": -1, "msg": "订单不存在"}),
+             ["check failed", "reason=gateway_error"]),
+            ("unpaid", lambda r: httpx.Response(200, json={"code": 1, "status": 0}),
+             ["check pending", f"ref={ref}", "reason=unpaid"]),
+            ("wrong amount", paid(money="0.01"),
+             ["check rejected", "reason=amount_mismatch", "paid=0.01", "expected=12.00"]),
+            ("other merchant", paid(pid="someone-else"), ["check rejected", "reason=other_merchant"]),
+            ("other order", paid(out_trade_no="999"), ["check rejected", "reason=reference_mismatch"]),
+            ("no trade number", paid(trade_no=None), ["check rejected", "reason=no_trade_no"]),
+            ("paid", paid(), ["check accepted", f"ref={ref}", "trade_no=T7"]),
+        ]
+        for label, reply, fragments in cases:
+            with self.subTest(label):
+                self.gateway_reply = reply
+                lines = self.payment_lines(lambda: self.post(f"/api/orders/{order['id']}/refresh"))
+                self.assertEqual(len(lines), 1, lines)
+                for fragment in fragments:
+                    self.assertIn(fragment, lines[0])
+
+    def admin_cli(self, *args):
+        from app import admin
+        env = {"APP_MODE": "live", "APP_URL": self.settings.app_url, "MAIL_MODE": "disabled",
+               "DATABASE_PATH": str(self.settings.database_path), "CONTENT_ROOT": str(self.content),
+               "ZPAY_BASE_URL": self.settings.zpay_base_url, "ZPAY_PID": self.settings.zpay_pid,
+               "ZPAY_KEY": self.settings.zpay_key}
+        out = io.StringIO()
+        with patch.dict(os.environ, env, clear=True), patch("sys.argv", ["app.admin", *args]), \
+                patch("sys.stdout", out):
+            admin.main()
+        return out.getvalue().splitlines()
+
+    def test_support_can_read_an_orders_payment_trail_after_the_fact(self):
+        order = self.create_order()
+        ref = order["reference"]
+        self.notify(self.notification(order, money="0.01"))
+        self.post(f"/api/orders/{order['id']}/refresh")  # gateway stub says unpaid
+        self.notify(self.notification(order, out_trade_no="made-up-order"))
+        self.notify(self.notification(order, trade="T9"))
+
+        trail = self.admin_cli("payment-log", "--reference", ref)
+        self.assertEqual(len(trail), 3, trail)
+        for line, fragments in zip(trail, (["notify rejected", "reason=amount_mismatch", "paid=0.01"],
+                                           ["check pending", "reason=unpaid"],
+                                           ["notify accepted", "trade_no=T9"])):
+            for fragment in fragments:
+                self.assertIn(fragment, line)
+        # Callbacks naming no real order go to stdout only, so forgers cannot grow the database.
+        self.assertEqual(self.admin_cli("payment-log", "--reference", "made-up-order"), [])
+
+    def test_payment_log_never_contains_the_merchant_key(self):
+        order = self.create_order()
+
+        def unreachable(request):
+            raise httpx.ConnectError(f"down: {request.url}")  # the query URL carries the key
+        lines = []
+        for reply in (unreachable, lambda r: httpx.Response(500, text=str(r.url)),
+                      lambda r: httpx.Response(200, json={"code": -1, "msg": str(r.url)})):
+            self.gateway_reply = reply
+            lines += self.payment_lines(lambda: self.post(f"/api/orders/{order['id']}/refresh"))
+        lines += self.payment_lines(lambda: self.notify({**self.notification(order), "sign": "0" * 32}))
+        lines += self.admin_cli("payment-log", "--reference", order["reference"])
+        self.assertGreaterEqual(len(lines), 8)
+        for line in lines:
+            self.assertNotIn(self.settings.zpay_key, line)
+
     def test_order_selectors_route_only_the_owning_browser_without_unlocking_access(self):
         order = self.create_order("beta")
         stranger = self.other_client()

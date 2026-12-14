@@ -191,6 +191,28 @@ scripts/deploy.sh status    # container, health, recent log lines, latest orders
 
 `update` never touches the database or the page the admin edited.
 
+**A buyer paid but the page is stuck on 正在等待付款确认?** Ask for the order
+number, then read its payment trail. It keeps every ZPay callback and status check
+for that order, with the reason each one was rejected, and survives log rotation:
+
+```bash
+sudo docker compose exec paid-drive python -m app.admin payment-log --reference <order number>
+sudo docker compose logs paid-drive | grep "payments .*<order number>"   # the same lines, live
+```
+
+| Line | Meaning |
+|---|---|
+| no `notify` lines at all | ZPay never reached the server: check the ZPay dashboard's callback status |
+| `notify rejected reason=amount_mismatch paid=… expected=…` | the buyer paid a different amount from the order, e.g. the price changed mid-checkout |
+| `notify rejected reason=bad_signature` | `ZPAY_KEY` in `.env` does not match the ZPay dashboard, or the callback is forged |
+| `notify rejected reason=trade_conflict` | that ZPay trade number already paid for another order |
+| `check failed reason=unreachable` / `gateway_error` | the 刷新状态 button could not ask ZPay: network, or ZPay returned an error |
+| `check pending reason=unpaid` | ZPay itself says the order is not paid yet |
+| `check rejected reason=other_merchant` | `ZPAY_PID` does not match the merchant that took the payment |
+| `notify accepted` / `check accepted` | settled; the buyer's page unlocks on its next refresh |
+
+Callbacks that name no real order (forged or mistyped) appear only in `docker compose logs`, never in the database.
+
 **Changed `.env`** (`APP_MODE`, the admin password, ZPay settings)? Run
 `scripts/deploy.sh update`. The app reads `.env` only when it starts, and `update`
 always restarts it, then confirm the mode: `curl -s http://127.0.0.1:8091/health`.
