@@ -22,12 +22,19 @@ def main():
         p = sub.add_parser(command, help=text)
         p.add_argument("--username", required=True)
         p.add_argument("--password-stdin", action="store_true", help="Read the password from standard input instead of prompting")
+    trail = sub.add_parser("payment-log", help="Show an order's payment notify / status-check trail (UTC)")
+    trail.add_argument("--reference", required=True)
     export = sub.add_parser("export-page", help="Write a collection's current page and images to content/pages/ (commit them as the starting page)")
     export.add_argument("--slug", required=True)
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.validate()
     db = Database(settings.database_path)
+    if args.command == "payment-log":
+        from .payment_log import PaymentLog
+        for line in PaymentLog(db).trail(args.reference):
+            print(line)
+        return
     if args.command == "export-page":
         from .catalog import Catalog
         from .page import export_seed
