@@ -159,6 +159,8 @@ ADDED_COLUMNS = (
     ("orders", "ab_page", "TEXT"),
     ("orders", "variant", "TEXT"),
     ("orders", "offer_id", "TEXT"),
+    # Price level bought: 'content' (paid posts) or 'wechat' (posts + contact card); NULL = before levels = 'wechat'.
+    ("orders", "tier", "TEXT"),
 )
 
 

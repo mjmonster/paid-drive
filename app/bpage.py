@@ -27,7 +27,7 @@ def seed(collection, price_cents: int) -> dict:
         "texts": [{"id": "t-1", "html": collection["title"], "x": 5, "y": 8, "w": 90,
                    "size": 24, "color": "#000000", "align": "center"}],
         "buttons": {"x": 10, "y": 40, "w": 80},
-        "offers": [{"id": "o-1", "label": "解锁全部", "amount_cents": price_cents, "unlock": collection["id"]}],
+        "offers": [{"id": "o-1", "label": "解锁全部", "amount_cents": price_cents, "unlock": collection["id"], "tier": "wechat"}],
         "support_label": "付款遇到问题？联系客服",
     }
 
@@ -86,7 +86,10 @@ def validate(content, collection_ids, media_kinds) -> dict:
             raise ValueError(f"第 {number} 个按钮的金额不正确。")
         if offer.get("unlock") not in collection_ids:
             raise ValueError(f"第 {number} 个按钮解锁的合集不存在。")
-        entry = {"id": _fresh_id(offer.get("id"), "o", seen), "label": label, "amount_cents": amount, "unlock": offer["unlock"]}
+        # Price level: "content" (paid posts only) or "wechat" (posts + contact card, the default).
+        tier = "content" if offer.get("tier") == "content" else "wechat"
+        entry = {"id": _fresh_id(offer.get("id"), "o", seen), "label": label, "amount_cents": amount,
+                 "unlock": offer["unlock"], "tier": tier}
         seen.add(entry["id"])
         clean_offers.append(entry)
 

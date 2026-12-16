@@ -69,7 +69,7 @@ class BPageModelTests(AdminHarness):
 
     def test_valid_page_round_trips(self):
         clean = self.validate(self.valid())
-        self.assertEqual(clean["offers"][0], {"id": "o1", "label": "全套", "amount_cents": 1990, "unlock": "alpha"})
+        self.assertEqual(clean["offers"][0], {"id": "o1", "label": "全套", "amount_cents": 1990, "unlock": "alpha", "tier": "wechat"})
         self.assertEqual(clean["texts"][0]["html"], "欢迎<b>光临</b>")
         self.assertEqual(clean["support_label"], "付款遇到问题？联系客服")
 
@@ -141,7 +141,7 @@ class AbAdminAndEntranceTests(AbHarness):
         self.start_test(offers=[{"id": "o1", "label": "全套", "amount_cents": 1990, "unlock": "alpha"}])
         first = self.bootstrap(visitor)
         self.assertEqual(first["variant"], "b")
-        self.assertEqual(first["bpage"]["offers"], [{"id": "o1", "label": "全套", "amount_cents": 1990, "unlock": "alpha"}])
+        self.assertEqual(first["bpage"]["offers"], [{"id": "o1", "label": "全套", "amount_cents": 1990, "unlock": "alpha", "tier": "wechat"}])
         self.assertEqual(self.bootstrap(visitor)["variant"], "b")
 
     def test_page_a_visitors_get_no_page_b_payload(self):
@@ -183,6 +183,15 @@ class AbCheckoutTests(AbHarness):
         self.assertEqual(self.order(buyer, {"offer_id": "cheap"}).json()["amount_cents"], 990)
         data = self.bootstrap(buyer)
         self.assertEqual((data["variant"], data["access"]["unlocked"], data["bpage"]), ("a", True, None))
+
+    def test_a_content_only_button_unlocks_the_posts_but_not_the_wechat_card(self):
+        self.start_test(offers=[{"id": "posts", "label": "只看内容", "amount_cents": 500, "unlock": "alpha", "tier": "content"},
+                                {"id": "all", "label": "加微信", "amount_cents": 990, "unlock": "alpha"}])
+        self.assertEqual([o["tier"] for o in self.ab()["content"]["offers"]], ["content", "wechat"])
+        buyer = self.other_client()
+        self.bootstrap(buyer)
+        self.order(buyer, {"offer_id": "posts"})
+        self.assertEqual(self.bootstrap(buyer)["access"]["level"], "content")
 
     def test_unknown_offers_and_browser_sent_prices_are_refused(self):
         self.start_test(offers=self.OFFERS)

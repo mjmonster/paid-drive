@@ -84,11 +84,12 @@
         </div>` : '<p class="ab-muted">点左边的文字选中它；按住拖动可以移动位置。</p>'}
       </fieldset>
       <fieldset><legend>价格按钮</legend>
-        <table class="ab-offers"><thead><tr><th>按钮文字</th><th>金额（元）</th><th>付款后解锁</th><th></th></tr></thead><tbody>
+        <table class="ab-offers"><thead><tr><th>按钮文字</th><th>金额（元）</th><th>付款后解锁</th><th>包含</th><th></th></tr></thead><tbody>
         ${c.offers.map((o, i) => `<tr>
           <td><input data-o="label" data-i="${i}" maxlength="40" value="${esc(o.label)}"></td>
           <td><input data-o="amount" data-i="${i}" inputmode="decimal" size="7" value="${o.amount_cents == null ? '' : esc(yuan(o.amount_cents))}"></td>
           <td><select data-o="unlock" data-i="${i}">${collections.map(col => `<option value="${esc(col.id)}" ${col.id === o.unlock ? 'selected' : ''}>${esc(col.title)}</option>`).join('')}</select></td>
+          <td><select data-o="tier" data-i="${i}"><option value="wechat" ${o.tier !== 'content' ? 'selected' : ''}>内容 + 微信</option><option value="content" ${o.tier === 'content' ? 'selected' : ''}>只解锁内容</option></select></td>
           <td class="ab-row-tools"><button type="button" data-ab="offer-up" data-i="${i}" aria-label="上移">↑</button><button type="button" data-ab="offer-down" data-i="${i}" aria-label="下移">↓</button><button type="button" data-ab="offer-delete" data-i="${i}" aria-label="删除">✕</button></td>
         </tr>`).join('')}
         </tbody></table>
@@ -184,7 +185,7 @@
       c.texts.push({id, html: '新文字', x: 10, y: 20, w: 80, size: 18, color: '#000000', align: 'center'});
       s.selected = id;
     } else if (action === 'delete-text') { c.texts = c.texts.filter(t => t.id !== s.selected); s.selected = null; }
-    else if (action === 'add-offer') c.offers.push({id: '', label: '新按钮', amount_cents: null, unlock: s.data.collection.id});
+    else if (action === 'add-offer') c.offers.push({id: '', label: '新按钮', amount_cents: null, unlock: s.data.collection.id, tier: 'wechat'});
     else if (action === 'offer-up' && i > 0) [c.offers[i - 1], c.offers[i]] = [c.offers[i], c.offers[i - 1]];
     else if (action === 'offer-down' && i < c.offers.length - 1) [c.offers[i + 1], c.offers[i]] = [c.offers[i], c.offers[i + 1]];
     else if (action === 'offer-delete') c.offers.splice(i, 1);

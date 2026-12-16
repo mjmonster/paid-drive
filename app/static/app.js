@@ -41,8 +41,11 @@
     url.searchParams.set('download', '1');
     return url.pathname + url.search;
   }
-  const price = () => '¥' + window.PDPage.yuan(state.data?.page.price_cents);
   const unlocked = () => Boolean(state.data?.access.unlocked);
+  // Price levels: 'content' (paid posts) or 'wechat' (posts + contact card).
+  const wechat = () => state.data?.access.level === 'wechat';
+  const owns = tier => tier === 'content' ? unlocked() : wechat();
+  const tierPrice = tier => tier === 'content' ? state.data.page.content_price_cents : state.data.page.price_cents;
   function receiptReference() { return state.data?.access?.order_reference || state.latestOrder?.reference || ''; }
   function pendingOrder() { return state.latestOrder?.status === 'pending' ? state.latestOrder : null; }
   function itemsById() { return new Map((state.data?.collection.items || []).map(item => [item.id, item])); }
@@ -107,6 +110,7 @@
     return {
       editing: false,
       unlocked: unlocked(),
+      wechat: wechat(),
       pending: Boolean(pendingOrder()),
       orderReference: state.data.access.order_reference,
       downloadUrl: safeLocalUrl(state.data.collection.download_url),
@@ -202,17 +206,19 @@
   const receipt = (label, reference) => `<div class="receipt-row"><div><span class="receipt-label">${esc(label)}</span><span class="order-reference">${esc(reference)}</span></div><button type="button" class="copy-btn" data-action="copy-order" aria-label="复制订单号">${icons.copy}</button></div>`;
 
   // ---- purchase flow -------------------------------------------------------
-  function showCheckout() {
-    if (unlocked()) { scrollToContact(); return; }
+  // Two pop-ups: 'content' (paid posts only) and 'wechat' (posts + WeChat, the page price).
+  function showCheckout(tier = 'wechat') {
+    if (owns(tier)) { scrollToContact(); return; }
     if (pendingOrder()) { showPending(); return; }
     const {page} = state.data;
-    const co = page.checkout || {};
+    const co = (tier === 'content' ? page.checkout_content : page.checkout) || {};
+    const amount = '¥' + window.PDPage.yuan(tierPrice(tier));
     openModal('checkout', shell({title: co.title || '解锁', lead: co.subtitle, body: `
-      <div class="m-price"><span class="mp-num"><i>¥</i>${esc(window.PDPage.yuan(page.price_cents))}</span><span class="mp-txt">${esc(page.offer.price_note)}<br><b>${esc(co.note || '付款后立即解锁')}</b></span></div>
+      <div class="m-price"><span class="mp-num"><i>¥</i>${esc(window.PDPage.yuan(tierPrice(tier)))}</span><span class="mp-txt">${esc(page.offer.price_note)}<br><b>${esc(co.note || '付款后立即解锁')}</b></span></div>
       <p class="m-label">支付方式</p>
       <div class="pay-method">${icons.alipay}支付宝</div>
-      <form data-form="checkout">
-        <button class="btn btn-primary btn-block" type="submit">去支付宝付款 ${esc(price())}</button>
+      <form data-form="checkout" data-tier="${tier}">
+        <button class="btn btn-primary btn-block" type="submit">去支付宝付款 ${esc(amount)}</button>
         <p class="fine center">将在新页面打开支付宝，付款完成后本页自动解锁。</p>
       </form>`}));
   }
@@ -241,7 +247,7 @@
     const download = safeLocalUrl(state.data.collection.download_url);
     openModal('success', `<div class="modal-panel"><button class="modal-x" type="button" data-action="close" aria-label="关闭">✕</button>
       <div class="done-ico">${icons.check}</div>
-      <h3 class="done-t" id="modalTitle" tabindex="-1">${site.mode === 'demo' ? '演示解锁完成' : '付款成功，已解锁'}</h3>
+      <h3 class="done-t" id="modalTitle" tabindex="-1">${site.mode === 'demo' ? '演示解锁完成' : '付款成功，已解锁'}${wechat() ? '' : '（内容）'}</h3>
       <p class="done-s">${esc(page.contact?.subtitle || '全部内容已解锁，可反复查看和下载。')}</p>
       ${contactBlock()}
       ${receipt('请保存订单号', a.order_reference)}
@@ -303,10 +309,10 @@
     catch (error) { if (error.status === 404) unparkOrder(); }
   }
 
-  async function unlockDemo(button) {
+  async function unlockDemo(button, tier = 'wechat') {
     setBusy(true, button, '正在解锁…');
     try {
-      state.latestOrder = await request('/api/orders', {method: 'POST', body: {collection_id: state.data.collection.id}});
+      state.latestOrder = await request('/api/orders', {method: 'POST', body: {collection_id: state.data.collection.id, tier}});
       await loadCollection({quiet: true});
       setBusy(false, button);
       showSuccess();
@@ -416,9 +422,10 @@
     if (state.busy && !['copy-order', 'copy-contact'].includes(action)) return;
     if (action === 'close') closeModal();
     else if (action === 'purchase') {
-      if (!unlocked()) track('pay_tap');
-      if (state.data.site.mode === 'demo' && !unlocked()) await unlockDemo(button);
-      else showCheckout();
+      const tier = button.dataset.tier === 'content' ? 'content' : 'wechat';
+      if (!owns(tier)) track('pay_tap');
+      if (state.data.site.mode === 'demo' && !owns(tier)) await unlockDemo(button, tier);
+      else showCheckout(tier);
     }
     else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); await buyOffer(button); }
     else if (action === 'contact') scrollToContact();
@@ -465,7 +472,7 @@
     try {
       if (kind === 'checkout') {
         const payWindow = window.open('', '_blank'); // claim the tab while the click still counts as user activation
-        const body = {collection_id: state.data.collection.id};
+        const body = {collection_id: state.data.collection.id, tier: form.dataset.tier === 'content' ? 'content' : 'wechat'};
         let order;
         try { order = await request('/api/orders', {method: 'POST', body}); }
         catch (error) { payWindow?.close(); throw error; }

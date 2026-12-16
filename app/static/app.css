@@ -250,3 +250,5 @@ dialog#modal.lightbox{align-items:center}
 .bpage hr{all:revert}
 .bpage .b-support{text-align:center}
 .bpage .b-support a{all:revert}
+.grid-locked .ph-more{font-size:20px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.preview-badge{position:absolute;left:6px;top:6px;background:#1677ff;color:#fff;font-size:11px;padding:1px 6px;border-radius:8px}
