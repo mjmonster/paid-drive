@@ -463,3 +463,95 @@ class AdminAccountTests(IsolatedProject):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnlimitedPostImagesTests(AdminHarness):
+    def test_a_locked_post_holds_any_number_of_pictures_and_buyers_see_them_all(self):
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        uploads = [self.upload(csrf, kind="private").json()["id"] for _ in range(30)]
+        content["posts"][1]["items"] = ["image-4", "image-5"] + [{"media": m} for m in uploads]
+        saved = self.save(content, csrf)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(self.bootstrap()["page"]["posts"][1]["locked_count"], 32)
+        self.buy_demo()
+        self.assertEqual(len(self.bootstrap()["page"]["posts"][1]["items"]), 32)
+
+    def test_a_large_page_save_is_accepted_but_public_requests_stay_small(self):
+        csrf = self.login()
+        content = self.admin_page()["content"]
+        for n in range(12):
+            content["posts"].append({"id": f"long-{n}", "time": "", "text": "长" * 2000, "locked": True, "hidden_text": "", "items": []})
+        saved = self.save(content, csrf)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        big = self.post("/api/stats/event", {"collection_id": "alpha", "kind": "view", "pad": "x" * 20000})
+        self.assertEqual(big.status_code, 413)
+
+
+class LockedPostPreviewTests(AdminHarness):
+    """In a locked post the admin marks pictures anyone may see; the rest need a purchase."""
+
+    def setUp(self):
+        super().setUp()
+        self.csrf = self.login()
+        self.content = self.admin_page()["content"]
+        self.shown, self.hidden = (self.upload(self.csrf, kind="private").json()["id"] for _ in range(2))
+        self.content["posts"][1]["items"] = [{"item": "image-4", "preview": True}, "image-5",
+                                             {"media": self.shown, "preview": True}, {"media": self.hidden}]
+        saved = self.save(self.content, self.csrf)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.visitor = self.other_client()
+
+    def test_visitors_get_only_the_previews_and_a_count_of_the_rest(self):
+        locked = self.bootstrap(self.visitor)["page"]["posts"][1]
+        self.assertEqual(locked["items"], [{"item": "image-4", "preview": True}, {"media": self.shown, "preview": True}])
+        self.assertEqual(locked["locked_count"], 2)
+        self.assertNotIn("hidden_text", locked)
+
+    def test_the_page_gets_a_link_only_for_preview_collection_pictures(self):
+        urls = {item["id"]: item["url"] for item in self.bootstrap(self.visitor)["collection"]["items"]}
+        self.assertEqual(urls["image-4"], "/media/alpha/v1/image-4")
+        self.assertIsNone(urls["image-5"])
+
+    def test_preview_pictures_load_for_anyone_and_the_rest_stay_locked(self):
+        for url in ("/media/alpha/v1/image-4", f"/page-media/{self.shown}"):
+            with self.subTest(url=url):
+                response = self.visitor.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.headers["cache-control"].startswith("private"))
+        for url in ("/media/alpha/v1/image-5", f"/page-media/{self.hidden}"):
+            with self.subTest(url=url):
+                self.assertEqual(self.visitor.get(url).status_code, 403)
+
+    def test_unmarking_a_preview_locks_it_again(self):
+        self.content["posts"][1]["items"] = ["image-4", "image-5", {"media": self.shown}, {"media": self.hidden}]
+        self.assertEqual(self.save(self.content, self.csrf).status_code, 200)
+        self.assertEqual(self.visitor.get("/media/alpha/v1/image-4").status_code, 403)
+        self.assertEqual(self.visitor.get(f"/page-media/{self.shown}").status_code, 403)
+        self.assertEqual(self.bootstrap(self.visitor)["page"]["posts"][1]["locked_count"], 4)
+
+    def test_buyers_see_every_picture(self):
+        self.buy_demo(client=self.visitor)
+        self.assertEqual(len(self.bootstrap(self.visitor)["page"]["posts"][1]["items"]), 4)
+        self.assertEqual(self.visitor.get(f"/page-media/{self.hidden}").status_code, 200)
+
+
+class PreviewValidationTests(PageModelTests.__base__):
+    def setUp(self):
+        super().setUp()
+        self.collection = dict(self.collections[0], subtitle="", description="", creator="作者")
+
+    def test_free_posts_drop_the_preview_flag_and_still_refuse_paid_pictures(self):
+        content = pages.seed(self.collection)
+        content["posts"][0]["items"] = [{"item": "image-1", "preview": True}, {"media": "pub", "preview": True}]
+        clean = pages.validate(content, self.collection, media_kinds={"pub": "public"})
+        self.assertEqual(clean["posts"][0]["items"], ["image-1", {"media": "pub"}])
+        content["posts"][0]["items"] = [{"item": "image-5", "preview": True}]
+        with self.assertRaisesRegex(ValueError, "免费"):
+            pages.validate(content, self.collection, media_kinds={})
+
+    def test_unknown_collection_pictures_are_refused_in_either_form(self):
+        content = pages.seed(self.collection)
+        content["posts"][1]["items"] = [{"item": "nope", "preview": True}]
+        with self.assertRaisesRegex(ValueError, "已不在合集中"):
+            pages.validate(content, self.collection, media_kinds={})

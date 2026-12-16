@@ -13,7 +13,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, page as pages, stats
+from . import auth, bpage, experiments, page as pages, stats
 from .access import audit, now
 
 ADMIN_STATIC = Path(__file__).resolve().parent / "admin_static"
@@ -30,6 +30,12 @@ class LoginRequest(BaseModel):
 
 class PageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    content: dict
+
+
+class AbRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    experiment: dict
     content: dict
 
 
@@ -70,6 +76,10 @@ def register(application, *, settings, db, catalog, limit, check_origin):
     @application.get(base + "/editor.js", include_in_schema=False)
     def editor_js():
         return static("editor.js", "text/javascript")
+
+    @application.get(base + "/ab.js", include_in_schema=False)
+    def ab_js():
+        return static("ab.js", "text/javascript")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -142,6 +152,46 @@ def register(application, *, settings, db, catalog, limit, check_origin):
             pages.store(con, collection["id"], clean)
             audit(con, "page_edited", f"{collection['id']} by {session['username']}")
         return {"content": clean}
+
+    @application.get(base + "/api/ab", include_in_schema=False)
+    def get_ab(request: Request, slug: str | None = None):
+        """The page's A/B test settings and its page B (seeded on first open)."""
+        current_admin(request)
+        collection = collection_for(slug)
+        with db.connection() as con:
+            content = bpage.load(con, collection, pages.price_cents(con, collection))
+            experiment = experiments.settings(con, settings.app_mode, collection["id"])
+        return {"experiment": experiment, "content": content, "mode": settings.app_mode,
+                "collection": {"id": collection["id"], "slug": collection["slug"], "title": collection["title"]},
+                "collections": [{"id": c["id"], "slug": c["slug"], "title": c["title"]} for c in catalog.all_current()]}
+
+    @application.put(base + "/api/ab", include_in_schema=False)
+    def put_ab(payload: AbRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            try:
+                clean = bpage.validate(payload.content, {c["id"] for c in catalog.all_current()},
+                                       pages.media_kinds(con, collection["id"]))
+                experiments.configure(con, settings.app_mode, collection["id"],
+                                      status=payload.experiment.get("status"), b_percent=payload.experiment.get("b_percent"))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            bpage.store(con, collection["id"], clean)
+            audit(con, "ab_edited", f"{collection['id']} by {session['username']}")
+            experiment = experiments.settings(con, settings.app_mode, collection["id"])
+        return {"experiment": experiment, "content": clean}
+
+    @application.get(base + "/api/ab/stats", include_in_schema=False)
+    def get_ab_stats(request: Request, slug: str | None = None, days: int = 7):
+        """Page A vs page B for this page's test, plus each B price button."""
+        current_admin(request)
+        collection = collection_for(slug)
+        with db.connection() as con:
+            offers = bpage.load(con, collection, pages.price_cents(con, collection))["offers"]
+            report = stats.ab_report(con, settings.app_mode, collection["id"], offers, days)
+            experiment = experiments.settings(con, settings.app_mode, collection["id"])
+        return {"mode": settings.app_mode, "experiment": experiment, **report}
 
     @application.post(base + "/api/uploads", include_in_schema=False)
     async def upload(request: Request, slug: str | None = None, kind: str = "public"):

@@ -122,11 +122,53 @@ CREATE TABLE IF NOT EXISTS payment_events (
     line TEXT NOT NULL,
     created_at INTEGER NOT NULL
 );
+-- A/B test (app/experiments.py): one test per page and mode, and each browser's page.
+CREATE TABLE IF NOT EXISTS experiments (
+    mode TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('off','running','paused')),
+    b_percent INTEGER NOT NULL CHECK(b_percent BETWEEN 0 AND 100),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (mode, collection_id)
+);
+CREATE TABLE IF NOT EXISTS experiment_assignments (
+    mode TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    variant TEXT NOT NULL CHECK(variant IN ('a','b')),
+    assigned_at INTEGER NOT NULL,
+    PRIMARY KEY (mode, collection_id, visitor)
+);
+-- Page B of each page's A/B test (app/bpage.py), price buttons included.
+CREATE TABLE IF NOT EXISTS b_pages (
+    collection_id TEXT PRIMARY KEY,
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_purchase_email ON purchases(verified_email);
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
 """
+
+
+# Columns added after a table first shipped: CREATE TABLE IF NOT EXISTS leaves an
+# existing table as it was, so each is added here when missing.
+ADDED_COLUMNS = (
+    # A/B test: the page whose test the buyer was in, their page (a/b), and the B button used.
+    ("orders", "ab_page", "TEXT"),
+    ("orders", "variant", "TEXT"),
+    ("orders", "offer_id", "TEXT"),
+    # Price level bought: 'content' (paid posts) or 'wechat' (posts + contact card); NULL = before levels = 'wechat'.
+    ("orders", "tier", "TEXT"),
+)
+
+
+def add_missing_columns(con):
+    for table, column, kind in ADDED_COLUMNS:
+        existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 class Database:
@@ -136,6 +178,7 @@ class Database:
         with self.connection() as con:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA)
+            add_missing_columns(con)
         try:
             self.path.chmod(0o600)
         except OSError:

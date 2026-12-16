@@ -18,8 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, page as pages, stats
-from .access import (audit, email_hint, enqueue_link, fulfil_order, normalize_email,
+from . import admin_web, auth, bpage, experiments, page as pages, stats
+from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, normalize_email,
                      now, order_payload, session_purchase, token_hash)
 from .catalog import Catalog
 from .config import BASE_DIR, Settings
@@ -44,6 +44,8 @@ class Payload(BaseModel):
 
 class OrderRequest(Payload):
     collection_id: str = Field(max_length=80)
+    offer_id: str | None = Field(default=None, max_length=40)  # a page-B price button on collection_id's page
+    tier: Literal["content", "wechat"] | None = None  # page A's price level; a page-B button sets its own
     email: str | None = Field(default=None, max_length=254)
 
 
@@ -213,7 +215,11 @@ def create_app(settings: Settings | None = None):
                 csrf = session["csrf_token"]
             request.state.sid, request.state.csrf = sid, csrf
         # Limit large request bodies before JSON/form processing.
-        body_limit = pages.MAX_UPLOAD_BYTES if in_admin and path.endswith("/api/uploads") else 16384
+        body_limit = 16384
+        if in_admin and path.endswith("/api/uploads"):
+            body_limit = pages.MAX_UPLOAD_BYTES
+        elif in_admin and request.method == "PUT":
+            body_limit = pages.MAX_PAGE_BYTES   # page saves: posts may hold any number of pictures
         if request.headers.get("content-length", "0").isdigit() and int(request.headers.get("content-length", "0")) > body_limit:
             response = JSONResponse({"detail": "请求内容过大。"}, status_code=413)
         else:
@@ -258,10 +264,12 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(404, "未找到这个合集。")
         purchase = my_purchase(request.state.sid, collection_id=current["id"], version=current["version"] if selected_order else None)
         collection = catalog.get(current["id"], purchase["version"]) if purchase else current
+        with db.connection() as con:
+            marked, _ = pages.previews(pages.load(con, current))
         items = []
         for index, item in enumerate(collection["items"]):
             preview = index < collection["preview_count"]
-            allowed = bool(purchase) or preview
+            allowed = bool(purchase) or preview or item["id"] in marked   # marked: previews in locked posts
             items.append({"id": item["id"], "title": item["title"], "width": item["width"], "height": item["height"],
                           "is_preview": preview, "unlocked": allowed,
                           "url": f"/media/{collection['id']}/{collection['version']}/{item['id']}" if allowed else None})
@@ -270,6 +278,14 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
+            level = access_level(con, request.state.sid, current["id"], settings.app_mode) if purchase else None
+        # A/B test: buyers and payment returns always get page A (their unlocked content).
+        variant, b_view = "a", None
+        if not purchase and not selected_order:
+            with db.transaction() as con:
+                variant = experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
+                if variant == "b":
+                    b_view = bpage.load(con, current, content["price_cents"])
         public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "currency", "preview_count")}
         public["price_cents"] = content["price_cents"]
         public.update({"total_count": len(items), "items": items, "size_bytes": sum(i["size_bytes"] for i in collection["items"]),
@@ -282,9 +298,11 @@ def create_app(settings: Settings | None = None):
             "access": {"unlocked": bool(purchase), "purchase_id": purchase["id"] if purchase else None,
                        "order_reference": purchase["reference"] if purchase else None,
                        "email_hint": email_hint(purchase["verified_email"]) if purchase else None,
-                       "email_verified": bool(purchase and purchase["verified_email"])},
+                       "email_verified": bool(purchase and purchase["verified_email"]),
+                       "level": level},
             "latest_order": public_order(latest) if latest else None,
-            "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers),
+            "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat"),
+            "variant": variant, "bpage": b_view,
         }
 
     @application.post("/api/stats/event", status_code=204)
@@ -306,20 +324,42 @@ def create_app(settings: Settings | None = None):
         and hand back the signed cashier URL."""
         check_csrf(request)
         limit("orders:" + (request.client.host if request.client else "unknown"), 30, 3600)
-        collection = catalog.get(payload.collection_id)
+        page = catalog.get(payload.collection_id)
+        if not page:
+            raise HTTPException(404, "未找到这个合集。")
+        sid = request.state.sid
+        with db.connection() as con:
+            content = pages.load(con, page)
+            price = content["price_cents"]
+            variant = experiments.assigned(con, settings.app_mode, page["id"], sid)
+            button = None
+            if payload.offer_id is not None:
+                # Amount, level and unlocked collection come from the saved button, never the browser.
+                button = bpage.offer(bpage.load(con, page, price), payload.offer_id)
+                if not button:
+                    raise HTTPException(404, "这个价格选项已下架，请刷新页面。")
+        collection = catalog.get(button["unlock"]) if button else page
         if not collection:
             raise HTTPException(404, "未找到这个合集。")
+        if button:
+            price, tier = button["amount_cents"], button.get("tier", "wechat")
+        else:
+            tier = payload.tier or "wechat"
+            if tier == "content":
+                price = content.get("content_price_cents")
+                if not price:
+                    raise HTTPException(422, "这个价格选项暂未开放，请刷新页面。")
         email = normalize_email(payload.email)
         if email and not settings.email_enabled:
             raise HTTPException(503, "邮箱恢复暂不可用。你可以不填邮箱继续购买，需要帮助时联系微信客服。")
-        sid = request.state.sid
         with db.connection() as con:
-            price = pages.price_cents(con, collection)
-            if session_purchase(con, sid, collection_id=collection["id"], version=collection["version"], mode=settings.app_mode):
+            # Refuse only what this browser already has: a content buyer may still buy WeChat (full price).
+            owned = access_level(con, sid, collection["id"], settings.app_mode, version=collection["version"])
+            if owned == "wechat" or owned == tier:
                 raise HTTPException(409, "当前浏览器已购买这个合集，请刷新页面查看。")
             existing = None if settings.app_mode == "demo" else con.execute(
-                "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
-                (sid, collection["id"], collection["version"], price)).fetchone()
+                "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND offer_id IS ? AND tier IS ? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
+                (sid, collection["id"], collection["version"], price, payload.offer_id, tier)).fetchone()
         if existing:
             # The buyer may have paid before the notify reached us: settle instead of re-billing.
             if not await settle_if_paid(existing):
@@ -330,7 +370,9 @@ def create_app(settings: Settings | None = None):
         reference = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + f"{secrets.randbelow(10**14):014d}"
         method = "demo" if settings.app_mode == "demo" else settings.zpay_pay_type
         with db.transaction() as con:
-            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now()))
+            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at,ab_page,variant,offer_id,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now(),
+                         page["id"] if variant else None, variant, payload.offer_id, tier))
             audit(con, "order_created", reference)
         if settings.app_mode == "demo":
             fulfil_order(db, settings, order_id, "demo-" + order_id)
@@ -480,7 +522,10 @@ def create_app(settings: Settings | None = None):
         index, item = found
         purchased = my_purchase(request.state.sid, collection_id=collection_id, version=version)
         if index >= collection["preview_count"] and not purchased:
-            raise HTTPException(403, "购买合集后即可查看这张图片。")
+            with db.connection() as con:
+                marked, _ = pages.previews(pages.load(con, collection))
+            if item_id not in marked:   # the admin may mark pictures of a locked post as previews
+                raise HTTPException(403, "购买合集后即可查看这张图片。")
         try:
             path = catalog.checked_file(item)
         except (FileNotFoundError, ValueError):
@@ -522,8 +567,18 @@ def create_app(settings: Settings | None = None):
             row = con.execute("SELECT collection_id,kind,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
         if not row:
             raise HTTPException(404, "未找到这张图片。")
-        if row["kind"] == "private" and not my_purchase(request.state.sid, collection_id=row["collection_id"]):
-            raise HTTPException(403, "购买后即可查看。")
+        if row["kind"] == "private":
+            collection = catalog.get(row["collection_id"])
+            with db.connection() as con:
+                content = pages.load(con, collection) if collection else {"posts": [], "contact": {}}
+                level = access_level(con, request.state.sid, row["collection_id"], settings.app_mode)
+            _, marked = pages.previews(content)
+            if media_id == content["contact"].get("qr"):
+                allowed = level == "wechat"            # the WeChat card is level 2 only
+            else:
+                allowed = level is not None or media_id in marked   # paid posts, or a preview anyone may see
+            if not allowed:
+                raise HTTPException(403, "购买后即可查看。")
 
         def data():
             with db.connection() as con:

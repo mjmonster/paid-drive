@@ -105,7 +105,7 @@
     draw();
   }
   $('#collectionSelect').addEventListener('change', async event => {
-    if (state.dirty && !state.switchArmed) {
+    if ((state.dirty || (state.view === 'ab' && window.PDAb.isDirty())) && !state.switchArmed) {
       state.switchArmed = true;
       event.target.value = state.slug;
       toast('有未保存的修改。再切换一次将放弃这些修改。', true);
@@ -130,30 +130,53 @@
       button.disabled = false;
     } finally { button.textContent = '保存'; }
   });
-  window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
+  window.addEventListener('beforeunload', event => { if (state.dirty || (state.view === 'ab' && window.PDAb.isDirty())) { event.preventDefault(); event.returnValue = ''; } });
   document.addEventListener('keydown', event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (state.dirty) $('#saveBtn').click(); }
   });
 
   // ---- drawing -------------------------------------------------------------
   function items() { return new Map(state.data.collection.items.map(i => [i.id, i])); }
+  const isPreview = entry => Boolean(entry && typeof entry === 'object' && entry.preview);
+  const itemId = entry => typeof entry === 'string' ? entry : entry?.item;
+  // In a locked post, mark or unmark a picture as visible before payment.
+  function togglePreview(entry) {
+    if (typeof entry === 'string') return {item: entry, preview: true};
+    if (entry.item) return entry.preview ? entry.item : {item: entry.item, preview: true};
+    const copy = {media: entry.media};
+    if (!entry.preview) copy.preview = true;
+    return copy;
+  }
   function viewModel() {
     const c = state.content;
     const view = structuredClone(c);
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (state.view !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
+    if (state.view !== 'buyer' && state.view !== 'edit') view.contact = null;   // content buyers and visitors: no WeChat card
     if (state.view === 'visitor') {
       view.contact = null;
-      for (const post of view.posts) if (post.locked) { post.locked_count = post.items.length; post.items = []; delete post.hidden_text; }
+      for (const post of view.posts) if (post.locked) {
+        const shown = post.items.filter(isPreview);   // mirrors the server's for_viewer
+        post.locked_count = post.items.length - shown.length; post.items = shown; delete post.hidden_text;
+      }
     }
     return view;
   }
   function draw() {
+    // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
+    // (style, not the hidden attribute: .btn sets display, which wins over [hidden])
+    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = state.view === 'ab' ? 'none' : '';
+    if (state.view === 'ab') {
+      $('#hint').hidden = true;
+      $('#app').classList.remove('editing');
+      window.PDAb.open($('#app'), {api, toast, base: BASE, slug: state.slug});
+      return;
+    }
     if (state.view === 'stats') { drawStats(); return; }
     const map = items();
     const editing = state.view === 'edit';
     const ctx = {
-      editing, unlocked: state.view !== 'visitor', pending: false,
+      editing, unlocked: state.view !== 'visitor', wechat: state.view === 'buyer', pending: false,
       mediaUrl: id => BASE + '/api/page-media/' + encodeURIComponent(id),
       item: id => map.get(id), itemUrl: id => map.get(id)?.url || '',
     };
@@ -248,7 +271,7 @@
       const bar = document.createElement('div');
       bar.className = 'post-tools';
       bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 免费'}</button>
-        <button type="button" data-edit="add-images" data-i="${i}" ${post.items.length >= 9 ? 'disabled' : ''}>+ 图片 ${post.items.length}/9</button>
+        <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.length} 张）</button>
         <button type="button" data-edit="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
         <button type="button" data-edit="down" data-i="${i}" ${i === state.content.posts.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
         <button type="button" data-edit="delete" data-i="${i}" class="danger">删除</button>`;
@@ -257,7 +280,10 @@
     for (const tile of $$('[data-tile]', root)) {
       const tools = document.createElement('div');
       tools.className = 'media-bar';
-      tools.innerHTML = `<button type="button" data-edit="replace-image" data-i="${tile.dataset.post}" data-j="${tile.dataset.tile}">换图</button><button type="button" data-edit="remove-image" data-i="${tile.dataset.post}" data-j="${tile.dataset.tile}">移除</button>`;
+      const [pi, tj] = [tile.dataset.post, tile.dataset.tile];
+      const post = state.content.posts[Number(pi)];
+      const previewBtn = post.locked ? `<button type="button" data-edit="toggle-preview" data-i="${pi}" data-j="${tj}">${isPreview(post.items[Number(tj)]) ? '取消预览' : '设为预览'}</button>` : '';
+      tools.innerHTML = `<button type="button" data-edit="replace-image" data-i="${pi}" data-j="${tj}">换图</button><button type="button" data-edit="remove-image" data-i="${pi}" data-j="${tj}">移除</button>${previewBtn}`;
       tile.classList.add('media-slot');
       tile.appendChild(tools);
     }
@@ -289,14 +315,23 @@
   function onFieldBlur(event) {
     const el = event.currentTarget;
     if (el.dataset.kind === 'price') {
-      const value = Number(el.innerText.replace(/[¥,\s]/g, ''));
+      // price_cents (unlock WeChat) or content_price_cents (unlock content; may be left empty = not offered)
+      const path = el.dataset.pricePath || 'price_cents';
+      const optional = path === 'content_price_cents';
+      const raw = el.innerText.replace(/[¥,\s]/g, '');
+      if (optional && !raw) {
+        if (state.content[path] != null) { state.content[path] = null; setDirty(true); }
+        el.textContent = '';
+        return;
+      }
+      const value = Number(raw);
       const cents = Math.round(value * 100);
       if (!Number.isFinite(value) || cents < 1 || cents > 100000000) {
         toast('价格请填写 0.01 到 1000000 之间的数字。', true);
-        el.textContent = yuan(state.content.price_cents);
+        el.textContent = state.content[path] ? yuan(state.content[path]) : '';
         return;
       }
-      if (cents !== state.content.price_cents) { state.content.price_cents = cents; setDirty(true); }
+      if (cents !== state.content[path]) { state.content[path] = cents; setDirty(true); }
       el.textContent = yuan(cents);
       return;
     }
@@ -317,6 +352,12 @@
   document.addEventListener('click', async event => {
     const viewBtn = event.target.closest('[data-view]');
     if (viewBtn) {
+      if (state.view === 'ab' && viewBtn.dataset.view !== 'ab' && window.PDAb.isDirty() && !state.switchArmed) {
+        state.switchArmed = true;
+        toast('A/B 页面有未保存的修改，再点一次将放弃这些修改。', true);
+        return;
+      }
+      state.switchArmed = false;
       state.view = viewBtn.dataset.view;
       if (state.view === 'stats') state.stats.data = null;
       $$('[data-view]').forEach(b => b.classList.toggle('is-on', b === viewBtn));
@@ -350,17 +391,22 @@
       state.content.profile.tags.push('#新标签');
     }
     else if (action === 'remove-image') posts[i].items.splice(Number(target.dataset.j), 1);
+    else if (action === 'toggle-preview') {
+      const j = Number(target.dataset.j);
+      posts[i].items[j] = togglePreview(posts[i].items[j]);
+    }
     else if (action === 'toggle-lock') {
       const post = posts[i];
       const preview = new Set(state.data.collection.items.filter(x => x.is_preview).map(x => x.id));
-      if (post.items.some(entry => typeof entry === 'object')) {
+      if (post.items.some(entry => entry && typeof entry === 'object' && entry.media)) {
         toast('先移除这条动态里上传的图片，切换后再重新上传：付费动态的图片只有买家能看到。', true);
         return;
       }
-      if (post.locked && post.items.some(id => !preview.has(id))) {
+      if (post.locked && post.items.some(entry => !preview.has(itemId(entry)))) {
         toast('这条动态里有付费图片。先移除它们，才能改成免费。', true);
         return;
       }
+      if (post.locked) post.items = post.items.map(itemId);   // free posts have no preview marks
       post.locked = !post.locked;
     }
     else if (action === 'up' && i > 0) [posts[i - 1], posts[i]] = [posts[i], posts[i - 1]];
@@ -395,11 +441,6 @@
     let files = [...event.target.files];
     if (!files.length || !slot) return;
     const post = slot.post === undefined ? null : state.content.posts[slot.post];
-    if (post && slot.tile === undefined) {
-      const room = 9 - post.items.length;
-      if (files.length > room) toast(`每条动态最多 9 张，只上传前 ${room} 张。`, true);
-      files = files.slice(0, room);
-    }
     toast('正在上传…');
     let done = 0;
     try {

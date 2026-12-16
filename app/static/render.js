@@ -48,9 +48,9 @@ window.PDPage = (() => {
     const p = v.profile;
     const side = p.side_button || {};
     // The editor shows the before-payment button; its after-payment label sits in the side-button card.
-    const unlockBtn = ctx.unlocked && !ctx.editing
+    const unlockBtn = ctx.wechat && !ctx.editing
       ? `<button class="btn btn-green" type="button" data-action="contact">${check}${esc(p.paid_label || '联系方式')}</button>`
-      : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
+      : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase" data-tier="wechat">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
     const icon = side.icon ? `<img class="btn-icon" src="${esc(sized(ctx.mediaUrl(side.icon), 'thumb'))}" alt="" decoding="async">` : image;
     const sideBtn = show(ctx, side.label)
       ? `<${btn(ctx)} class="btn btn-dark" type="button" data-action="side-image">${icon}${text('span', '', 'profile.side_button.label', side.label, {placeholder: '按钮文字'})}</${btn(ctx)}>` : '';
@@ -80,7 +80,7 @@ window.PDPage = (() => {
       ${show(ctx, o.line) ? text('p', 'pay-line', 'offer.line', o.line, {placeholder: '补充一行'}) : ''}
       <div class="pay-main"><div class="pay-price"><i>¥</i><span data-field="price" data-kind="price">${esc(yuan(v.price_cents))}</span>${text('span', 'pay-note', 'offer.price_note', o.price_note, {placeholder: '价格备注'})}</div>
         ${show(ctx, o.tag) ? text('span', 'pay-tag', 'offer.tag', o.tag, {placeholder: '角标'}) : ''}</div>
-      <${btn(ctx)} class="btn btn-primary pay-btn" type="button" data-action="purchase">${text('span', '', 'offer.button', o.button, {placeholder: '按钮文字'})}</${btn(ctx)}>
+      <${btn(ctx)} class="btn btn-primary pay-btn" type="button" data-action="purchase" data-tier="wechat">${text('span', '', 'offer.button', o.button, {placeholder: '按钮文字'})}</${btn(ctx)}>
     </div></div></section>`;
   }
 
@@ -92,6 +92,21 @@ window.PDPage = (() => {
       ${text('p', 'm-sub', 'checkout.subtitle', c.subtitle, {placeholder: '弹窗说明'})}
       <div class="m-price"><span class="mp-num"><i>¥</i>${esc(yuan(v.price_cents))}</span><span class="mp-txt">${esc(v.offer.price_note)}<br>${text('b', '', 'checkout.note', c.note, {placeholder: '提示'})}</span></div>
       <p class="fine">底栏按钮：${text('span', 'inline-edit', 'offer.dock_button', v.offer.dock_button, {placeholder: '底栏按钮'})} · 上锁动态按钮：${text('span', 'inline-edit', 'feed.lock_button', v.feed.lock_button, {placeholder: '上锁动态按钮'})}</p>
+    </div></section>`;
+  }
+
+  // Locked posts sell level 1 ("content") when the admin set its price; otherwise the one price.
+  const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
+
+  // Editor-only preview of the level-1 pop-up (paid posts, no WeChat). Empty price = not offered.
+  function checkoutContentCard(v, ctx) {
+    const c = v.checkout_content || {};
+    const price = v.content_price_cents ? yuan(v.content_price_cents) : '';
+    return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">解锁内容弹窗（不含微信）</span>
+      ${text('h3', 'm-title', 'checkout_content.title', c.title, {placeholder: '弹窗标题'})}
+      ${text('p', 'm-sub', 'checkout_content.subtitle', c.subtitle, {placeholder: '弹窗说明'})}
+      <div class="m-price"><span class="mp-num"><i>¥</i><span data-field="content_price" data-kind="price" data-price-path="content_price_cents" data-placeholder="留空=不提供">${esc(price)}</span></span><span class="mp-txt">${text('b', '', 'checkout_content.note', c.note, {placeholder: '提示'})}</span></div>
+      <p class="fine">只解锁付费动态，不含微信；需低于上面的解锁微信价格。留空则只有一个价格，上锁动态的按钮打开解锁微信弹窗。</p>
     </div></section>`;
   }
 
@@ -135,22 +150,30 @@ window.PDPage = (() => {
     </div></section>`;
   }
 
-  // A post picture is "<item id>" (from the collection) or {media: id} (uploaded in the editor).
+  // A post picture is "<item id>" (from the collection), {media: id} (uploaded in the editor)
+  // or {item: id, preview: true} (a collection picture shown before payment in a locked post).
   function tile(entry, ctx) {
-    if (entry && typeof entry === 'object') return {url: entry.media ? ctx.mediaUrl(entry.media) : '', title: ''};
-    return {url: ctx.itemUrl(entry), title: (ctx.item(entry) || {}).title || ''};
+    if (entry && typeof entry === 'object' && entry.media) return {url: ctx.mediaUrl(entry.media), title: ''};
+    const id = entry && typeof entry === 'object' ? entry.item : entry;
+    return {url: ctx.itemUrl(id), title: (ctx.item(id) || {}).title || ''};
   }
   function grid(entries, ctx, postIndex) {
     if (!entries.length) return '';
     const cols = entries.length === 1 ? 1 : (entries.length === 2 || entries.length === 4) ? 2 : 3;
     return `<div class="grid grid-${cols}">${entries.map((entry, j) => {
       const {url, title} = tile(entry, ctx);
-      return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(sized(url, 'thumb'))}" alt="${esc(title)}" loading="lazy" decoding="async"></${btn(ctx)}>` : '';
+      const badge = ctx.editing && entry && typeof entry === 'object' && entry.preview ? '<span class="preview-badge">预览</span>' : '';
+      return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(sized(url, 'thumb'))}" alt="${esc(title)}" loading="lazy" decoding="async">${badge}</${btn(ctx)}>` : '';
     }).join('')}</div>`;
   }
 
+  // At most 9 lock tiles; the last one says how many more are hidden.
   function lockedTiles(n) {
-    const tiles = Array.from({length: Math.min(n, 9)}, (_, i) => `<div class="ph ph-${'abcdef'[i % 6]}" aria-hidden="true">${lock}</div>`).join('');
+    const shown = Math.min(n, 9);
+    const tiles = Array.from({length: shown}, (_, i) => {
+      const more = i === shown - 1 && n > shown ? `<span class="ph-more">+${n - shown + 1}</span>` : lock;
+      return `<div class="ph ph-${'abcdef'[i % 6]}" aria-hidden="true">${more}</div>`;
+    }).join('');
     const cols = n === 1 ? 1 : (n === 2 || n === 4) ? 2 : 3;
     return n ? `<div class="grid grid-${cols} grid-locked">${tiles}</div>` : '';
   }
@@ -165,7 +188,8 @@ window.PDPage = (() => {
       paid += grid(p.items, ctx, i);
       if (p.locked && ctx.editing) paid += `<p class="lock-note-edit">锁上时按钮下的小字：${text('span', 'inline-edit', `posts.${i}.note`, p.note, {placeholder: '可留空'})}</p>`;
     } else {
-      paid = `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask"><button class="lock-btn" type="button" data-action="purchase">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
+      // Previews the admin marked are shown; the rest stay behind the lock.
+      paid = grid(p.items || [], ctx, i) + `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask"><button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
     return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
   }
@@ -175,10 +199,11 @@ window.PDPage = (() => {
     return `<div class="phone">
       ${cover(v, ctx)}
       ${hero(v, ctx)}
-      ${!ctx.unlocked || ctx.editing ? offer(v, ctx) : ''}
+      ${!ctx.wechat || ctx.editing ? offer(v, ctx) : ''}
       ${ctx.editing ? buttonsCard(v, ctx) : ''}
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
-      ${ctx.unlocked || ctx.editing ? contact(v, ctx) : ''}
+      ${ctx.editing ? checkoutContentCard(v, ctx) : ''}
+      ${ctx.wechat || ctx.editing ? contact(v, ctx) : ''}
       <section class="section">
         <div class="section-head">${text('h2', '', 'feed.title', v.feed.title, {placeholder: '动态标题'})}${text('span', '', 'feed.note', v.feed.note, {placeholder: '备注'})}</div>
         <div class="timeline" data-posts>${posts.length ? posts.map((p, i) => post(v, ctx, p, i)).join('') : '<p class="empty-feed">还没有动态。</p>'}</div>
@@ -193,6 +218,11 @@ window.PDPage = (() => {
   }
 
   function dock(v, ctx) {
+    if (ctx.unlocked && !ctx.wechat) {   // level 1: posts open, WeChat still for sale (full price)
+      return `<div class="dock-info"><div class="dock-price">内容已解锁<em>微信需另外解锁</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
+        ${ctx.downloadUrl ? `<a class="btn btn-ghost" href="${esc(ctx.downloadUrl)}" download>整套 ZIP</a>` : ''}
+        <button class="btn btn-primary" type="button" data-action="purchase" data-tier="wechat">${esc(v.offer.dock_button || '解锁微信')}</button>`;
+    }
     if (ctx.unlocked) {
       return `<div class="dock-info"><div class="dock-price">已解锁<em>可反复查看和下载</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
         ${ctx.downloadUrl ? `<a class="btn btn-ghost" href="${esc(ctx.downloadUrl)}" download>整套 ZIP</a>` : ''}
@@ -201,7 +231,7 @@ window.PDPage = (() => {
     const count = v.offer.count_text ? `${v.offer.count_text} · ` : v.payer_count > 0 ? `${v.payer_count.toLocaleString('en-US')} ${v.offer.count_label || '人已解锁'} · ` : '';
     return `<div class="dock-info"><div class="dock-price"><i>¥</i><span>${esc(yuan(v.price_cents))}</span><em>${esc(v.offer.price_note)}</em></div>
       <div class="dock-sub">${esc(count)}${ctx.pending ? '有一笔订单等待确认' : esc(v.feed.note || '付款后立即解锁')}</div></div>
-      <button class="btn btn-primary" type="button" data-action="${ctx.pending ? 'pending' : 'purchase'}">${ctx.pending ? '查询付款' : esc(v.offer.dock_button || '解锁')}</button>`;
+      <button class="btn btn-primary" type="button" data-action="${ctx.pending ? 'pending' : 'purchase'}" data-tier="wechat">${ctx.pending ? '查询付款' : esc(v.offer.dock_button || '解锁')}</button>`;
   }
 
   return {render, dock, yuan, esc, sized};

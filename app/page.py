@@ -19,7 +19,8 @@ from .access import now
 
 SHORT, LINE, RICH = 40, 200, 3000
 SUPPORT_TEXT = "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。"
-MAX_POSTS, MAX_ITEMS, MAX_TAGS = 50, 9, 12
+MAX_POSTS, MAX_TAGS = 50, 12
+MAX_PAGE_BYTES = 2 * 1024 * 1024  # an admin page save: many posts, any number of pictures each
 MAX_PRICE_CENTS = 100_000_000
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -90,10 +91,9 @@ def seed(collection) -> dict:
     free, paid = items[:collection["preview_count"]], items[collection["preview_count"]:]
     name = collection.get("creator") or collection["title"]
     posts = [{"id": "p-free", "time": "", "text": "先看看这几张。", "locked": False, "hidden_text": "", "items": free}]
-    for start in range(0, len(paid), MAX_ITEMS):
-        chunk = paid[start:start + MAX_ITEMS]
-        posts.append({"id": f"p-paid-{start // MAX_ITEMS + 1}", "time": "", "text": f"还有 {len(chunk)} 张，付款后解锁。",
-                      "locked": True, "hidden_text": "", "items": chunk})
+    if paid:
+        posts.append({"id": "p-paid-1", "time": "", "text": f"还有 {len(paid)} 张，付款后解锁。",
+                      "locked": True, "hidden_text": "", "items": paid})
     return {
         "price_cents": collection["price_cents"],
         "cover": {"kicker": name, "status": "持续更新", "title": escape(collection["title"]),
@@ -107,6 +107,9 @@ def seed(collection) -> dict:
                   "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
         "feed": {"title": "最新动态", "note": "", "lock_button": "解锁查看"},
         "checkout": {"title": "解锁全部内容", "subtitle": "付款后可反复查看和下载。", "note": "付款后立即解锁"},
+        # Level 1 (content only); off until the admin sets content_price_cents.
+        "content_price_cents": None,
+        "checkout_content": {"title": "解锁付费内容", "subtitle": "付款后可查看全部动态，不含微信。", "note": "付款后立即解锁"},
         "posts": posts,
         "contact": {"title": "联系方式", "subtitle": "", "wechat_id": "", "qr": None, "notes": ""},
         "support": {"label": "联系客服", "title": "联系客服", "text": SUPPORT_TEXT, "qr": None},
@@ -126,22 +129,28 @@ def _media(value, kinds, want, label):
 
 def _post_items(items, number, locked, index, preview_count, media_kinds) -> list:
     """A post's pictures: "<item id>" picks a collection picture, {"media": id} is an upload.
-    Uploads follow the post: public in a free post, private (buyers only) in a locked one."""
-    if not isinstance(items, list) or len(items) > MAX_ITEMS:
-        raise ValueError(f"第 {number} 条动态最多放 {MAX_ITEMS} 张图片。")
+    Uploads follow the post: public in a free post, private (buyers only) in a locked one.
+    In a locked post a picture may carry "preview": true, so anyone may see it; a collection
+    picture marked so is written {"item": id, "preview": true}. Free posts drop the flag."""
+    if not isinstance(items, list):
+        raise ValueError(f"第 {number} 条动态的图片格式不正确。")
     clean, seen = [], set()
     for item in items:
-        if isinstance(item, dict):
+        preview = locked and isinstance(item, dict) and item.get("preview") is True
+        if isinstance(item, dict) and "media" in item:
             media = _media(item.get("media"), media_kinds, "private" if locked else "public", f"第 {number} 条动态的")
             if not media:
                 raise ValueError(f"第 {number} 条动态里有一张图片不存在，请重新上传。")
             entry, key = {"media": media}, "media:" + media
+            if preview:
+                entry["preview"] = True
         else:
-            if not isinstance(item, str) or item not in index:
+            item_id = item.get("item") if isinstance(item, dict) else item
+            if not isinstance(item_id, str) or item_id not in index:
                 raise ValueError(f"第 {number} 条动态里有一张图片已不在合集中。")
-            if not locked and index[item] >= preview_count:
+            if not locked and index[item_id] >= preview_count:
                 raise ValueError(f"第 {number} 条是免费动态，只能放免费预览图片；付费图片请放进上锁的动态。")
-            entry, key = item, "item:" + item
+            entry, key = ({"item": item_id, "preview": True} if preview else item_id), "item:" + item_id
         if key in seen:
             raise ValueError(f"第 {number} 条动态里有重复的图片。")
         seen.add(key)
@@ -149,15 +158,35 @@ def _post_items(items, number, locked, index, preview_count, media_kinds) -> lis
     return clean
 
 
+def previews(content) -> tuple[set, set]:
+    """(collection item ids, upload media ids) marked as previews in locked posts: anyone may load them."""
+    items, media = set(), set()
+    for post in content.get("posts", []):
+        if not post.get("locked"):
+            continue
+        for entry in post.get("items", []):
+            if isinstance(entry, dict) and entry.get("preview") is True:
+                if "media" in entry:
+                    media.add(entry["media"])
+                elif "item" in entry:
+                    items.add(entry["item"])
+    return items, media
+
+
 def validate(content, collection, media_kinds) -> dict:
     """Return a clean copy of editor-submitted content, or raise ValueError (Chinese message)."""
     if not isinstance(content, dict):
         raise ValueError("页面内容格式不正确。")
     get = lambda key: content.get(key) if isinstance(content.get(key), dict) else {}
-    cover, profile, offer, feed, contact, footer, checkout = (get(k) for k in ("cover", "profile", "offer", "feed", "contact", "footer", "checkout"))
+    cover, profile, offer, feed, contact, footer, checkout, checkout_content = (get(k) for k in (
+        "cover", "profile", "offer", "feed", "contact", "footer", "checkout", "checkout_content"))
     price = content.get("price_cents")
     if type(price) is not int or not 1 <= price <= MAX_PRICE_CENTS:
         raise ValueError("价格需在 0.01 元到 100 万元之间。")
+    # Level 1 ("content": paid posts only) must cost less than level 2 (posts + WeChat); empty = off.
+    content_price = content.get("content_price_cents")
+    if content_price is not None and (type(content_price) is not int or not 1 <= content_price < price):
+        raise ValueError("只解锁内容的价格需低于解锁微信的价格（可留空表示不提供）。")
     tags = profile.get("tags") or []
     if not isinstance(tags, list) or len(tags) > MAX_TAGS:
         raise ValueError(f"标签最多 {MAX_TAGS} 个。")
@@ -206,6 +235,10 @@ def validate(content, collection, media_kinds) -> dict:
                   "dock_button": _plain(offer.get("dock_button"), 12, "底栏按钮") or "解锁"},
         "feed": {"title": _plain(feed.get("title"), SHORT, "动态标题"), "note": _plain(feed.get("note"), SHORT, "动态备注"),
                  "lock_button": _plain(feed.get("lock_button"), 16, "上锁动态按钮") or "解锁查看"},
+        "content_price_cents": content_price,
+        "checkout_content": {"title": _plain(checkout_content.get("title"), SHORT, "内容付款弹窗标题") or "解锁付费内容",
+                             "subtitle": _plain(checkout_content.get("subtitle"), LINE, "内容付款弹窗说明"),
+                             "note": _plain(checkout_content.get("note"), LINE, "内容付款弹窗提示")},
         "checkout": {"title": _plain(checkout.get("title"), SHORT, "付款弹窗标题") or "解锁全部内容",
                      "subtitle": _plain(checkout.get("subtitle"), LINE, "付款弹窗说明"),
                      "note": _plain(checkout.get("note"), LINE, "付款弹窗提示")},
@@ -223,17 +256,27 @@ def validate(content, collection, media_kinds) -> dict:
     }
 
 
-def for_viewer(content, collection, unlocked: bool, payer_count: int) -> dict:
-    """What a browser may see: paid text, paid image ids and the contact card only after purchase."""
+def _still_present(entry, present) -> bool:
+    """Uploads always are; a collection picture must still be in this version of the collection."""
+    if isinstance(entry, dict):
+        return entry["item"] in present if "item" in entry else True
+    return entry in present
+
+
+def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bool | None = None) -> dict:
+    """What a browser may see: paid text and paid image ids once unlocked (either level);
+    the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``)."""
+    wechat = unlocked if wechat is None else wechat
     view = deepcopy(content)
     present = {item["id"] for item in collection["items"]}
     for post in view["posts"]:
-        post["items"] = [item for item in post["items"] if isinstance(item, dict) or item in present]
+        post["items"] = [item for item in post["items"] if _still_present(item, present)]
         if post["locked"] and not unlocked:
-            post["locked_count"] = len(post["items"])
-            post["items"] = []
+            shown = [item for item in post["items"] if isinstance(item, dict) and item.get("preview") is True]
+            post["locked_count"] = len(post["items"]) - len(shown)
+            post["items"] = shown
             del post["hidden_text"]
-    if not unlocked:
+    if not wechat:
         view["contact"] = None
     view["payer_count"] = payer_count if view["offer"]["show_count"] else None
     # Free text set by the admin; "{n}" stands for the real number of paid, unrevoked orders.
@@ -263,7 +306,8 @@ def media_kinds(con, collection_id) -> dict:
 
 
 def payer_count(con, collection_id, mode) -> int:
-    return con.execute("SELECT COUNT(*) FROM purchases p JOIN orders o ON o.id=p.order_id "
+    # Distinct buyers: someone who bought content and later WeChat counts once.
+    return con.execute("SELECT COUNT(DISTINCT o.session_id) FROM purchases p JOIN orders o ON o.id=p.order_id "
                        "WHERE p.collection_id=? AND o.mode=? AND o.status='paid' AND p.revoked_at IS NULL",
                        (collection_id, mode)).fetchone()[0]
 

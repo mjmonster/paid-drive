@@ -101,9 +101,24 @@ def session_purchase(con, session_id, collection_id=None, version=None, purchase
     return con.execute(query, args).fetchone()
 
 
+def access_level(con, session_id, collection_id, mode, version=None):
+    """This browser's level for a collection: None, 'content' (paid posts) or 'wechat'
+    (posts + contact card). The highest of its paid, unrevoked purchases; orders from
+    before price levels existed (tier NULL) bought everything, so they count as 'wechat'."""
+    query = ("SELECT COALESCE(o.tier,'wechat') tier FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id "
+             "JOIN orders o ON o.id=p.order_id WHERE sp.session_id=? AND p.collection_id=? AND o.mode=? "
+             "AND p.revoked_at IS NULL AND o.status='paid'")
+    args = [session_id, collection_id, mode]
+    if version is not None:
+        query += " AND p.version=?"
+        args.append(version)
+    tiers = {row["tier"] for row in con.execute(query, args)}
+    return "wechat" if "wechat" in tiers else "content" if tiers else None
+
+
 def order_payload(order, catalog, pay_url=None):
     collection = catalog.get(order["collection_id"], order["version"])
     return {"id": order["id"], "reference": order["reference"], "status": order["status"],
             "mode": order["mode"], "collection_slug": collection["slug"] if collection else "",
-            "paid_at": order["paid_at"],
+            "paid_at": order["paid_at"], "amount_cents": order["amount_cents"],
             "pay_url": pay_url if order["status"] == "pending" else None}

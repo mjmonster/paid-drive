@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="/assets/app.css">
   <link rel="stylesheet" href="__BASE__/editor.css">
   <script src="/assets/render.js" defer></script>
+  <script src="/assets/bpage.js" defer></script>
+  <script src="__BASE__/ab.js" defer></script>
   <script src="__BASE__/editor.js" defer data-base="__BASE__" id="editorScript"></script>
 </head>
 <body class="admin">
@@ -37,8 +39,10 @@
         <div class="seg" role="tablist" aria-label="视角">
           <button type="button" data-view="edit" class="is-on">编辑</button>
           <button type="button" data-view="visitor">访客看到的</button>
-          <button type="button" data-view="buyer">买家看到的</button>
+          <button type="button" data-view="content">只买内容的人看到的</button>
+          <button type="button" data-view="buyer">买家看到的（含微信）</button>
           <button type="button" data-view="stats">数据</button>
+          <button type="button" data-view="ab">A/B 测试</button>
         </div>
         <a class="tool-link" id="openPublic" target="_blank" rel="noopener">打开公开页 ↗</a>
         <button class="tool-link" id="logoutBtn" type="button">退出</button>
