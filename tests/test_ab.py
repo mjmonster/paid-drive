@@ -250,3 +250,63 @@ class AbReportTests(AbHarness):
         # 10/200 vs 30/200: pooled 0.1, se 0.03, z 3.333 → two-sided p ≈ 0.00086
         self.assertAlmostEqual(stats.two_proportion_p(10, 200, 30, 200), 0.00086, places=5)
         self.assertIsNone(stats.two_proportion_p(0, 0, 0, 10))
+
+
+from dataclasses import replace
+from urllib.parse import parse_qsl, urlsplit
+
+import httpx
+
+import test_app
+
+
+class AbLivePaymentTests(test_app.IsolatedProject):
+    """Page B in live mode: the ZPay cashier link, notify and return use the button's amount and collection."""
+    notification, notify = test_app.LivePaymentTests.notification, test_app.LivePaymentTests.notify
+
+    def setUp(self):
+        super().setUp()
+        self.start_app(replace(self.settings, app_mode="live", app_url="https://testserver", mail_mode="disabled",
+                               zpay_base_url="https://gateway.example", zpay_pid="merchant-123", zpay_key="local-test-secret"))
+        # ZPay's status query answers "unpaid"; no network is used.
+        self.app.state.gateway.transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"code": 1, "status": 0}))
+        from app import bpage, experiments
+        with self.app.state.db.transaction() as con:
+            experiments.configure(con, "live", "alpha", status="running", b_percent=100)
+            bpage.store(con, "alpha", bpage.validate({
+                "offers": [{"id": "small", "label": "小份", "amount_cents": 990, "unlock": "alpha"},
+                           {"id": "other", "label": "另一套", "amount_cents": 4990, "unlock": "beta"},
+                           {"id": "twin", "label": "同价", "amount_cents": 990, "unlock": "alpha"},
+                           {"id": "a-price", "label": "原价", "amount_cents": 1200, "unlock": "alpha"}]}, {"alpha", "beta"}, {}))
+        self.assertEqual(self.bootstrap()["variant"], "b")
+
+    def buy(self, offer_id):
+        response = self.post("/api/orders", {"collection_id": "alpha", "offer_id": offer_id})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_cashier_link_charges_the_button_amount_and_notify_unlocks_its_collection(self):
+        order = self.buy("other")
+        self.assertEqual(order["status"], "pending")
+        query = dict(parse_qsl(urlsplit(order["pay_url"]).query))
+        self.assertEqual(query["money"], "49.90")
+        self.assertEqual(self.notify(self.notification(order)).text, "success")
+        returned = self.client.get("/api/bootstrap", params={"order_reference": order["reference"]}).json()
+        self.assertEqual((returned["collection"]["id"], returned["access"]["unlocked"]), ("beta", True))
+        self.assertFalse(self.bootstrap()["access"]["unlocked"])   # alpha itself was not bought
+
+    def test_tapping_the_same_button_reuses_the_open_order_and_another_button_does_not(self):
+        first = self.buy("small")
+        self.assertEqual(self.buy("small")["id"], first["id"])
+        # Each button keeps its own order even at the same amount and collection,
+        # so the report credits the button actually tapped.
+        twin = self.buy("twin")
+        self.assertNotEqual(twin["id"], first["id"])
+        a_price = self.buy("a-price")
+        a_page = self.post("/api/orders", {"collection_id": "alpha"}).json()   # page A at the same 12.00
+        self.assertNotEqual(a_page["id"], a_price["id"])
+
+    def test_notify_for_page_a_price_on_a_button_order_is_rejected(self):
+        order = self.buy("small")
+        self.assertEqual(self.notify(self.notification(order, money="12.00")).status_code, 400)
+        self.assertFalse(self.bootstrap()["access"]["unlocked"])
