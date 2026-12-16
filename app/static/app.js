@@ -121,11 +121,19 @@
     banner.hidden = state.data.site.mode !== 'demo';
     banner.innerHTML = '<span class="environment-dot"></span><strong>演示模式</strong> · 不会真实扣款';
     if (state.returnRecovery) { renderReturnRecovery(); return; }
+    if (state.data.variant === 'b' && state.data.bpage) { renderB(); return; }
     const ctx = context();
     $('#app').innerHTML = window.PDPage.render(state.data.page, ctx);
     const dock = $('#dock');
     dock.innerHTML = window.PDPage.dock(state.data.page, ctx);
     dock.hidden = false;
+  }
+
+  // A/B test page B: same URL, same support panel and payment flow, plain price buttons.
+  function renderB() {
+    $('#dock').hidden = true;
+    $('#app').innerHTML = window.PDBPage.render(state.data.bpage);
+    window.PDBPage.layout($('#app'), state.data.bpage, id => '/page-media/' + encodeURIComponent(id));
   }
 
   function renderReturnRecovery() {
@@ -269,6 +277,7 @@
     if (updated.status === 'paid') {
       stopPolling();
       unparkOrder();
+      if (location.pathname.startsWith('/c/')) history.replaceState(null, '', '/c/' + encodeURIComponent(state.slug));
       await loadCollection({quiet: true});
       if (unlocked()) { if (!state.busy) showSuccess(); return true; }
     } else if (!silent) showToast('付款尚未确认，请稍后再次查询。');
@@ -302,6 +311,29 @@
       setBusy(false, button);
       showSuccess();
     } catch (error) { setBusy(false, button); showToast(error.message, true); }
+  }
+
+  // Page B: the button names its offer; the server reads amount and unlocked collection from it.
+  async function buyOffer(button) {
+    const payWindow = state.data.site.mode === 'demo' ? null : window.open('', '_blank'); // claim the tab inside the click
+    setBusy(true, button, '正在创建订单…');
+    try {
+      let order;
+      try { order = await request('/api/orders', {method: 'POST', body: {collection_id: state.data.collection.id, offer_id: button.dataset.offer}}); }
+      catch (error) { payWindow?.close(); throw error; }
+      state.latestOrder = order;
+      setBusy(false, button);
+      if (order.status === 'paid') { await showUnlocked(order); return; }
+      parkOrder(order.id); openCashier(order, payWindow); showPending(); startPolling();
+    } catch (error) { setBusy(false, button); showToast(error.message, true); }
+  }
+  // After paying, show the collection the order unlocked (a button may unlock another page's collection).
+  async function showUnlocked(order) {
+    unparkOrder();
+    state.slug = order.collection_slug || state.slug;
+    history.replaceState(null, '', '/c/' + encodeURIComponent(state.slug));
+    await loadCollection({quiet: true});
+    showSuccess();
   }
 
   // ---- other dialogs -------------------------------------------------------
@@ -388,8 +420,9 @@
       if (state.data.site.mode === 'demo' && !unlocked()) await unlockDemo(button);
       else showCheckout();
     }
+    else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); await buyOffer(button); }
     else if (action === 'contact') scrollToContact();
-    else if (action === 'support') showSupport();
+    else if (action === 'support') { event.preventDefault(); showSupport(); }
     else if (action === 'side-image') showSideImage();
     else if (action === 'pending') showPending();
     else if (action === 'copy-order') await copyText(receiptReference(), '订单号已复制');

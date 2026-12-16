@@ -105,7 +105,7 @@
     draw();
   }
   $('#collectionSelect').addEventListener('change', async event => {
-    if (state.dirty && !state.switchArmed) {
+    if ((state.dirty || (state.view === 'ab' && window.PDAb.isDirty())) && !state.switchArmed) {
       state.switchArmed = true;
       event.target.value = state.slug;
       toast('有未保存的修改。再切换一次将放弃这些修改。', true);
@@ -130,7 +130,7 @@
       button.disabled = false;
     } finally { button.textContent = '保存'; }
   });
-  window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
+  window.addEventListener('beforeunload', event => { if (state.dirty || (state.view === 'ab' && window.PDAb.isDirty())) { event.preventDefault(); event.returnValue = ''; } });
   document.addEventListener('keydown', event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (state.dirty) $('#saveBtn').click(); }
   });
@@ -149,6 +149,15 @@
     return view;
   }
   function draw() {
+    // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
+    // (style, not the hidden attribute: .btn sets display, which wins over [hidden])
+    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = state.view === 'ab' ? 'none' : '';
+    if (state.view === 'ab') {
+      $('#hint').hidden = true;
+      $('#app').classList.remove('editing');
+      window.PDAb.open($('#app'), {api, toast, base: BASE, slug: state.slug});
+      return;
+    }
     if (state.view === 'stats') { drawStats(); return; }
     const map = items();
     const editing = state.view === 'edit';
@@ -317,6 +326,12 @@
   document.addEventListener('click', async event => {
     const viewBtn = event.target.closest('[data-view]');
     if (viewBtn) {
+      if (state.view === 'ab' && viewBtn.dataset.view !== 'ab' && window.PDAb.isDirty() && !state.switchArmed) {
+        state.switchArmed = true;
+        toast('A/B 页面有未保存的修改，再点一次将放弃这些修改。', true);
+        return;
+      }
+      state.switchArmed = false;
       state.view = viewBtn.dataset.view;
       if (state.view === 'stats') state.stats.data = null;
       $$('[data-view]').forEach(b => b.classList.toggle('is-on', b === viewBtn));

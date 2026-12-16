@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, page as pages, stats
+from . import admin_web, auth, bpage, experiments, page as pages, stats
 from .access import (audit, email_hint, enqueue_link, fulfil_order, normalize_email,
                      now, order_payload, session_purchase, token_hash)
 from .catalog import Catalog
@@ -44,6 +44,7 @@ class Payload(BaseModel):
 
 class OrderRequest(Payload):
     collection_id: str = Field(max_length=80)
+    offer_id: str | None = Field(default=None, max_length=40)  # a page-B price button on collection_id's page
     email: str | None = Field(default=None, max_length=254)
 
 
@@ -270,6 +271,13 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
+        # A/B test: buyers and payment returns always get page A (their unlocked content).
+        variant, b_view = "a", None
+        if not purchase and not selected_order:
+            with db.transaction() as con:
+                variant = experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
+                if variant == "b":
+                    b_view = bpage.load(con, current, content["price_cents"])
         public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "currency", "preview_count")}
         public["price_cents"] = content["price_cents"]
         public.update({"total_count": len(items), "items": items, "size_bytes": sum(i["size_bytes"] for i in collection["items"]),
@@ -285,6 +293,7 @@ def create_app(settings: Settings | None = None):
                        "email_verified": bool(purchase and purchase["verified_email"])},
             "latest_order": public_order(latest) if latest else None,
             "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers),
+            "variant": variant, "bpage": b_view,
         }
 
     @application.post("/api/stats/event", status_code=204)
@@ -306,20 +315,33 @@ def create_app(settings: Settings | None = None):
         and hand back the signed cashier URL."""
         check_csrf(request)
         limit("orders:" + (request.client.host if request.client else "unknown"), 30, 3600)
-        collection = catalog.get(payload.collection_id)
+        page = catalog.get(payload.collection_id)
+        if not page:
+            raise HTTPException(404, "未找到这个合集。")
+        sid = request.state.sid
+        with db.connection() as con:
+            price = pages.price_cents(con, page)
+            variant = experiments.assigned(con, settings.app_mode, page["id"], sid)
+            button = None
+            if payload.offer_id is not None:
+                # Amount and unlocked collection come from the saved button, never the browser.
+                button = bpage.offer(bpage.load(con, page, price), payload.offer_id)
+                if not button:
+                    raise HTTPException(404, "这个价格选项已下架，请刷新页面。")
+        collection = catalog.get(button["unlock"]) if button else page
         if not collection:
             raise HTTPException(404, "未找到这个合集。")
+        if button:
+            price = button["amount_cents"]
         email = normalize_email(payload.email)
         if email and not settings.email_enabled:
             raise HTTPException(503, "邮箱恢复暂不可用。你可以不填邮箱继续购买，需要帮助时联系微信客服。")
-        sid = request.state.sid
         with db.connection() as con:
-            price = pages.price_cents(con, collection)
             if session_purchase(con, sid, collection_id=collection["id"], version=collection["version"], mode=settings.app_mode):
                 raise HTTPException(409, "当前浏览器已购买这个合集，请刷新页面查看。")
             existing = None if settings.app_mode == "demo" else con.execute(
-                "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
-                (sid, collection["id"], collection["version"], price)).fetchone()
+                "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND offer_id IS ? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
+                (sid, collection["id"], collection["version"], price, payload.offer_id)).fetchone()
         if existing:
             # The buyer may have paid before the notify reached us: settle instead of re-billing.
             if not await settle_if_paid(existing):
@@ -330,7 +352,9 @@ def create_app(settings: Settings | None = None):
         reference = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + f"{secrets.randbelow(10**14):014d}"
         method = "demo" if settings.app_mode == "demo" else settings.zpay_pay_type
         with db.transaction() as con:
-            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now()))
+            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at,ab_page,variant,offer_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now(),
+                         page["id"] if variant else None, variant, payload.offer_id))
             audit(con, "order_created", reference)
         if settings.app_mode == "demo":
             fulfil_order(db, settings, order_id, "demo-" + order_id)

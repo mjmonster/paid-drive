@@ -105,5 +105,5 @@ def order_payload(order, catalog, pay_url=None):
     collection = catalog.get(order["collection_id"], order["version"])
     return {"id": order["id"], "reference": order["reference"], "status": order["status"],
             "mode": order["mode"], "collection_slug": collection["slug"] if collection else "",
-            "paid_at": order["paid_at"],
+            "paid_at": order["paid_at"], "amount_cents": order["amount_cents"],
             "pay_url": pay_url if order["status"] == "pending" else None}
