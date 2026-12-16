@@ -237,6 +237,10 @@ def create_app(settings: Settings | None = None):
         if not path.startswith("/assets/"):
             # Routes that serve fixed images set their own policy; errors never do.
             response.headers.setdefault("Cache-Control", "private, no-store")
+        else:
+            # Page scripts and styles change with each deploy and keep their names, so
+            # browsers must ask every time; unchanged files answer 304 via their ETag.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     @application.get("/health")

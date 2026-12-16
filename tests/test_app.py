@@ -884,3 +884,21 @@ class AnalyticsTests(IsolatedProject):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AssetCachingTests(IsolatedProject):
+    """Page scripts and styles change with each deploy: browsers must check for a
+    newer copy on every load (a cheap 304 when unchanged) instead of guessing."""
+
+    def setUp(self):
+        super().setUp()
+        self.start_app()
+
+    def test_assets_are_revalidated_on_every_load(self):
+        for path in ("/assets/app.js", "/assets/render.js", "/assets/bpage.js", "/assets/app.css"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers.get("cache-control"), "no-cache")
+                again = self.client.get(path, headers={"If-None-Match": response.headers["etag"]})
+                self.assertEqual(again.status_code, 304)
