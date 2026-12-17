@@ -66,6 +66,15 @@ window.PDPage = (() => {
     </header>`;
   }
 
+  // The price card, the bottom bar and locked posts sell level 1 ("content") when the admin
+  // set its price; the small green button at the top is then the only way to WeChat.
+  const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
+  const salePrice = v => v.content_price_cents || v.price_cents;
+  // Editor: the price shown is the one edited (level 1 may be cleared = not offered).
+  const priceField = (v, value) => v.content_price_cents
+    ? `<span data-field="content_price" data-kind="price" data-price-path="content_price_cents">${esc(value)}</span>`
+    : `<span data-field="price" data-kind="price">${esc(value)}</span>`;
+
   function offer(v, ctx) {
     const o = v.offer;
     const count = v.payer_count;
@@ -78,9 +87,9 @@ window.PDPage = (() => {
       ${text('h2', 'pay-title', 'offer.title', o.title, {rich: true, placeholder: '标题'})}
       ${show(ctx, o.desc) ? text('p', 'pay-desc', 'offer.desc', o.desc, {placeholder: '说明'}) : ''}
       ${show(ctx, o.line) ? text('p', 'pay-line', 'offer.line', o.line, {placeholder: '补充一行'}) : ''}
-      <div class="pay-main"><div class="pay-price"><i>¥</i><span data-field="price" data-kind="price">${esc(yuan(v.price_cents))}</span>${text('span', 'pay-note', 'offer.price_note', o.price_note, {placeholder: '价格备注'})}</div>
+      <div class="pay-main"><div class="pay-price"><i>¥</i>${priceField(v, yuan(salePrice(v)))}${text('span', 'pay-note', 'offer.price_note', o.price_note, {placeholder: '价格备注'})}</div>
         ${show(ctx, o.tag) ? text('span', 'pay-tag', 'offer.tag', o.tag, {placeholder: '角标'}) : ''}</div>
-      <${btn(ctx)} class="btn btn-primary pay-btn" type="button" data-action="purchase" data-tier="wechat">${text('span', '', 'offer.button', o.button, {placeholder: '按钮文字'})}</${btn(ctx)}>
+      <${btn(ctx)} class="btn btn-primary pay-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${text('span', '', 'offer.button', o.button, {placeholder: '按钮文字'})}</${btn(ctx)}>
     </div></div></section>`;
   }
 
@@ -90,13 +99,10 @@ window.PDPage = (() => {
     return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">付款弹窗</span>
       ${text('h3', 'm-title', 'checkout.title', c.title, {placeholder: '弹窗标题'})}
       ${text('p', 'm-sub', 'checkout.subtitle', c.subtitle, {placeholder: '弹窗说明'})}
-      <div class="m-price"><span class="mp-num"><i>¥</i>${esc(yuan(v.price_cents))}</span><span class="mp-txt">${esc(v.offer.price_note)}<br>${text('b', '', 'checkout.note', c.note, {placeholder: '提示'})}</span></div>
+      <div class="m-price"><span class="mp-num"><i>¥</i><span data-field="price" data-kind="price">${esc(yuan(v.price_cents))}</span></span><span class="mp-txt">${esc(v.offer.price_note)}<br>${text('b', '', 'checkout.note', c.note, {placeholder: '提示'})}</span></div>
       <p class="fine">底栏按钮：${text('span', 'inline-edit', 'offer.dock_button', v.offer.dock_button, {placeholder: '底栏按钮'})} · 上锁动态按钮：${text('span', 'inline-edit', 'feed.lock_button', v.feed.lock_button, {placeholder: '上锁动态按钮'})}</p>
     </div></section>`;
   }
-
-  // Locked posts sell level 1 ("content") when the admin set its price; otherwise the one price.
-  const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
 
   // Editor-only preview of the level-1 pop-up (paid posts, no WeChat). Empty price = not offered.
   function checkoutContentCard(v, ctx) {
@@ -106,7 +112,7 @@ window.PDPage = (() => {
       ${text('h3', 'm-title', 'checkout_content.title', c.title, {placeholder: '弹窗标题'})}
       ${text('p', 'm-sub', 'checkout_content.subtitle', c.subtitle, {placeholder: '弹窗说明'})}
       <div class="m-price"><span class="mp-num"><i>¥</i><span data-field="content_price" data-kind="price" data-price-path="content_price_cents" data-placeholder="留空=不提供">${esc(price)}</span></span><span class="mp-txt">${text('b', '', 'checkout_content.note', c.note, {placeholder: '提示'})}</span></div>
-      <p class="fine">只解锁付费动态，不含微信；需低于上面的解锁微信价格。留空则只有一个价格，上锁动态的按钮打开解锁微信弹窗。</p>
+      <p class="fine">只解锁付费动态，不含微信；需低于上面的解锁微信价格。设了这个价格后，价格卡、底栏和上锁动态的按钮都卖这一档，只有头像旁的小按钮卖微信；留空则所有按钮都打开解锁微信弹窗。</p>
     </div></section>`;
   }
 
@@ -199,7 +205,7 @@ window.PDPage = (() => {
     return `<div class="phone">
       ${cover(v, ctx)}
       ${hero(v, ctx)}
-      ${!ctx.wechat || ctx.editing ? offer(v, ctx) : ''}
+      ${!ctx.unlocked || ctx.editing ? offer(v, ctx) : ''}
       ${ctx.editing ? buttonsCard(v, ctx) : ''}
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
       ${ctx.editing ? checkoutContentCard(v, ctx) : ''}
@@ -218,10 +224,9 @@ window.PDPage = (() => {
   }
 
   function dock(v, ctx) {
-    if (ctx.unlocked && !ctx.wechat) {   // level 1: posts open, WeChat still for sale (full price)
-      return `<div class="dock-info"><div class="dock-price">内容已解锁<em>微信需另外解锁</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
-        ${ctx.downloadUrl ? `<a class="btn btn-ghost" href="${esc(ctx.downloadUrl)}" download>整套 ZIP</a>` : ''}
-        <button class="btn btn-primary" type="button" data-action="purchase" data-tier="wechat">${esc(v.offer.dock_button || '解锁微信')}</button>`;
+    if (ctx.unlocked && !ctx.wechat) {   // level 1: posts open; WeChat is sold only by the top button
+      return `<div class="dock-info"><div class="dock-price">内容已解锁<em>可反复查看和下载</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
+        ${ctx.downloadUrl ? `<a class="btn btn-ghost" href="${esc(ctx.downloadUrl)}" download>整套 ZIP</a>` : ''}`;
     }
     if (ctx.unlocked) {
       return `<div class="dock-info"><div class="dock-price">已解锁<em>可反复查看和下载</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
@@ -229,9 +234,9 @@ window.PDPage = (() => {
         <button class="btn btn-primary" type="button" data-action="contact">联系方式</button>`;
     }
     const count = v.offer.count_text ? `${v.offer.count_text} · ` : v.payer_count > 0 ? `${v.payer_count.toLocaleString('en-US')} ${v.offer.count_label || '人已解锁'} · ` : '';
-    return `<div class="dock-info"><div class="dock-price"><i>¥</i><span>${esc(yuan(v.price_cents))}</span><em>${esc(v.offer.price_note)}</em></div>
+    return `<div class="dock-info"><div class="dock-price"><i>¥</i><span>${esc(yuan(salePrice(v)))}</span><em>${esc(v.offer.price_note)}</em></div>
       <div class="dock-sub">${esc(count)}${ctx.pending ? '有一笔订单等待确认' : esc(v.feed.note || '付款后立即解锁')}</div></div>
-      <button class="btn btn-primary" type="button" data-action="${ctx.pending ? 'pending' : 'purchase'}" data-tier="wechat">${ctx.pending ? '查询付款' : esc(v.offer.dock_button || '解锁')}</button>`;
+      <button class="btn btn-primary" type="button" data-action="${ctx.pending ? 'pending' : 'purchase'}" data-tier="${contentTier(v)}">${ctx.pending ? '查询付款' : esc(v.offer.dock_button || '解锁')}</button>`;
   }
 
   return {render, dock, yuan, esc, sized};
