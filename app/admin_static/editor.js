@@ -90,22 +90,45 @@
   });
 
   // ---- load / save ---------------------------------------------------------
-  async function openEditor(slug) {
+  async function openEditor(slug, view = state.view) {
     const data = await api('/api/page' + (slug ? '?slug=' + encodeURIComponent(slug) : ''));
+    state.view = view;
     state.data = data;
     state.slug = data.collection.slug;
     state.content = structuredClone(data.content);
-    // Pages saved before the other-creators row existed have no peers section yet.
-    if (!state.content.peers || typeof state.content.peers !== 'object') state.content.peers = {title: '其他UP主', note: '点一下，去他们主页看看', items: []};
-    if (!Array.isArray(state.content.peers.items)) state.content.peers.items = [];
-    const select = $('#collectionSelect');
-    select.innerHTML = data.collections.map(c => `<option value="${esc(c.slug)}">${esc(c.title)}</option>`).join('');
-    select.value = state.slug;
-    select.hidden = data.collections.length < 2;
-    $('#openPublic').href = '/c/' + encodeURIComponent(state.slug);
+    if (!state.content.peers) state.content.peers = {title: '其他UP主', note: '点一下，去他们主页看看'};   // saved before the row existed
+    drawChoices();
     $('#editor').hidden = false;
     setDirty(false);
     draw();
+  }
+  function drawChoices() {
+    const select = $('#collectionSelect');
+    select.innerHTML = state.data.collections.map(c => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('');
+    select.value = state.slug;
+    select.hidden = state.data.collections.length < 2;
+    $('#openPublic').href = '/c/' + encodeURIComponent(state.slug);
+    $('#openPublic').hidden = !state.data.collection.public;   // a draft has no public page in live mode
+  }
+  // The 「UP主」 tab changed the shared list: refresh what surrounds the open page, keep its unsaved edits.
+  function creatorsChanged(list) {
+    const me = list.find(c => c.id === state.data.collection.id);
+    Object.assign(state.data.collection, {slug: me.slug, status: me.status, public: me.public});
+    state.slug = me.slug;
+    state.data.collections = list.filter(c => c.status !== 'removed' || c === me);
+    state.data.peers = list.filter(c => c.public && c !== me).map(({name, slug, avatar}) => ({name, slug, avatar}));
+    drawChoices();
+  }
+  async function editCreator(slug) {
+    if (slug !== state.slug) {
+      if (state.dirty && !state.switchArmed) {
+        state.switchArmed = true;
+        toast('当前主页有未保存的修改。再点一次将放弃这些修改。', true);
+        return;
+      }
+      await openEditor(slug, 'edit');
+    }
+    showView('edit');
   }
   $('#collectionSelect').addEventListener('change', async event => {
     if ((state.dirty || (state.view === 'ab' && window.PDAb.isDirty())) && !state.switchArmed) {
@@ -153,6 +176,8 @@
   function viewModel() {
     const c = state.content;
     const view = structuredClone(c);
+    view.peers.items = state.data.peers;
+    view.for_sale = c.price_cents != null;   // preview: how it looks once active
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (state.view !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
     if (state.view !== 'buyer' && state.view !== 'edit') view.contact = null;   // content buyers and visitors: no WeChat card
@@ -168,11 +193,18 @@
   function draw() {
     // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
     // (style, not the hidden attribute: .btn sets display, which wins over [hidden])
-    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = state.view === 'ab' ? 'none' : '';
+    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators'].includes(state.view) ? 'none' : '';
     if (state.view === 'ab') {
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
       window.PDAb.open($('#app'), {api, toast, base: BASE, slug: state.slug});
+      return;
+    }
+    if (state.view === 'creators') {
+      $('#hint').hidden = true;
+      $('#app').classList.remove('editing');
+      window.PDCreators.open($('#app'), {api, toast, base: BASE, edit: editCreator, changed: creatorsChanged,
+        active: () => state.view === 'creators'});
       return;
     }
     if (state.view === 'stats') { drawStats(); return; }
@@ -268,16 +300,6 @@
       tags.insertAdjacentHTML('beforeend', '<li class="tag-add"><button type="button" data-edit="add-tag">+ 标签</button></li>');
     }
 
-    for (const peer of $$('[data-peer-index]', root)) {
-      const i = Number(peer.dataset.peerIndex);
-      const tools = document.createElement('div');
-      tools.className = 'peer-tools';
-      tools.innerHTML = `<button type="button" data-edit="peer-up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="前移">←</button>
-        <button type="button" data-edit="peer-down" data-i="${i}" ${i === state.content.peers.items.length - 1 ? 'disabled' : ''} aria-label="后移">→</button>
-        <button type="button" data-edit="remove-peer" data-i="${i}" class="danger" aria-label="删除">✕</button>`;
-      peer.appendChild(tools);
-    }
-    $('[data-peers]', root)?.insertAdjacentHTML('afterend', '<div class="add-post"><button type="button" class="btn btn-ghost" data-edit="add-peer">+ 添加其他UP主</button></div>');
     for (const article of $$('[data-post-index]', root)) {
       const i = Number(article.dataset.postIndex);
       const post = state.content.posts[i];
@@ -328,11 +350,10 @@
   function onFieldBlur(event) {
     const el = event.currentTarget;
     if (el.dataset.kind === 'price') {
-      // price_cents (unlock WeChat) or content_price_cents (unlock content; may be left empty = not offered)
+      // price_cents (unlock WeChat; empty = not priced yet) or content_price_cents (unlock content; empty = not offered)
       const path = el.dataset.pricePath || 'price_cents';
-      const optional = path === 'content_price_cents';
       const raw = el.innerText.replace(/[¥,\s]/g, '');
-      if (optional && !raw) {
+      if (!raw) {   // no main price: allowed until the creator is active (the server checks)
         if (state.content[path] != null) { state.content[path] = null; setDirty(true); }
         el.textContent = '';
         return;
@@ -361,6 +382,14 @@
     document.execCommand('insertText', false, text);
   }
 
+  function showView(view) {
+    state.view = view;
+    if (view === 'stats') state.stats.data = null;
+    $$('.seg [data-view]').forEach(b => b.classList.toggle('is-on', b.dataset.view === view));
+    window.scrollTo(0, 0);
+    draw();
+  }
+
   // ---- structural edits ----------------------------------------------------
   document.addEventListener('click', async event => {
     const viewBtn = event.target.closest('[data-view]');
@@ -371,10 +400,7 @@
         return;
       }
       state.switchArmed = false;
-      state.view = viewBtn.dataset.view;
-      if (state.view === 'stats') state.stats.data = null;
-      $$('[data-view]').forEach(b => b.classList.toggle('is-on', b === viewBtn));
-      draw();
+      showView(viewBtn.dataset.view);
       return;
     }
     const target = event.target.closest('[data-edit]');
@@ -399,14 +425,6 @@
       return;
     }
     if (action === 'remove-media') setPath(target.closest('.media-bar').dataset.slot, null);
-    const peers = state.content.peers.items;
-    if (action === 'add-peer') {
-      if (peers.length >= 12) { toast('其他UP主最多 12 位。', true); return; }
-      peers.push({name: '新UP主', slug: '', avatar: null});
-    }
-    else if (action === 'remove-peer') peers.splice(i, 1);
-    else if (action === 'peer-up' && i > 0) [peers[i - 1], peers[i]] = [peers[i], peers[i - 1]];
-    else if (action === 'peer-down' && i < peers.length - 1) [peers[i + 1], peers[i]] = [peers[i], peers[i + 1]];
     else if (action === 'add-tag') {
       if (state.content.profile.tags.length >= 12) { toast('标签最多 12 个。', true); return; }
       state.content.profile.tags.push('#新标签');

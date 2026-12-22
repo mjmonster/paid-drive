@@ -1,7 +1,7 @@
 """Which price each purchase button on page A sells, checked by running the real page
 renderer (app/static/render.js) under Node on what /api/bootstrap returns.
 
-With level 1 on, the big price card, the bottom bar and the locked posts sell the
+With level 1 on, the big price card and the locked posts sell the
 posts only; the small green button at the top is the one place that sells WeChat.
 Skipped where Node is not installed (the renderer is browser JavaScript).
 """
@@ -12,6 +12,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from test_page_admin import ADMIN, ORIGIN, PNG
 from test_tiers import TierHarness
 
 NODE = shutil.which("node")
@@ -25,10 +26,10 @@ const items = new Map((data.collection.items || []).map(i => [i.id, i]));
 const level = data.access.level;
 const ctx = {
   editing: false, unlocked: Boolean(level), wechat: level === 'wechat', pending: false,
-  orderReference: 'R1', downloadUrl: '', mediaUrl: id => '/page-media/' + id,
+  orderReference: data.access.order_reference, downloadUrl: data.collection.download_url, mediaUrl: id => '/page-media/' + id,
   item: id => items.get(id), itemUrl: id => (items.get(id) || {}).url || '',
 };
-process.stdout.write(JSON.stringify({page: PDPage.render(data.page, ctx), dock: PDPage.dock(data.page, ctx)}));
+process.stdout.write(JSON.stringify({page: PDPage.render(data.page, ctx)}));
 """
 
 
@@ -51,7 +52,7 @@ class PurchaseButtonTests(TierHarness):
         return {"hero": part(page, '<header class="hero">', "</header>"),
                 "card": part(page, '<div class="pay-card">', "</section>"),
                 "posts": part(page, "data-posts", "</section>"),
-                "dock": result["dock"]}
+                "peers": part(page, "data-peers", "</section>"), "page": page}
 
     def test_visitors_get_wechat_only_from_the_top_button(self):
         r = self.render()
@@ -59,15 +60,31 @@ class PurchaseButtonTests(TierHarness):
         self.assertEqual(tiers(r["card"]), ["content"])
         self.assertRegex(r["card"], r'class="pay-price"><i>¥</i><span[^>]*>9</span>')
         self.assertEqual(set(tiers(r["posts"])), {"content"})
-        self.assertEqual(tiers(r["dock"]), ["content"])
-        self.assertIn("<span>9</span>", r["dock"])
+        self.assertNotIn("整套 ZIP", r["page"])
 
     def test_content_buyers_are_offered_wechat_only_at_the_top(self):
         self.order("content")
         r = self.render()
         self.assertEqual(tiers(r["hero"]), ["wechat"])
         self.assertEqual(r["card"], "")
-        self.assertEqual(tiers(r["dock"]), [])
+
+    def test_buyers_always_find_the_zip_and_their_order_number_on_the_page(self):
+        for tier in ("content", "wechat"):
+            with self.subTest(tier):
+                self.buyer = self.other_client()
+                order = self.order(tier).json()
+                r = self.render()
+                self.assertIn('href="/files/alpha/v1/download"', r["page"])
+                self.assertIn(order["reference"], r["page"])
+
+    def test_a_page_that_is_not_for_sale_offers_no_purchase(self):
+        self.client.patch(ADMIN + "/api/creators/alpha", json={"status": "draft"}, headers={"X-CSRF-Token": self.csrf, **ORIGIN})
+        r = self.render()
+        self.assertEqual((tiers(r["page"]), r["card"]), ([], ""))
+        self.assertIn("暂未开放", r["posts"])
+
+    def test_the_creator_row_links_to_the_other_pages(self):
+        self.assertEqual(re.findall(r'href="([^"]+)"', self.render()["peers"]), ["/c/beta-collection"])
 
     def test_with_one_price_every_button_sells_wechat(self):
         content = self.admin_page()["content"]
@@ -76,8 +93,13 @@ class PurchaseButtonTests(TierHarness):
         r = self.render()
         self.assertEqual(tiers(r["card"]), ["wechat"])
         self.assertRegex(r["card"], r'class="pay-price"><i>¥</i><span[^>]*>12</span>')
-        self.assertEqual(tiers(r["dock"]), ["wechat"])
-        self.assertIn("<span>12</span>", r["dock"])
+
+    def test_row_avatars_are_small_and_wait_until_they_scroll_into_view(self):
+        media = self.client.post(ADMIN + "/api/uploads", params={"slug": "beta-collection"}, content=PNG, headers={"X-CSRF-Token": self.csrf, **ORIGIN}).json()["id"]
+        page = self.client.get(ADMIN + "/api/page", params={"slug": "beta-collection"}).json()["content"]
+        page["profile"]["avatar"] = media
+        self.client.put(ADMIN + "/api/page", params={"slug": "beta-collection"}, json={"content": page}, headers={"X-CSRF-Token": self.csrf, **ORIGIN})
+        self.assertRegex(self.render()["peers"], r'<img src="/page-media/\w+\?size=avatar"[^>]* loading="lazy"')
 
 
 if __name__ == "__main__":

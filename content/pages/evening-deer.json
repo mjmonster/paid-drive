@@ -1,5 +1,5 @@
 {
-  "price_cents": 6800,
+  "price_cents": null,
   "cover": {
     "kicker": "晚风小鹿 · 2026",
     "status": "最近在线",
@@ -30,30 +30,7 @@
   },
   "peers": {
     "title": "其他UP主",
-    "note": "点一下，去她们主页看看",
-    "items": [
-      {
-        "name": "豆包不是沙包",
-        "slug": "slow-days",
-        "avatar": {
-          "file": "slow-days/profile-avatar.jpg"
-        }
-      },
-      {
-        "name": "桃桃汽水",
-        "slug": "peach-soda",
-        "avatar": {
-          "file": "slow-days/peer-peach.jpg"
-        }
-      },
-      {
-        "name": "软糖日记",
-        "slug": "gummy-diary",
-        "avatar": {
-          "file": "slow-days/peer-gummy.jpg"
-        }
-      }
-    ]
+    "note": "点一下，去她们主页看看"
   },
   "offer": {
     "eyebrow": "入圈门槛",
@@ -75,10 +52,10 @@
   },
   "checkout": {
     "title": "付个门槛，加我微信",
-    "subtitle": "68 块，交个朋友，不是卖课",
+    "subtitle": "交个朋友，不是卖课",
     "note": "过门不退哦，想好再加呀"
   },
-  "content_price_cents": 2900,
+  "content_price_cents": null,
   "checkout_content": {
     "title": "先解锁付费动态",
     "subtitle": "只解锁上锁的动态，不含微信。",
@@ -103,8 +80,8 @@
       "text": "把上周去山谷拍的那组照片整理好了。",
       "hidden_text": "那天起了个大早，雾还没散，光从树缝里漏下来，每一张我都好喜欢。",
       "items": [
-        "03",
-        "06",
+        "05",
+        "07",
         "09"
       ],
       "note": "这条 986 人已过（占位符）"
@@ -122,7 +99,7 @@
   "contact": {
     "title": "二维码在这儿～",
     "subtitle": "备注「小鹿」，我会更快通过哦",
-    "wechat_id": "deer_evening",
+    "wechat_id": "",
     "qr": null,
     "notes": "· 加我的时候备注「小鹿」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
   },

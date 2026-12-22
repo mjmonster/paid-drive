@@ -110,49 +110,12 @@ class PageModelTests(IsolatedProject):
                 with self.assertRaisesRegex(ValueError, reason):
                     pages.validate(content, self.collection, media_kinds=kinds)
 
-    def test_other_creators_row_validates_and_keeps_avatar_rules(self):
-        content = pages.seed(self.collection)
-        self.assertEqual(content["peers"]["items"], [])
-        content["peers"] = {"title": "其他UP主", "note": "去看看", "items": [
-            {"name": "桃桃汽水", "slug": "Peach-Soda", "avatar": "ava"},
-            {"name": "晚风小鹿", "slug": "evening-deer", "avatar": None},
-        ]}
-        clean = pages.validate(content, self.collection, media_kinds={"ava": "public"})
-        self.assertEqual(clean["peers"]["items"], [
-            {"name": "桃桃汽水", "slug": "peach-soda", "avatar": "ava"},
-            {"name": "晚风小鹿", "slug": "evening-deer", "avatar": None},
-        ])
-        viewer = pages.for_viewer(clean, self.collection, unlocked=False, payer_count=0)
-        self.assertEqual(viewer["peers"], clean["peers"])   # shown before paying too
-
-    def test_other_creators_reject_bad_slugs_names_and_private_avatars(self):
-        kinds = {"priv": "private"}
-        def bad(change, reason):
-            content = pages.seed(self.collection)
-            peer = {"name": "桃桃汽水", "slug": "peach-soda", "avatar": None}
-            change(peer)
-            content["peers"]["items"] = [peer]
-            with self.assertRaisesRegex(ValueError, reason):
-                pages.validate(content, self.collection, media_kinds=kinds)
-        bad(lambda p: p.update(slug=""), "跳转地址")
-        bad(lambda p: p.update(slug="../studio"), "跳转地址")
-        bad(lambda p: p.update(name="  "), "名字")
-        bad(lambda p: p.update(avatar="priv"), "公开")
-        bad(lambda p: p.update(avatar="nope"), "不存在")
-        content = pages.seed(self.collection)
-        content["peers"]["items"] = [{"name": "x", "slug": "ok", "avatar": None}] * (pages.MAX_PEERS + 1)
-        with self.assertRaisesRegex(ValueError, "最多"):
-            pages.validate(content, self.collection, media_kinds={})
-
     def test_page_saved_before_the_other_creators_row_still_renders(self):
         content = pages.seed(self.collection)
         del content["peers"]
-        clean = pages.validate(content, self.collection, media_kinds={})
-        self.assertEqual(clean["peers"]["items"], [])
-        old = dict(clean)
-        del old["peers"]   # what a page saved by the previous version looks like in the database
-        view = pages.for_viewer(old, self.collection, unlocked=False, payer_count=0)
-        self.assertEqual(view["peers"], pages.PEERS_DEFAULT)
+        view = pages.for_viewer(content, self.collection, unlocked=False, payer_count=0)
+        self.assertEqual(view["peers"], {"title": "其他UP主", "note": "点一下，去他们主页看看", "items": []})
+        self.assertEqual(pages.validate(content, self.collection, media_kinds={})["peers"]["title"], "其他UP主")
 
     def test_unknown_image_and_wrong_media_visibility_are_rejected(self):
         content = pages.seed(self.collection)
@@ -450,28 +413,6 @@ class PageSeedFileTests(IsolatedProject):
         check(self.bootstrap()["page"], self.client, bought=False)
         self.buy_demo()
         check(self.bootstrap()["page"], self.client, bought=True)
-
-    def test_committed_page_carries_other_creator_avatars_through_import_and_export(self):
-        seed = self.write_seed()
-        folder = self.content / "pages" / "alpha"
-        seed["peers"] = {"title": "其他UP主", "note": "点一下", "items": [
-            {"name": "桃桃汽水", "slug": "beta-collection", "avatar": {"file": "alpha/peer.png"}}]}
-        self.write_seed(**seed)
-        (folder / "peer.png").write_bytes(PNG + b"peer")
-        self.start_app()
-        peer = self.bootstrap()["page"]["peers"]["items"][0]
-        self.assertEqual((peer["name"], peer["slug"]), ("桃桃汽水", "beta-collection"))
-        self.assertEqual(self.client.get(f"/page-media/{peer['avatar']}").content, PNG + b"peer")
-
-        import shutil
-        (self.content / "pages" / "alpha.json").unlink()
-        shutil.rmtree(folder)
-        with self.app.state.db.connection() as con:
-            pages.export_seed(con, self.app.state.catalog.get("alpha"), self.content)
-        self.start_app(replace(self.settings, database_path=self.root / "fresh-peers.sqlite3"))
-        exported = self.bootstrap()["page"]["peers"]
-        self.assertEqual(exported["items"][0]["name"], "桃桃汽水")
-        self.assertEqual(self.client.get(f"/page-media/{exported['items'][0]['avatar']}").content, PNG + b"peer")
 
     def test_admin_edits_survive_a_restart_with_the_seed_still_present(self):
         self.write_seed()

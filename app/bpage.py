@@ -20,14 +20,14 @@ _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 ALIGNS = ("left", "center", "right")
 
 
-def seed(collection, price_cents: int) -> dict:
+def seed(collection, price_cents: int | None) -> dict:
     """A starting page B: one line of text and one button for this page's collection at its A price."""
     return {
         "background": None,
         "texts": [{"id": "t-1", "html": collection["title"], "x": 5, "y": 8, "w": 90,
                    "size": 24, "color": "#000000", "align": "center"}],
         "buttons": {"x": 10, "y": 40, "w": 80},
-        "offers": [{"id": "o-1", "label": "解锁全部", "amount_cents": price_cents, "unlock": collection["id"], "tier": "wechat"}],
+        "offers": [{"id": "o-1", "label": "解锁全部", "amount_cents": price_cents, "unlock": collection["id"], "tier": "wechat"}] if price_cents else [],
         "support_label": "付款遇到问题？联系客服",
     }
 
@@ -98,7 +98,7 @@ def validate(content, collection_ids, media_kinds) -> dict:
             "support_label": _plain(content.get("support_label"), 40, "客服链接文字") or "联系客服"}
 
 
-def load(con, collection, price_cents: int) -> dict:
+def load(con, collection, price_cents: int | None) -> dict:
     row = con.execute("SELECT content_json FROM b_pages WHERE collection_id=?", (collection["id"],)).fetchone()
     return json.loads(row["content_json"]) if row else seed(collection, price_cents)
 

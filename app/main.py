@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, bpage, experiments, page as pages, stats
+from . import admin_web, auth, bpage, creators, experiments, page as pages, stats
 from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, normalize_email,
                      now, order_payload, session_purchase, token_hash)
 from .catalog import Catalog
@@ -27,7 +27,7 @@ from .db import Database
 from .mail import process_mail_jobs
 from .payment_log import PaymentLog
 from .payments import PaymentError, ZPay, money_text
-from .variants import ImageVariants
+from .variants import ImageVariants, Size
 
 STATIC = BASE_DIR / "app/static"
 
@@ -267,6 +267,8 @@ def create_app(settings: Settings | None = None):
         if not current:
             raise HTTPException(404, "未找到这个合集。")
         purchase = my_purchase(request.state.sid, collection_id=current["id"], version=current["version"] if selected_order else None)
+        if not (purchase or selected_order or creators.visible(current["status"], settings.app_mode)):
+            raise HTTPException(404, "未找到这个合集。")   # draft or removed; buyers and payment returns still get in
         collection = catalog.get(current["id"], purchase["version"]) if purchase else current
         with db.connection() as con:
             marked, _ = pages.previews(pages.load(con, current))
@@ -283,17 +285,21 @@ def create_app(settings: Settings | None = None):
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
             level = access_level(con, request.state.sid, current["id"], settings.app_mode) if purchase else None
+            peers = creators.row(con, settings.app_mode, current["id"])
+        for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
-        if not purchase and not selected_order:
+        if for_sale and not purchase and not selected_order:
             with db.transaction() as con:
                 variant = experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
                 if variant == "b":
                     b_view = bpage.load(con, current, content["price_cents"])
+                    on_sale = {c["id"] for c in catalog.all_current() if c["status"] == "active"}
+                    b_view["offers"] = [o for o in b_view["offers"] if o["unlock"] in on_sale]
         public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "currency", "preview_count")}
         public["price_cents"] = content["price_cents"]
         public.update({"total_count": len(items), "items": items, "size_bytes": sum(i["size_bytes"] for i in collection["items"]),
-                       "download_url": f"/files/{collection['id']}/{collection['version']}/download" if purchase else None})
+                       "download_url": f"/files/{collection['id']}/{collection['version']}/download" if purchase and items else None})
         return {
             "site": {"name": "PaidDrive", "mode": settings.app_mode, "support_qr_url": "/support-qr",
                      "support_is_placeholder": settings.support_qr_path is None,
@@ -305,7 +311,8 @@ def create_app(settings: Settings | None = None):
                        "email_verified": bool(purchase and purchase["verified_email"]),
                        "level": level},
             "latest_order": public_order(latest) if latest else None,
-            "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat"),
+            "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat",
+                                     peers=peers, for_sale=for_sale),
             "variant": variant, "bpage": b_view,
         }
 
@@ -345,6 +352,8 @@ def create_app(settings: Settings | None = None):
         collection = catalog.get(button["unlock"]) if button else page
         if not collection:
             raise HTTPException(404, "未找到这个合集。")
+        if not creators.for_sale(page, content) or collection["status"] != "active":
+            raise HTTPException(409, "这个主页暂未开放购买。")
         if button:
             price, tier = button["amount_cents"], button.get("tier", "wechat")
         else:
@@ -516,7 +525,7 @@ def create_app(settings: Settings | None = None):
 
     @application.get("/media/{collection_id}/{version}/{item_id}")
     def media(collection_id: str, version: str, item_id: str, request: Request, download: bool = False,
-              size: Literal["thumb", "display"] | None = None):
+              size: Size | None = None):
         collection = catalog.get(collection_id, version)
         if not collection:
             raise HTTPException(404, "未找到这张图片。")
@@ -525,6 +534,8 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(404, "未找到这张图片。")
         index, item = found
         purchased = my_purchase(request.state.sid, collection_id=collection_id, version=version)
+        if not purchased and not creators.visible(collection["status"], settings.app_mode):
+            raise HTTPException(404, "未找到这张图片。")
         if index >= collection["preview_count"] and not purchased:
             with db.connection() as con:
                 marked, _ = pages.previews(pages.load(con, collection))
@@ -565,7 +576,7 @@ def create_app(settings: Settings | None = None):
         return FileResponse(archive_path, media_type="application/zip", filename=f"{collection['slug']}-{version}.zip", background=BackgroundTask(archive_path.unlink, missing_ok=True))
 
     @application.get("/page-media/{media_id}")
-    def page_media(media_id: str, request: Request, size: Literal["thumb", "display"] | None = None):
+    def page_media(media_id: str, request: Request, size: Size | None = None):
         """Images uploaded in the editor. Private ones (the contact QR) need a purchase."""
         with db.connection() as con:
             row = con.execute("SELECT collection_id,kind,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
@@ -596,7 +607,8 @@ def create_app(settings: Settings | None = None):
         return Response(data(), media_type=row["mime"],
                         headers={**headers, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
 
-    admin_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_origin=check_origin)
+    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, limit=limit,
+                       check_origin=check_origin)
 
     @application.get("/support-qr")
     def support_qr(download: bool = False):

@@ -1,5 +1,5 @@
 /* Shared page renderer: the public page and the admin editor draw the same markup.
- * render(view, ctx) returns HTML for the profile page; dock(view, ctx) the bottom bar.
+ * render(view, ctx) returns HTML for the profile page.
  * Rich fields arrive server-sanitised (<b>, <em>, <br> only); everything else is escaped.
  * data-field / data-kind / data-media-slot attributes are hooks for the inline editor. */
 window.PDPage = (() => {
@@ -11,6 +11,7 @@ window.PDPage = (() => {
   const image = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
 
   function yuan(cents) {
+    if (cents == null) return '';   // not priced yet
     const n = Number(cents) / 100;
     return Number.isInteger(n) ? String(n) : n.toFixed(2);
   }
@@ -22,14 +23,14 @@ window.PDPage = (() => {
   const btn = ctx => ctx.editing ? 'div' : 'button';
   const blank = (v) => !String(v ?? '').replace(/<br>/g, '').trim();
   const show = (ctx, v) => ctx.editing || !blank(v);
-  // The server keeps resized WebP copies: "thumb" (720px) for tiles and small
-  // pictures, "display" (1600px) for full-width ones. Originals stay for downloads.
+  // The server keeps resized WebP copies: "avatar" (240px square), "thumb" (720px)
+  // for tiles and small pictures, "display" (1600px) for full-width ones. Originals stay for downloads.
   const sized = (url, size) => url ? `${url}${url.includes('?') ? '&' : '?'}size=${size}` : '';
 
-  function avatar(view, ctx, cls) {
+  function avatar(view, ctx, lazy = false) {
     const id = view.profile.avatar;
     const initial = esc((view.profile.name || '·').trim().slice(0, 1));
-    return id ? `<img src="${esc(sized(ctx.mediaUrl(id), 'thumb'))}" alt="" class="${cls || ''}" decoding="async">` : `<span class="avatar-initial">${initial}</span>`;
+    return id ? `<img src="${esc(sized(ctx.mediaUrl(id), 'avatar'))}" alt=""${lazy ? ' loading="lazy"' : ''} decoding="async">` : `<span class="avatar-initial">${initial}</span>`;
   }
 
   function cover(v, ctx) {
@@ -44,13 +45,16 @@ window.PDPage = (() => {
       </div></div>`;
   }
 
+  // Draft and removed creators have a page (demo, admin, earlier buyers) but nothing to buy.
+  const sells = (v, ctx) => ctx.editing || v.for_sale !== false;
+
   function hero(v, ctx) {
     const p = v.profile;
     const side = p.side_button || {};
     // The editor shows the before-payment button; its after-payment label sits in the side-button card.
     const unlockBtn = ctx.wechat && !ctx.editing
       ? `<button class="btn btn-green" type="button" data-action="contact">${check}${esc(p.paid_label || '联系方式')}</button>`
-      : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase" data-tier="wechat">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
+      : !sells(v, ctx) ? '' : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase" data-tier="wechat">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
     const icon = side.icon ? `<img class="btn-icon" src="${esc(sized(ctx.mediaUrl(side.icon), 'thumb'))}" alt="" decoding="async">` : image;
     const sideBtn = show(ctx, side.label)
       ? `<${btn(ctx)} class="btn btn-dark" type="button" data-action="side-image">${icon}${text('span', '', 'profile.side_button.label', side.label, {placeholder: '按钮文字'})}</${btn(ctx)}>` : '';
@@ -66,39 +70,32 @@ window.PDPage = (() => {
     </header>`;
   }
 
-  function peerAvatar(item, ctx) {
-    const initial = esc(String(item.name || '·').trim().slice(0, 1));
-    return item.avatar ? `<img src="${esc(sized(ctx.mediaUrl(item.avatar), 'thumb'))}" alt="" decoding="async">` : `<span class="avatar-initial">${initial}</span>`;
-  }
-
-  // Other creators: a row of avatars + names between the profile and the price card.
-  // Each one opens that creator's own page (/c/<slug>); visitors can swipe the row sideways.
+  // The creator row, the same on every page: avatars + names linking to /c/<slug>, swiped sideways.
+  // Its people are managed in the admin's 「UP主」 tab; only the heading belongs to this page.
   function peers(v, ctx) {
-    const p = v.peers || {items: []};
+    const p = v.peers || {};
     const items = p.items || [];
     if (!items.length && !ctx.editing) return '';
-    const cards = items.map((item, i) => {
-      const inner = `<span class="peer-ava" data-media-slot="peers.items.${i}.avatar" data-media-kind="public">${peerAvatar(item, ctx)}</span>
-        ${text('span', 'peer-name', `peers.items.${i}.name`, item.name, {placeholder: '名字'})}
-        ${ctx.editing ? `<span class="peer-slug"><i>/c/</i>${text('span', '', `peers.items.${i}.slug`, item.slug, {placeholder: '主页链接英文'})}</span>` : ''}`;
-      return ctx.editing
-        ? `<div class="peer" data-peer-index="${i}">${inner}</div>`
+    const cards = items.map(item => {
+      const inner = `<span class="peer-ava">${avatar({profile: item}, ctx, true)}</span><span class="peer-name">${esc(item.name)}</span>`;
+      return ctx.editing ? `<div class="peer">${inner}</div>`
         : `<a class="peer" href="/c/${encodeURIComponent(item.slug)}" aria-label="${esc(item.name)}的主页">${inner}</a>`;
     }).join('');
     return `<section class="section peers-sec"><div class="peers-card">
       <div class="peers-head">${text('h2', '', 'peers.title', p.title, {placeholder: '标题'})}${text('span', '', 'peers.note', p.note, {placeholder: '备注'})}</div>
       <div class="peers-row" data-peers>${cards || '<span class="peers-empty">还没有其他UP主</span>'}</div>
+      ${ctx.editing ? '<p class="fine">所有主页共用这一排。<button type="button" class="tool-link" data-view="creators">管理UP主 →</button></p>' : ''}
     </div></section>`;
   }
 
-  // The price card, the bottom bar and locked posts sell level 1 ("content") when the admin
+  // The price card and locked posts sell level 1 ("content") when the admin
   // set its price; the small green button at the top is then the only way to WeChat.
   const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
   const salePrice = v => v.content_price_cents || v.price_cents;
   // Editor: the price shown is the one edited (level 1 may be cleared = not offered).
   const priceField = (v, value) => v.content_price_cents
     ? `<span data-field="content_price" data-kind="price" data-price-path="content_price_cents">${esc(value)}</span>`
-    : `<span data-field="price" data-kind="price">${esc(value)}</span>`;
+    : `<span data-field="price" data-kind="price" data-placeholder="填价格">${esc(value)}</span>`;
 
   function offer(v, ctx) {
     const o = v.offer;
@@ -118,14 +115,23 @@ window.PDPage = (() => {
     </div></div></section>`;
   }
 
+  // Buyers: the order number (support asks for it) and the whole set, on every later visit too.
+  function purchased(ctx) {
+    if (!ctx.orderReference && !ctx.downloadUrl) return '';
+    return `<section class="section"><div class="contact-card owned-card">
+      ${ctx.orderReference ? `<div class="receipt-row"><div><span class="receipt-label">已解锁 · 订单号</span><span class="order-reference">${esc(ctx.orderReference)}</span></div><button type="button" class="copy-btn" data-action="copy-order">复制</button></div>` : ''}
+      ${ctx.downloadUrl ? `<a class="btn btn-ghost btn-block" href="${esc(ctx.downloadUrl)}" download>下载整套 ZIP</a>` : ''}
+    </div></section>`;
+  }
+
   // Editor-only preview of the payment pop-up and of labels that live outside the page body.
   function checkoutCard(v, ctx) {
     const c = v.checkout || {};
     return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">付款弹窗</span>
       ${text('h3', 'm-title', 'checkout.title', c.title, {placeholder: '弹窗标题'})}
       ${text('p', 'm-sub', 'checkout.subtitle', c.subtitle, {placeholder: '弹窗说明'})}
-      <div class="m-price"><span class="mp-num"><i>¥</i><span data-field="price" data-kind="price">${esc(yuan(v.price_cents))}</span></span><span class="mp-txt">${esc(v.offer.price_note)}<br>${text('b', '', 'checkout.note', c.note, {placeholder: '提示'})}</span></div>
-      <p class="fine">底栏按钮：${text('span', 'inline-edit', 'offer.dock_button', v.offer.dock_button, {placeholder: '底栏按钮'})} · 上锁动态按钮：${text('span', 'inline-edit', 'feed.lock_button', v.feed.lock_button, {placeholder: '上锁动态按钮'})}</p>
+      <div class="m-price"><span class="mp-num"><i>¥</i><span data-field="price" data-kind="price" data-placeholder="填价格">${esc(yuan(v.price_cents))}</span></span><span class="mp-txt">${esc(v.offer.price_note)}<br>${text('b', '', 'checkout.note', c.note, {placeholder: '提示'})}</span></div>
+      <p class="fine">上锁动态按钮：${text('span', 'inline-edit', 'feed.lock_button', v.feed.lock_button, {placeholder: '上锁动态按钮'})}</p>
     </div></section>`;
   }
 
@@ -137,7 +143,7 @@ window.PDPage = (() => {
       ${text('h3', 'm-title', 'checkout_content.title', c.title, {placeholder: '弹窗标题'})}
       ${text('p', 'm-sub', 'checkout_content.subtitle', c.subtitle, {placeholder: '弹窗说明'})}
       <div class="m-price"><span class="mp-num"><i>¥</i><span data-field="content_price" data-kind="price" data-price-path="content_price_cents" data-placeholder="留空=不提供">${esc(price)}</span></span><span class="mp-txt">${text('b', '', 'checkout_content.note', c.note, {placeholder: '提示'})}</span></div>
-      <p class="fine">只解锁付费动态，不含微信；需低于上面的解锁微信价格。设了这个价格后，价格卡、底栏和上锁动态的按钮都卖这一档，只有头像旁的小按钮卖微信；留空则所有按钮都打开解锁微信弹窗。</p>
+      <p class="fine">只解锁付费动态，不含微信；需低于上面的解锁微信价格。设了这个价格后，价格卡和上锁动态的按钮都卖这一档，只有头像旁的小按钮卖微信；留空则所有按钮都打开解锁微信弹窗。</p>
     </div></section>`;
   }
 
@@ -220,7 +226,7 @@ window.PDPage = (() => {
       if (p.locked && ctx.editing) paid += `<p class="lock-note-edit">锁上时按钮下的小字：${text('span', 'inline-edit', `posts.${i}.note`, p.note, {placeholder: '可留空'})}</p>`;
     } else {
       // Previews the admin marked are shown; the rest stay behind the lock.
-      paid = grid(p.items || [], ctx, i) + `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask"><button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
+      paid = grid(p.items || [], ctx, i) + `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
     return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
   }
@@ -231,7 +237,8 @@ window.PDPage = (() => {
       ${cover(v, ctx)}
       ${hero(v, ctx)}
       ${peers(v, ctx)}
-      ${!ctx.unlocked || ctx.editing ? offer(v, ctx) : ''}
+      ${(!ctx.unlocked && sells(v, ctx)) || ctx.editing ? offer(v, ctx) : ''}
+      ${ctx.unlocked && !ctx.editing ? purchased(ctx) : ''}
       ${ctx.editing ? buttonsCard(v, ctx) : ''}
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
       ${ctx.editing ? checkoutContentCard(v, ctx) : ''}
@@ -249,21 +256,5 @@ window.PDPage = (() => {
     </div>`;
   }
 
-  function dock(v, ctx) {
-    if (ctx.unlocked && !ctx.wechat) {   // level 1: posts open; WeChat is sold only by the top button
-      return `<div class="dock-info"><div class="dock-price">内容已解锁<em>可反复查看和下载</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
-        ${ctx.downloadUrl ? `<a class="btn btn-ghost" href="${esc(ctx.downloadUrl)}" download>整套 ZIP</a>` : ''}`;
-    }
-    if (ctx.unlocked) {
-      return `<div class="dock-info"><div class="dock-price">已解锁<em>可反复查看和下载</em></div><div class="dock-sub">订单号 ${esc(ctx.orderReference || '')}</div></div>
-        ${ctx.downloadUrl ? `<a class="btn btn-ghost" href="${esc(ctx.downloadUrl)}" download>整套 ZIP</a>` : ''}
-        <button class="btn btn-primary" type="button" data-action="contact">联系方式</button>`;
-    }
-    const count = v.offer.count_text ? `${v.offer.count_text} · ` : v.payer_count > 0 ? `${v.payer_count.toLocaleString('en-US')} ${v.offer.count_label || '人已解锁'} · ` : '';
-    return `<div class="dock-info"><div class="dock-price"><i>¥</i><span>${esc(yuan(salePrice(v)))}</span><em>${esc(v.offer.price_note)}</em></div>
-      <div class="dock-sub">${esc(count)}${ctx.pending ? '有一笔订单等待确认' : esc(v.feed.note || '付款后立即解锁')}</div></div>
-      <button class="btn btn-primary" type="button" data-action="${ctx.pending ? 'pending' : 'purchase'}" data-tier="${contentTier(v)}">${ctx.pending ? '查询付款' : esc(v.offer.dock_button || '解锁')}</button>`;
-  }
-
-  return {render, dock, yuan, esc, sized};
+  return {render, yuan, esc, sized};
 })();

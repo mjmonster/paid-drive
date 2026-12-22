@@ -13,8 +13,9 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, bpage, experiments, page as pages, stats
+from . import auth, bpage, creators, experiments, page as pages, stats
 from .access import audit, now
+from .variants import Size
 
 ADMIN_STATIC = Path(__file__).resolve().parent / "admin_static"
 COOKIE = "paiddrive_admin"
@@ -39,7 +40,24 @@ class AbRequest(BaseModel):
     content: dict
 
 
-def register(application, *, settings, db, catalog, limit, check_origin):
+class CreatorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(max_length=200)
+    slug: str = Field(max_length=200)
+
+
+class CreatorChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slug: str | None = Field(default=None, max_length=200)
+    status: str | None = Field(default=None, max_length=20)
+
+
+class CreatorOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str]
+
+
+def register(application, *, settings, db, catalog, variants, limit, check_origin):
     base = settings.admin_path
     if not base:
         return
@@ -64,6 +82,12 @@ def register(application, *, settings, db, catalog, limit, check_origin):
             raise HTTPException(404, "未找到这个合集。")
         return collection
 
+    def choices():
+        """Creators to pick from, by the name on their page (removed ones are managed in the 「UP主」 tab)."""
+        with db.connection() as con:
+            return [{"id": c["id"], "slug": c["slug"], "title": c["title"], "name": c["name"]}
+                    for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]
+
     def static(name, media_type):
         return FileResponse(ADMIN_STATIC / name, media_type=media_type, headers=NOINDEX)
 
@@ -80,6 +104,10 @@ def register(application, *, settings, db, catalog, limit, check_origin):
     @application.get(base + "/ab.js", include_in_schema=False)
     def ab_js():
         return static("ab.js", "text/javascript")
+
+    @application.get(base + "/creators.js", include_in_schema=False)
+    def creators_js():
+        return static("creators.js", "text/javascript")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -121,15 +149,61 @@ def register(application, *, settings, db, catalog, limit, check_origin):
         with db.connection() as con:
             content = pages.load(con, collection)
             count = pages.payer_count(con, collection["id"], settings.app_mode)
+            peers = creators.row(con, settings.app_mode, collection["id"])
         items = [{"id": item["id"], "title": item["title"], "width": item["width"], "height": item["height"],
                   "is_preview": index < collection["preview_count"],
                   "url": f"{base}/api/items/{collection['id']}/{collection['version']}/{item['id']}"}
                  for index, item in enumerate(collection["items"])]
-        return {"content": content, "payer_count": count, "mode": settings.app_mode,
+        return {"content": content, "payer_count": count, "mode": settings.app_mode, "peers": peers,
                 "collection": {"id": collection["id"], "slug": collection["slug"], "version": collection["version"],
+                               "status": collection["status"], "public": creators.visible(collection["status"], settings.app_mode),
                                "title": collection["title"], "currency": collection["currency"],
                                "preview_count": collection["preview_count"], "items": items},
-                "collections": [{"slug": c["slug"], "title": c["title"]} for c in catalog.all_current()]}
+                "collections": choices()}
+
+    @application.get(base + "/api/creators", include_in_schema=False)
+    def list_creators(request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            return {"creators": creators.listing(con, settings.app_mode), "mode": settings.app_mode}
+
+    @application.post(base + "/api/creators", include_in_schema=False)
+    def create_creator(payload: CreatorRequest, request: Request):
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                creator_id = creators.create(con, payload.name, payload.slug)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, "creator_created", f"{creator_id} by {session['username']}")
+            created = next(c for c in creators.listing(con, settings.app_mode) if c["id"] == creator_id)
+        return {"creator": created}
+
+    @application.put(base + "/api/creators/order", include_in_schema=False)
+    def order_creators(payload: CreatorOrder, request: Request):
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            if not creators.reorder(con, payload.ids):
+                raise HTTPException(409, "列表已有变化，请刷新后再调整顺序。")
+            audit(con, "creators_reordered", f"by {session['username']}")
+            return {"creators": creators.listing(con, settings.app_mode)}
+
+    @application.patch(base + "/api/creators/{creator_id}", include_in_schema=False)
+    def change_creator(creator_id: str, payload: CreatorChange, request: Request):
+        session = current_admin(request, write=True)
+        collection = catalog.get(creator_id)
+        if not collection:
+            raise HTTPException(404, "未找到这位UP主。")
+        with db.transaction() as con:
+            try:
+                if payload.slug is not None:
+                    creators.change_slug(con, creator_id, payload.slug)
+                if payload.status is not None:
+                    creators.change_status(con, collection, payload.status)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, "creator_changed", f"{creator_id} {payload.status or ''} {payload.slug or ''} by {session['username']}")
+            return {"creators": creators.listing(con, settings.app_mode)}
 
     @application.get(base + "/api/stats", include_in_schema=False)
     def get_stats(request: Request, days: int = 7):
@@ -149,6 +223,8 @@ def register(application, *, settings, db, catalog, limit, check_origin):
                 clean = pages.validate(payload.content, collection, pages.media_kinds(con, collection["id"]))
             except ValueError as error:
                 raise HTTPException(422, str(error)) from None
+            if clean["price_cents"] is None and creators.status(con, collection["id"]) == "active":
+                raise HTTPException(422, "已启用的主页必须有价格。要清空价格，请先在「UP主」里停用。")
             pages.store(con, collection["id"], clean)
             audit(con, "page_edited", f"{collection['id']} by {session['username']}")
         return {"content": clean}
@@ -163,7 +239,7 @@ def register(application, *, settings, db, catalog, limit, check_origin):
             experiment = experiments.settings(con, settings.app_mode, collection["id"])
         return {"experiment": experiment, "content": content, "mode": settings.app_mode,
                 "collection": {"id": collection["id"], "slug": collection["slug"], "title": collection["title"]},
-                "collections": [{"id": c["id"], "slug": c["slug"], "title": c["title"]} for c in catalog.all_current()]}
+                "collections": choices()}
 
     @application.put(base + "/api/ab", include_in_schema=False)
     def put_ab(payload: AbRequest, request: Request, slug: str | None = None):
@@ -171,7 +247,7 @@ def register(application, *, settings, db, catalog, limit, check_origin):
         collection = collection_for(slug)
         with db.transaction() as con:
             try:
-                clean = bpage.validate(payload.content, {c["id"] for c in catalog.all_current()},
+                clean = bpage.validate(payload.content, {c["id"] for c in catalog.all_current(removed=False)},
                                        pages.media_kinds(con, collection["id"]))
                 experiments.configure(con, settings.app_mode, collection["id"],
                                       status=payload.experiment.get("status"), b_percent=payload.experiment.get("b_percent"))
@@ -213,12 +289,15 @@ def register(application, *, settings, db, catalog, limit, check_origin):
         return {"id": media_id, "kind": kind, "url": f"{base}/api/page-media/{media_id}"}
 
     @application.get(base + "/api/page-media/{media_id}", include_in_schema=False)
-    def admin_media(media_id: str, request: Request):
+    def admin_media(media_id: str, request: Request, size: Size | None = None):
         current_admin(request)
         with db.connection() as con:
             row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
         if not row:
             raise HTTPException(404, "未找到这张图片。")
+        copy = variants.get("page-" + media_id, size, lambda: row["data"]) if size else None   # same key as the public page
+        if copy:
+            return FileResponse(copy, media_type="image/webp")
         return Response(row["data"], media_type=row["mime"], headers={"Content-Security-Policy": SANDBOX})
 
     @application.get(base + "/api/items/{collection_id}/{version}/{item_id}", include_in_schema=False)

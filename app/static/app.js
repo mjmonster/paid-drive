@@ -142,7 +142,14 @@
       && !(state.data.variant === 'b' && state.data.bpage)
       && (state.data.page?.posts || []).length > 0;
     cue.hidden = !onProfile;
-    cue.classList.toggle('is-on', onProfile && window.scrollY < 40);
+    cue.classList.toggle('is-on', onProfile && window.scrollY < 40 && !['.pay-btn', '.owned-card .btn'].some(b => covers(cue, $('#app ' + b))));
+  }
+  // On some screen heights the cue would sit on the pay (or ZIP) button and take its taps. The margin
+  // also covers the cue's 8px entrance slide, so it is judged the same shown or hidden.
+  function covers(cue, button) {
+    if (!button) return false;
+    const a = cue.getBoundingClientRect(), b = button.getBoundingClientRect();
+    return a.left < b.right && a.right > b.left && a.top - 12 < b.bottom && a.bottom + 12 > b.top;
   }
   function scheduleScrollCue() {
     if (cueTick) return;
@@ -295,6 +302,8 @@
   async function refreshPayment({silent = false, orderId = state.latestOrder?.id} = {}) {
     if (!orderId) return false;
     const updated = await request('/api/orders/' + encodeURIComponent(orderId) + '/refresh', {method: 'POST'});
+    // A parked order may belong to another creator's page: until it is paid it must not replace this page's checkout.
+    if (updated.status !== 'paid' && orderId !== state.latestOrder?.id && updated.collection_slug !== state.slug) return false;
     state.latestOrder = updated;
     if (updated.collection_slug) state.slug = updated.collection_slug;
     if (updated.status === 'paid') {
@@ -516,6 +525,8 @@
   });
   window.addEventListener('scroll', scheduleScrollCue, {passive: true});
   window.addEventListener('resize', scheduleScrollCue);
+  // Pictures and fonts move the pay button after the first draw.
+  if (window.ResizeObserver) new ResizeObserver(scheduleScrollCue).observe($('#app'));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheckParked(); });
 
   async function init() {
