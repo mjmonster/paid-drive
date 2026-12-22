@@ -32,6 +32,33 @@
     },
     "unlock_label": "解锁微信"
   },
+  "peers": {
+    "title": "其他UP主",
+    "note": "点一下，去她们主页看看",
+    "items": [
+      {
+        "name": "桃桃汽水",
+        "slug": "peach-soda",
+        "avatar": {
+          "file": "slow-days/peer-peach.jpg"
+        }
+      },
+      {
+        "name": "晚风小鹿",
+        "slug": "evening-deer",
+        "avatar": {
+          "file": "slow-days/peer-deer.jpg"
+        }
+      },
+      {
+        "name": "软糖日记",
+        "slug": "gummy-diary",
+        "avatar": {
+          "file": "slow-days/peer-gummy.jpg"
+        }
+      }
+    ]
+  },
   "offer": {
     "eyebrow": "门槛费",
     "title": "想加我微信的，<em>先过个门槛</em>",

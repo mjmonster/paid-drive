@@ -66,6 +66,31 @@ window.PDPage = (() => {
     </header>`;
   }
 
+  function peerAvatar(item, ctx) {
+    const initial = esc(String(item.name || '·').trim().slice(0, 1));
+    return item.avatar ? `<img src="${esc(sized(ctx.mediaUrl(item.avatar), 'thumb'))}" alt="" decoding="async">` : `<span class="avatar-initial">${initial}</span>`;
+  }
+
+  // Other creators: a row of avatars + names between the profile and the price card.
+  // Each one opens that creator's own page (/c/<slug>); visitors can swipe the row sideways.
+  function peers(v, ctx) {
+    const p = v.peers || {items: []};
+    const items = p.items || [];
+    if (!items.length && !ctx.editing) return '';
+    const cards = items.map((item, i) => {
+      const inner = `<span class="peer-ava" data-media-slot="peers.items.${i}.avatar" data-media-kind="public">${peerAvatar(item, ctx)}</span>
+        ${text('span', 'peer-name', `peers.items.${i}.name`, item.name, {placeholder: '名字'})}
+        ${ctx.editing ? `<span class="peer-slug"><i>/c/</i>${text('span', '', `peers.items.${i}.slug`, item.slug, {placeholder: '主页链接英文'})}</span>` : ''}`;
+      return ctx.editing
+        ? `<div class="peer" data-peer-index="${i}">${inner}</div>`
+        : `<a class="peer" href="/c/${encodeURIComponent(item.slug)}" aria-label="${esc(item.name)}的主页">${inner}</a>`;
+    }).join('');
+    return `<section class="section peers-sec"><div class="peers-card">
+      <div class="peers-head">${text('h2', '', 'peers.title', p.title, {placeholder: '标题'})}${text('span', '', 'peers.note', p.note, {placeholder: '备注'})}</div>
+      <div class="peers-row" data-peers>${cards || '<span class="peers-empty">还没有其他UP主</span>'}</div>
+    </div></section>`;
+  }
+
   // The price card, the bottom bar and locked posts sell level 1 ("content") when the admin
   // set its price; the small green button at the top is then the only way to WeChat.
   const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
@@ -205,6 +230,7 @@ window.PDPage = (() => {
     return `<div class="phone">
       ${cover(v, ctx)}
       ${hero(v, ctx)}
+      ${peers(v, ctx)}
       ${!ctx.unlocked || ctx.editing ? offer(v, ctx) : ''}
       ${ctx.editing ? buttonsCard(v, ctx) : ''}
       ${ctx.editing ? checkoutCard(v, ctx) : ''}

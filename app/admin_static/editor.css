@@ -75,6 +75,19 @@ body.admin{padding-top:0;padding-bottom:60px}
 .ph.media-slot .media-bar button{height:20px;padding:0 7px;font-size:10px}
 .post-tools button:disabled{opacity:.45}
 .cover>.media-bar{bottom:32px}
+/* other creators: let the upload bar sit under the round avatar, tools below the slug */
+.editing .peers-row{flex-wrap:wrap;overflow:visible}
+.editing .peer{width:104px}
+.editing .peer-ava{width:56px;height:auto;min-height:56px;margin:0 auto;padding:0;background:none;box-shadow:none}
+.editing .peer-ava img{height:auto;aspect-ratio:1/1}
+.editing .peer-ava .avatar-initial{height:56px}
+.editing .peer-slug .editable{max-width:none;overflow:visible}
+.editing .peer-ava .media-bar{position:static;transform:none;justify-content:center;flex-wrap:wrap;margin:4px 0 0;opacity:1}
+.editing .peer-ava .media-bar button{height:20px;padding:0 6px;font-size:10px}
+.peer-tools{display:flex;gap:3px;justify-content:center;margin-top:3px}
+.peer-tools button{height:22px;min-width:22px;padding:0 6px;border-radius:999px;background:#f2f3f5;font-size:11px;color:var(--ink-2)}
+.peer-tools button.danger{color:#b42318}
+.peer-tools button:disabled{opacity:.4;cursor:default}
 .count-label-edit{font-size:10px;color:var(--sub-2)}
 .inline-edit{color:var(--ink-2);font-weight:600}
 .checkout-preview{text-align:left}

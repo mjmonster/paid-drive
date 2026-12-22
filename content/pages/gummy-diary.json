@@ -1,0 +1,140 @@
+{
+  "price_cents": 4900,
+  "cover": {
+    "kicker": "软糖日记 · 2026",
+    "status": "今天在线过",
+    "title": "软糖味的<br>双马尾日常",
+    "subtitle": "抖音 8.4w 粉（占位符） · 几乎天天发",
+    "image": null
+  },
+  "profile": {
+    "name": "软糖日记",
+    "handle": "",
+    "bio": "银白色双马尾是本体，<b>爱吃软糖也爱拍自己</b>。每天一点点小日常，全都记在这里啦。",
+    "tags": [
+      "#双马尾",
+      "#二次元",
+      "#日常碎片",
+      "#语音聊天",
+      "#已成年"
+    ],
+    "avatar": {
+      "file": "slow-days/peer-gummy.jpg"
+    },
+    "side_button": {
+      "label": "",
+      "icon": null,
+      "image": null
+    },
+    "unlock_label": "解锁微信",
+    "paid_label": "联系方式"
+  },
+  "peers": {
+    "title": "其他UP主",
+    "note": "点一下，去她们主页看看",
+    "items": [
+      {
+        "name": "豆包不是沙包",
+        "slug": "slow-days",
+        "avatar": {
+          "file": "slow-days/profile-avatar.jpg"
+        }
+      },
+      {
+        "name": "桃桃汽水",
+        "slug": "peach-soda",
+        "avatar": {
+          "file": "slow-days/peer-peach.jpg"
+        }
+      },
+      {
+        "name": "晚风小鹿",
+        "slug": "evening-deer",
+        "avatar": {
+          "file": "slow-days/peer-deer.jpg"
+        }
+      }
+    ]
+  },
+  "offer": {
+    "eyebrow": "小门槛",
+    "title": "加我微信之前，<em>先过个小门槛</em>",
+    "desc": "不是卖课呀，只是怕被顺手加，付完这儿就能看到二维码～",
+    "line": "每天 1-2 条日常 · 微信能找我聊天",
+    "price_note": "一次付清",
+    "tag": "付完不退",
+    "button": "付门槛，加我微信",
+    "show_count": true,
+    "count_label": "个好友已过",
+    "count_text": "1,058 个好友已过（占位符）",
+    "dock_button": "付门槛"
+  },
+  "feed": {
+    "title": "软糖的朋友圈",
+    "note": "每天都会发",
+    "lock_button": "付个门槛看全文"
+  },
+  "checkout": {
+    "title": "付个门槛，加我微信",
+    "subtitle": "49 块，不是卖课，是筛掉顺手加的",
+    "note": "过门不退哦，想清楚呀"
+  },
+  "content_price_cents": 2500,
+  "checkout_content": {
+    "title": "先解锁付费动态",
+    "subtitle": "只解锁上锁的动态，不含微信。",
+    "note": "付款后立即解锁"
+  },
+  "posts": [
+    {
+      "id": "p-gummy-1",
+      "time": "今天 09:30",
+      "locked": false,
+      "text": "新买的粉色糖果发饰到了，<b>扎了双马尾在镜子前转了三圈</b>。",
+      "hidden_text": "",
+      "items": [
+        "02"
+      ],
+      "note": ""
+    },
+    {
+      "id": "p-gummy-2",
+      "time": "昨天 23:05",
+      "locked": true,
+      "text": "这组照片犹豫了好久要不要发出来……",
+      "hidden_text": "是周末窝在沙发里拍的，阳光特别好，素颜但心情很好的一天。",
+      "items": [
+        "01",
+        "04",
+        "07"
+      ],
+      "note": "这条 1,531 人已过（占位符）"
+    },
+    {
+      "id": "p-gummy-3",
+      "time": "12-19 22:48",
+      "locked": false,
+      "text": "晚安，今天也是被软糖治愈的一天。",
+      "hidden_text": "",
+      "items": [],
+      "note": ""
+    }
+  ],
+  "contact": {
+    "title": "好啦，二维码在这",
+    "subtitle": "备注「已过门槛」，我通过你～",
+    "wechat_id": "gummy_diary",
+    "qr": null,
+    "notes": "· 加我的时候备注「已过门槛」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
+  },
+  "support": {
+    "label": "联系客服",
+    "title": "联系客服",
+    "text": "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。",
+    "qr": null
+  },
+  "footer": {
+    "title": "软糖日记 · 个人主页",
+    "text": "这儿是我的个人日常记录，不是课程也不是服务<br>© 2026"
+  }
+}

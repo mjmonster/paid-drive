@@ -1,0 +1,140 @@
+{
+  "price_cents": 3900,
+  "cover": {
+    "kicker": "桃桃汽水 · 2026",
+    "status": "刚刚在线",
+    "title": "汽水味的<br>夏日碎片",
+    "subtitle": "抖音 6.3w 粉（占位符） · 每天都发",
+    "image": null
+  },
+  "profile": {
+    "name": "桃桃汽水",
+    "handle": "",
+    "bio": "二次元区的汽水味女孩，<b>笑起来会冒泡</b>。爱拍小裙子和大太阳，也爱在深夜碎碎念。私信收不到收款码，所以把日常都挪到这儿来讲啦～",
+    "tags": [
+      "#二次元",
+      "#夏日碎片",
+      "#语音聊天",
+      "#已成年"
+    ],
+    "avatar": {
+      "file": "slow-days/peer-peach.jpg"
+    },
+    "side_button": {
+      "label": "",
+      "icon": null,
+      "image": null
+    },
+    "unlock_label": "解锁微信",
+    "paid_label": "联系方式"
+  },
+  "peers": {
+    "title": "其他UP主",
+    "note": "点一下，去她们主页看看",
+    "items": [
+      {
+        "name": "豆包不是沙包",
+        "slug": "slow-days",
+        "avatar": {
+          "file": "slow-days/profile-avatar.jpg"
+        }
+      },
+      {
+        "name": "晚风小鹿",
+        "slug": "evening-deer",
+        "avatar": {
+          "file": "slow-days/peer-deer.jpg"
+        }
+      },
+      {
+        "name": "软糖日记",
+        "slug": "gummy-diary",
+        "avatar": {
+          "file": "slow-days/peer-gummy.jpg"
+        }
+      }
+    ]
+  },
+  "offer": {
+    "eyebrow": "门槛费",
+    "title": "想加我微信的，<em>先过个门槛</em>",
+    "desc": "不是卖课呀，就是怕被顺手加。付完这儿直接出二维码～",
+    "line": "每天 1-3 条日常 · 微信能跟我讲话",
+    "price_note": "一次付清",
+    "tag": "付完不退",
+    "button": "付门槛，进我朋友圈",
+    "show_count": true,
+    "count_label": "个好友已过",
+    "count_text": "836 个好友已过（占位符）",
+    "dock_button": "付门槛"
+  },
+  "feed": {
+    "title": "我的朋友圈",
+    "note": "每天都会发",
+    "lock_button": "付个门槛看全文"
+  },
+  "checkout": {
+    "title": "付个门槛，加我微信",
+    "subtitle": "39 块，不是买课，是筛掉顺手加的",
+    "note": "过门不退哦，想清楚呀"
+  },
+  "content_price_cents": 1900,
+  "checkout_content": {
+    "title": "先解锁付费动态",
+    "subtitle": "只解锁上锁的动态，不含微信。",
+    "note": "付款后立即解锁"
+  },
+  "posts": [
+    {
+      "id": "p-peach-1",
+      "time": "今天 10:20",
+      "locked": false,
+      "text": "夏天就是要穿小裙子去便利店买冰汽水。<b>今天这瓶是蜜桃味的</b>～",
+      "hidden_text": "",
+      "items": [
+        "03",
+        "06"
+      ],
+      "note": ""
+    },
+    {
+      "id": "p-peach-2",
+      "time": "昨天 21:40",
+      "locked": true,
+      "text": "有人问我最近有没有偷偷发好看的照片……有的，就在下面。",
+      "hidden_text": "这组是傍晚在天台拍的，风很大，裙摆一直被吹起来，拍了快一百张才挑出这几张。",
+      "items": [
+        "02",
+        "05",
+        "08"
+      ],
+      "note": "这条 1,206 人已过（占位符）"
+    },
+    {
+      "id": "p-peach-3",
+      "time": "12-18 19:05",
+      "locked": false,
+      "text": "放学路上看到一只三花猫，蹲下来它就跳到腿上，<b>今天也是被猫猫选中的人</b>。",
+      "hidden_text": "",
+      "items": [],
+      "note": ""
+    }
+  ],
+  "contact": {
+    "title": "好啦，二维码在这",
+    "subtitle": "备注「已过门槛」，我通过你～",
+    "wechat_id": "taotao_soda",
+    "qr": null,
+    "notes": "· 加我的时候备注「已过门槛」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
+  },
+  "support": {
+    "label": "联系客服",
+    "title": "联系客服",
+    "text": "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。",
+    "qr": null
+  },
+  "footer": {
+    "title": "桃桃汽水 · 个人主页",
+    "text": "这儿是我的个人日常记录，不是课程也不是服务<br>© 2026"
+  }
+}

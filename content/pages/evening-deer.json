@@ -1,0 +1,139 @@
+{
+  "price_cents": 6800,
+  "cover": {
+    "kicker": "晚风小鹿 · 2026",
+    "status": "最近在线",
+    "title": "晚风里的小鹿<br>慢慢走",
+    "subtitle": "抖音 9.1w 粉（占位符） · 每周更新",
+    "image": null
+  },
+  "profile": {
+    "name": "晚风小鹿",
+    "handle": "",
+    "bio": "安静一点的二次元女孩子，<b>喜欢傍晚的风和旧书页的味道</b>。把平时不敢发在公开平台的照片，都留在这里啦。",
+    "tags": [
+      "#二次元",
+      "#温柔系",
+      "#日常碎片",
+      "#已成年"
+    ],
+    "avatar": {
+      "file": "slow-days/peer-deer.jpg"
+    },
+    "side_button": {
+      "label": "",
+      "icon": null,
+      "image": null
+    },
+    "unlock_label": "解锁微信",
+    "paid_label": "联系方式"
+  },
+  "peers": {
+    "title": "其他UP主",
+    "note": "点一下，去她们主页看看",
+    "items": [
+      {
+        "name": "豆包不是沙包",
+        "slug": "slow-days",
+        "avatar": {
+          "file": "slow-days/profile-avatar.jpg"
+        }
+      },
+      {
+        "name": "桃桃汽水",
+        "slug": "peach-soda",
+        "avatar": {
+          "file": "slow-days/peer-peach.jpg"
+        }
+      },
+      {
+        "name": "软糖日记",
+        "slug": "gummy-diary",
+        "avatar": {
+          "file": "slow-days/peer-gummy.jpg"
+        }
+      }
+    ]
+  },
+  "offer": {
+    "eyebrow": "入圈门槛",
+    "title": "想认识我的，<em>先敲一下门</em>",
+    "desc": "不是卖课，就是不想被顺手加。付完直接出二维码～",
+    "line": "每周 3-5 条日常 · 微信像朋友一样聊",
+    "price_note": "一次付清",
+    "tag": "付完不退",
+    "button": "付个门槛，加我微信",
+    "show_count": true,
+    "count_label": "人已通过",
+    "count_text": "742 人已通过（占位符）",
+    "dock_button": "付门槛"
+  },
+  "feed": {
+    "title": "小鹿的树洞",
+    "note": "每周都更",
+    "lock_button": "付个门槛看全文"
+  },
+  "checkout": {
+    "title": "付个门槛，加我微信",
+    "subtitle": "68 块，交个朋友，不是卖课",
+    "note": "过门不退哦，想好再加呀"
+  },
+  "content_price_cents": 2900,
+  "checkout_content": {
+    "title": "先解锁付费动态",
+    "subtitle": "只解锁上锁的动态，不含微信。",
+    "note": "付款后立即解锁"
+  },
+  "posts": [
+    {
+      "id": "p-deer-1",
+      "time": "今天 18:12",
+      "locked": false,
+      "text": "今天傍晚的云是橘色的，<b>像被谁打翻了一杯汽水</b>。",
+      "hidden_text": "",
+      "items": [
+        "01"
+      ],
+      "note": ""
+    },
+    {
+      "id": "p-deer-2",
+      "time": "昨天 22:30",
+      "locked": true,
+      "text": "把上周去山谷拍的那组照片整理好了。",
+      "hidden_text": "那天起了个大早，雾还没散，光从树缝里漏下来，每一张我都好喜欢。",
+      "items": [
+        "03",
+        "06",
+        "09"
+      ],
+      "note": "这条 986 人已过（占位符）"
+    },
+    {
+      "id": "p-deer-3",
+      "time": "12-17 20:15",
+      "locked": false,
+      "text": "新买的浅蓝色蝴蝶结到了，等一个好天气再戴出门。",
+      "hidden_text": "",
+      "items": [],
+      "note": ""
+    }
+  ],
+  "contact": {
+    "title": "二维码在这儿～",
+    "subtitle": "备注「小鹿」，我会更快通过哦",
+    "wechat_id": "deer_evening",
+    "qr": null,
+    "notes": "· 加我的时候备注「小鹿」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
+  },
+  "support": {
+    "label": "联系客服",
+    "title": "联系客服",
+    "text": "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。",
+    "qr": null
+  },
+  "footer": {
+    "title": "晚风小鹿 · 个人主页",
+    "text": "这儿是我的个人日常记录，不是课程也不是服务<br>© 2026"
+  }
+}

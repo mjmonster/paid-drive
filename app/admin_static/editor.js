@@ -95,6 +95,9 @@
     state.data = data;
     state.slug = data.collection.slug;
     state.content = structuredClone(data.content);
+    // Pages saved before the other-creators row existed have no peers section yet.
+    if (!state.content.peers || typeof state.content.peers !== 'object') state.content.peers = {title: '其他UP主', note: '点一下，去他们主页看看', items: []};
+    if (!Array.isArray(state.content.peers.items)) state.content.peers.items = [];
     const select = $('#collectionSelect');
     select.innerHTML = data.collections.map(c => `<option value="${esc(c.slug)}">${esc(c.title)}</option>`).join('');
     select.value = state.slug;
@@ -265,6 +268,16 @@
       tags.insertAdjacentHTML('beforeend', '<li class="tag-add"><button type="button" data-edit="add-tag">+ 标签</button></li>');
     }
 
+    for (const peer of $$('[data-peer-index]', root)) {
+      const i = Number(peer.dataset.peerIndex);
+      const tools = document.createElement('div');
+      tools.className = 'peer-tools';
+      tools.innerHTML = `<button type="button" data-edit="peer-up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="前移">←</button>
+        <button type="button" data-edit="peer-down" data-i="${i}" ${i === state.content.peers.items.length - 1 ? 'disabled' : ''} aria-label="后移">→</button>
+        <button type="button" data-edit="remove-peer" data-i="${i}" class="danger" aria-label="删除">✕</button>`;
+      peer.appendChild(tools);
+    }
+    $('[data-peers]', root)?.insertAdjacentHTML('afterend', '<div class="add-post"><button type="button" class="btn btn-ghost" data-edit="add-peer">+ 添加其他UP主</button></div>');
     for (const article of $$('[data-post-index]', root)) {
       const i = Number(article.dataset.postIndex);
       const post = state.content.posts[i];
@@ -386,6 +399,14 @@
       return;
     }
     if (action === 'remove-media') setPath(target.closest('.media-bar').dataset.slot, null);
+    const peers = state.content.peers.items;
+    if (action === 'add-peer') {
+      if (peers.length >= 12) { toast('其他UP主最多 12 位。', true); return; }
+      peers.push({name: '新UP主', slug: '', avatar: null});
+    }
+    else if (action === 'remove-peer') peers.splice(i, 1);
+    else if (action === 'peer-up' && i > 0) [peers[i - 1], peers[i]] = [peers[i], peers[i - 1]];
+    else if (action === 'peer-down' && i < peers.length - 1) [peers[i + 1], peers[i]] = [peers[i], peers[i + 1]];
     else if (action === 'add-tag') {
       if (state.content.profile.tags.length >= 12) { toast('标签最多 12 个。', true); return; }
       state.content.profile.tags.push('#新标签');
