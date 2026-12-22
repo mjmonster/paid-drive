@@ -1,4 +1,4 @@
-"""Sized copies of images: ?size=thumb|display on /media and /page-media.
+"""Sized copies of images: ?size=avatar|thumb|display on /media and /page-media.
 
 Phones show a photo at ~400 CSS px, so the page asks for a resized WebP and
 keeps the untouched original for downloads. The paywall must not move.
@@ -9,7 +9,7 @@ import io
 from PIL import Image
 
 from test_app import IsolatedProject
-from test_page_admin import AdminHarness
+from test_page_admin import ADMIN, AdminHarness
 
 
 def photo(width, height, orientation=None, color=(180, 90, 40)):
@@ -159,3 +159,27 @@ class PageImageCacheHeaderTests(AdminHarness):
                 self.assertEqual((refused.status_code, refused.headers["cache-control"]), (403, "private, no-store"))
         self.buy_demo(client=visitor)
         self.assertEqual(visitor.get(f"/page-media/{private}", params={"size": "thumb"}).headers["cache-control"], f"private, {year}")
+
+
+class AvatarTests(AdminHarness):
+    """Avatars are drawn as small circles, many to a page: a centred 240px square each."""
+
+    def avatar(self, width, height):
+        return self.upload(self.login(), photo(width, height), content_type="image/jpeg").json()["id"]
+
+    def test_an_avatar_is_a_small_square_however_the_photo_was_shaped(self):
+        for shape in ((1200, 800), (800, 1200)):
+            response = self.client.get(f"/page-media/{self.avatar(*shape)}", params={"size": "avatar"})
+            self.assertEqual((response.headers["content-type"], opened(response).size), ("image/webp", (240, 240)))
+            self.assertIn("immutable", response.headers["cache-control"])
+
+    def test_a_small_photo_is_never_enlarged(self):
+        response = self.client.get(f"/page-media/{self.avatar(100, 150)}", params={"size": "avatar"})
+        self.assertEqual(opened(response).size, (100, 100))
+
+    def test_the_admin_gets_small_copies_too_but_only_when_signed_in(self):
+        media = self.avatar(1200, 800)
+        response = self.client.get(f"{ADMIN}/api/page-media/{media}", params={"size": "avatar"})
+        self.assertEqual(opened(response).size, (240, 240))
+        self.assertEqual(opened(self.client.get(f"{ADMIN}/api/page-media/{media}")).size, (1200, 800))
+        self.assertEqual(self.other_client().get(f"{ADMIN}/api/page-media/{media}", params={"size": "avatar"}).status_code, 401)

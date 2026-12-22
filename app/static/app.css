@@ -84,9 +84,6 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 .peer-ava img,.peer-ava .avatar-initial{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;border:2px solid #fff;box-sizing:border-box;background:linear-gradient(150deg,#ffd9c4,#ff6b8b);overflow:hidden}
 .peer-ava .avatar-initial{display:grid;place-items:center;color:#fff;font-size:18px;font-weight:700}
 .peer-name{font-size:11.5px;font-weight:500;color:var(--ink-2);line-height:1.3;max-width:72px;word-break:break-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.peer-slug{display:flex;align-items:center;justify-content:center;gap:1px;max-width:100%;font-size:10px;color:var(--sub-2);line-height:1.2}
-.peer-slug i{font-style:normal;color:var(--sub-2)}
-.peer-slug .editable{color:var(--ink-2);min-width:1.2em;max-width:50px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 18px;border-radius:999px;font-size:13.5px;font-weight:500;white-space:nowrap;transition:transform .16s ease,box-shadow .16s ease}
@@ -184,6 +181,8 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 .foot-actions{display:flex;justify-content:center;gap:8px;margin-bottom:14px}
 .kf-btn{display:inline-flex;align-items:center;gap:5px;padding:7px 15px;border-radius:999px;font-size:12px;color:var(--warm);background:#fff4ed;border:1px solid #ffe3d2}
 .kf-btn svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+.owned-card{display:flex;flex-direction:column;gap:10px}
 
 /* scroll cue: translucent "swipe down" pill in the bottom-right corner, fading out once the visitor scrolls */
 .scroll-cue{position:fixed;z-index:55;right:14px;bottom:calc(18px + var(--safe));width:46px;height:58px;border-radius:23px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.8);box-shadow:0 10px 26px rgba(20,22,26,.14);-webkit-backdrop-filter:blur(10px) saturate(160%);backdrop-filter:blur(10px) saturate(160%);color:var(--ink-2);opacity:0;visibility:hidden;transform:translateY(8px);pointer-events:none;transition:opacity .35s ease,transform .35s ease,visibility 0s linear .35s}

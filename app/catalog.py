@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 
+from . import creators
 from .db import Database
 
 
@@ -26,23 +27,25 @@ def safe_path(root: Path, relative: str):
 
 
 class Catalog:
+    """Repository of collections: collections.json seeds it, the database answers. Reads
+    always go to the database, so creators managed in the admin portal apply at once."""
+
     def __init__(self, root: Path, db: Database):
         self.root = Path(root).resolve()
         self.db = db
         raw = json.loads((self.root / "collections.json").read_text("utf-8"))
         if not isinstance(raw, dict) or not isinstance(raw.get("collections"), list) or not raw["collections"]:
             raise ValueError("collections.json must contain a nonempty collections array")
-        self.current = {}
-        self.slugs = {}
+        ids, slugs = set(), set()
         for entry in raw["collections"]:
             collection = dict(entry)
             for field in ("id", "slug", "version"):
                 if not SAFE_ID.fullmatch(str(collection.get(field, ""))):
                     raise ValueError(f"Invalid collection {field}")
-            if collection["id"] in self.current or collection["slug"] in self.slugs:
+            if collection["id"] in ids or collection["slug"] in slugs:
                 raise ValueError("Collection IDs and slugs must be unique")
-            price = collection.get("price_cents")
-            if type(price) is not int or not 1 <= price <= 100_000_000:
+            price = collection.setdefault("price_cents", None)   # no price: starts as a draft
+            if price is not None and (type(price) is not int or not 1 <= price <= 100_000_000):
                 raise ValueError("price_cents must be a positive integer")
             if collection.get("currency", "CNY") != "CNY":
                 raise ValueError("This ZPay adapter supports CNY only")
@@ -79,24 +82,40 @@ class Catalog:
                 if existing and existing["content_hash"] != digest:
                     raise ValueError(f"Collection {collection['id']} version {collection['version']} is immutable. Keep its original files and create a new version.")
                 con.execute("INSERT INTO collection_versions(collection_id,version,manifest_json,content_hash) VALUES(?,?,?,?) ON CONFLICT(collection_id,version) DO UPDATE SET manifest_json=excluded.manifest_json", (collection["id"], collection["version"], json.dumps(collection), digest))
-            self.current[collection["id"]] = collection
-            self.slugs[collection["slug"]] = collection["id"]
+                creators.sync_file_entry(con, collection)
+            ids.add(collection["id"])
+            slugs.add(collection["slug"])
+        with db.transaction() as con:
+            creators.detach_missing(con, ids)
+
+    # The live slug and status come from the creator; sold versions keep their own manifest.
+    _SELECT = ("SELECT v.manifest_json, c.slug, COALESCE(c.status,'removed') status FROM collection_versions v "
+               "LEFT JOIN creators c ON c.id=v.collection_id ")
+
+    @staticmethod
+    def _collection(row):
+        if not row:
+            return None
+        collection = json.loads(row["manifest_json"])
+        return {**collection, "slug": row["slug"] or collection["slug"], "status": row["status"]}
 
     def get(self, collection_id: str, version: str | None = None):
-        if version is None:
-            return self.current.get(collection_id)
         with self.db.connection() as con:
-            row = con.execute("SELECT manifest_json FROM collection_versions WHERE collection_id=? AND version=?", (collection_id, version)).fetchone()
-        return json.loads(row["manifest_json"]) if row else None
+            return self._collection(con.execute(
+                self._SELECT + "WHERE v.collection_id=? AND v.version=COALESCE(?,c.version)", (collection_id, version)).fetchone())
 
-    def all_current(self):
-        return list(self.current.values())
+    def all_current(self, removed: bool = True):
+        with self.db.connection() as con:
+            rows = con.execute(self._SELECT + "WHERE v.version=c.version AND (? OR c.status!='removed') ORDER BY c.position,c.id", (removed,)).fetchall()
+        return [self._collection(row) for row in rows]
 
     def for_slug(self, slug: str | None):
+        """The collection behind a current or former link; without one, the home page (first active creator)."""
         if not slug:
-            return next(iter(self.current.values()))
-        cid = self.slugs.get(slug)
-        return self.current.get(cid) if cid else None
+            return min(self.all_current(removed=False), key=lambda c: c["status"] != "active", default=None)
+        with self.db.connection() as con:
+            return self._collection(con.execute(
+                self._SELECT + "JOIN creator_slugs s ON s.creator_id=c.id WHERE v.version=c.version AND s.slug=?", (slug,)).fetchone())
 
     def checked_file(self, item):
         path = safe_path(self.root, item["file"])

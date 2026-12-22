@@ -9,13 +9,16 @@ import io
 import os
 from pathlib import Path
 import tempfile
-from typing import Callable
+from typing import Callable, Literal
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 # Longest edge in pixels. A thumb fills a grid tile on a 3x phone screen;
 # display fills the lightbox.
 SIZES = {"thumb": 720, "display": 1600}
+# Avatars are circles of up to 78 CSS px (234 on a 3x screen): a centred square, as the page crops them.
+AVATAR = 240
+Size = Literal["avatar", "thumb", "display"]
 
 
 class ImageVariants:
@@ -30,7 +33,7 @@ class ImageVariants:
             return target
         if keep.is_file():
             return None
-        data = _resize(source(), SIZES[size])
+        data = _resize(source(), size)
         self._write(keep if data is None else target, data or b"")
         return None if data is None else target
 
@@ -49,7 +52,7 @@ class ImageVariants:
 STILL_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 
-def _resize(data: bytes, longest: int) -> bytes | None:
+def _resize(data: bytes, size: Size) -> bytes | None:
     try:
         source = Image.open(io.BytesIO(data))
     except UnidentifiedImageError:
@@ -60,7 +63,11 @@ def _resize(data: bytes, longest: int) -> bytes | None:
         # Apply the phone's rotation tag to the pixels; the copy keeps no
         # metadata (no rotation tag, and no GPS location either).
         image = ImageOps.exif_transpose(source)
-        image.thumbnail((longest, longest))
+        if size == "avatar":
+            edge = min(AVATAR, *image.size)
+            image = ImageOps.fit(image, (edge, edge))
+        else:
+            image.thumbnail((SIZES[size], SIZES[size]))
         out = io.BytesIO()
         image.save(out, "WEBP", quality=80)
     return out.getvalue() if out.tell() < len(data) else None

@@ -1,5 +1,5 @@
 {
-  "price_cents": 3900,
+  "price_cents": null,
   "cover": {
     "kicker": "桃桃汽水 · 2026",
     "status": "刚刚在线",
@@ -30,30 +30,7 @@
   },
   "peers": {
     "title": "其他UP主",
-    "note": "点一下，去她们主页看看",
-    "items": [
-      {
-        "name": "豆包不是沙包",
-        "slug": "slow-days",
-        "avatar": {
-          "file": "slow-days/profile-avatar.jpg"
-        }
-      },
-      {
-        "name": "晚风小鹿",
-        "slug": "evening-deer",
-        "avatar": {
-          "file": "slow-days/peer-deer.jpg"
-        }
-      },
-      {
-        "name": "软糖日记",
-        "slug": "gummy-diary",
-        "avatar": {
-          "file": "slow-days/peer-gummy.jpg"
-        }
-      }
-    ]
+    "note": "点一下，去她们主页看看"
   },
   "offer": {
     "eyebrow": "门槛费",
@@ -75,10 +52,10 @@
   },
   "checkout": {
     "title": "付个门槛，加我微信",
-    "subtitle": "39 块，不是买课，是筛掉顺手加的",
+    "subtitle": "不是买课，是筛掉顺手加的",
     "note": "过门不退哦，想清楚呀"
   },
-  "content_price_cents": 1900,
+  "content_price_cents": null,
   "checkout_content": {
     "title": "先解锁付费动态",
     "subtitle": "只解锁上锁的动态，不含微信。",
@@ -92,8 +69,8 @@
       "text": "夏天就是要穿小裙子去便利店买冰汽水。<b>今天这瓶是蜜桃味的</b>～",
       "hidden_text": "",
       "items": [
-        "03",
-        "06"
+        "01",
+        "03"
       ],
       "note": ""
     },
@@ -104,8 +81,8 @@
       "text": "有人问我最近有没有偷偷发好看的照片……有的，就在下面。",
       "hidden_text": "这组是傍晚在天台拍的，风很大，裙摆一直被吹起来，拍了快一百张才挑出这几张。",
       "items": [
-        "02",
-        "05",
+        "04",
+        "06",
         "08"
       ],
       "note": "这条 1,206 人已过（占位符）"
@@ -123,7 +100,7 @@
   "contact": {
     "title": "好啦，二维码在这",
     "subtitle": "备注「已过门槛」，我通过你～",
-    "wechat_id": "taotao_soda",
+    "wechat_id": "",
     "qr": null,
     "notes": "· 加我的时候备注「已过门槛」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
   },

@@ -133,7 +133,7 @@ class AbAdminAndEntranceTests(AbHarness):
         data = self.ab()
         self.assertEqual(data["experiment"], {"status": "off", "b_percent": 50})
         self.assertEqual([(o["amount_cents"], o["unlock"]) for o in data["content"]["offers"]], [(1200, "alpha")])
-        self.assertIn({"id": "beta", "slug": "beta-collection", "title": "Collection beta"}, data["collections"])
+        self.assertIn({"id": "beta", "slug": "beta-collection", "title": "Collection beta", "name": "PaidDrive 创作组"}, data["collections"])
 
     def test_with_the_test_running_the_same_entrance_shows_page_b_and_keeps_it(self):
         visitor = self.other_client()

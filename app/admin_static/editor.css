@@ -18,7 +18,8 @@ body.admin{padding-top:0;padding-bottom:60px}
 .save-state.dirty{color:var(--warm);font-weight:600}
 .toolbar .btn{height:34px;padding:0 18px}
 .seg{display:inline-flex;background:#f2f3f5;border-radius:999px;padding:3px}
-.seg button{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;color:var(--ink-2)}
+.toolbar .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg button{flex:0 0 auto;white-space:nowrap;height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;color:var(--ink-2)}
 .seg button.is-on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 2px 6px rgba(20,22,26,.1)}
 .tool-link{font-size:12.5px;color:#2b6cb0}
 #logoutBtn{margin-left:auto;color:var(--sub)}
@@ -75,19 +76,28 @@ body.admin{padding-top:0;padding-bottom:60px}
 .ph.media-slot .media-bar button{height:20px;padding:0 7px;font-size:10px}
 .post-tools button:disabled{opacity:.45}
 .cover>.media-bar{bottom:32px}
-/* other creators: let the upload bar sit under the round avatar, tools below the slug */
-.editing .peers-row{flex-wrap:wrap;overflow:visible}
-.editing .peer{width:104px}
-.editing .peer-ava{width:56px;height:auto;min-height:56px;margin:0 auto;padding:0;background:none;box-shadow:none}
-.editing .peer-ava img{height:auto;aspect-ratio:1/1}
-.editing .peer-ava .avatar-initial{height:56px}
-.editing .peer-slug .editable{max-width:none;overflow:visible}
-.editing .peer-ava .media-bar{position:static;transform:none;justify-content:center;flex-wrap:wrap;margin:4px 0 0;opacity:1}
-.editing .peer-ava .media-bar button{height:20px;padding:0 6px;font-size:10px}
-.peer-tools{display:flex;gap:3px;justify-content:center;margin-top:3px}
-.peer-tools button{height:22px;min-width:22px;padding:0 6px;border-radius:999px;background:#f2f3f5;font-size:11px;color:var(--ink-2)}
-.peer-tools button.danger{color:#b42318}
-.peer-tools button:disabled{opacity:.4;cursor:default}
+/* 「UP主」 tab (creators.js) */
+.cr{max-width:760px;margin:0 auto;padding:0 14px 40px;font-size:13px}
+.cr-add{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.cr input{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;background:#fff;min-width:0}
+.cr-add input{flex:1 1 150px}
+.cr-link{display:inline-flex;align-items:center;gap:4px;color:var(--sub)}
+.cr-link input{width:150px;height:28px}
+.cr-item{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.cr-item.is-removed{opacity:.6}
+.cr-ava{width:44px;height:44px;border-radius:50%;overflow:hidden;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(150deg,#ffd9c4,#ff6b8b);color:#fff;font-weight:700}
+.cr-ava img{width:100%;height:100%;object-fit:cover}
+.cr-main{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.cr-name{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cr-status{font-size:11px;padding:2px 8px;border-radius:999px;background:#f2f3f5;color:var(--ink-2)}
+.cr-status.active{background:#e7f8ee;color:#117a43}
+.cr-gaps{color:#b42318;font-size:12px}
+.cr-tools{display:flex;gap:6px;flex-wrap:wrap}
+.cr-tools button{height:30px;padding:0 12px;border-radius:999px;background:#f2f3f5;font-size:12px;color:var(--ink-2)}
+.cr-tools button.go{background:#117a43;color:#fff}
+.cr-tools button.danger{color:#b42318}
+.cr-tools button:disabled{opacity:.4;cursor:default}
+.cr-note{color:var(--sub-2);font-size:12px;margin:0 2px 12px}
 .count-label-edit{font-size:10px;color:var(--sub-2)}
 .inline-edit{color:var(--ink-2);font-weight:600}
 .checkout-preview{text-align:left}

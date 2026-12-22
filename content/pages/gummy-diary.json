@@ -1,5 +1,5 @@
 {
-  "price_cents": 4900,
+  "price_cents": null,
   "cover": {
     "kicker": "软糖日记 · 2026",
     "status": "今天在线过",
@@ -31,30 +31,7 @@
   },
   "peers": {
     "title": "其他UP主",
-    "note": "点一下，去她们主页看看",
-    "items": [
-      {
-        "name": "豆包不是沙包",
-        "slug": "slow-days",
-        "avatar": {
-          "file": "slow-days/profile-avatar.jpg"
-        }
-      },
-      {
-        "name": "桃桃汽水",
-        "slug": "peach-soda",
-        "avatar": {
-          "file": "slow-days/peer-peach.jpg"
-        }
-      },
-      {
-        "name": "晚风小鹿",
-        "slug": "evening-deer",
-        "avatar": {
-          "file": "slow-days/peer-deer.jpg"
-        }
-      }
-    ]
+    "note": "点一下，去她们主页看看"
   },
   "offer": {
     "eyebrow": "小门槛",
@@ -76,10 +53,10 @@
   },
   "checkout": {
     "title": "付个门槛，加我微信",
-    "subtitle": "49 块，不是卖课，是筛掉顺手加的",
+    "subtitle": "不是卖课，是筛掉顺手加的",
     "note": "过门不退哦，想清楚呀"
   },
-  "content_price_cents": 2500,
+  "content_price_cents": null,
   "checkout_content": {
     "title": "先解锁付费动态",
     "subtitle": "只解锁上锁的动态，不含微信。",
@@ -104,9 +81,9 @@
       "text": "这组照片犹豫了好久要不要发出来……",
       "hidden_text": "是周末窝在沙发里拍的，阳光特别好，素颜但心情很好的一天。",
       "items": [
-        "01",
         "04",
-        "07"
+        "07",
+        "09"
       ],
       "note": "这条 1,531 人已过（占位符）"
     },
@@ -123,7 +100,7 @@
   "contact": {
     "title": "好啦，二维码在这",
     "subtitle": "备注「已过门槛」，我通过你～",
-    "wechat_id": "gummy_diary",
+    "wechat_id": "",
     "qr": null,
     "notes": "· 加我的时候备注「已过门槛」，不然可能被当成陌生人忽略<br>· 24 小时内通过，超时回来重扫一下就好<br>· 这个页面建议收藏，换号会在这儿同步"
   },

@@ -11,6 +11,23 @@ CREATE TABLE IF NOT EXISTS collection_versions (
     content_hash TEXT NOT NULL,
     PRIMARY KEY (collection_id, version)
 );
+-- Creators (app/creators.py): who has a page, in row order. id = collection_id; version = the one on sale.
+-- source 'file' = listed in collections.json, 'admin' = created or kept only in the admin portal.
+CREATE TABLE IF NOT EXISTS creators (
+    id TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK(status IN ('draft','active','removed')),
+    position INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('file','admin')),
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY(id, version) REFERENCES collection_versions(collection_id, version)
+);
+-- Every link a creator has ever had, so links already shared keep opening the right page.
+CREATE TABLE IF NOT EXISTS creator_slugs (
+    slug TEXT PRIMARY KEY,
+    creator_id TEXT NOT NULL REFERENCES creators(id)
+);
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     csrf_token TEXT NOT NULL,

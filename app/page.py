@@ -20,16 +20,10 @@ from .access import now
 SHORT, LINE, RICH = 40, 200, 3000
 SUPPORT_TEXT = "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。"
 MAX_POSTS, MAX_TAGS = 50, 12
-MAX_PEERS = 12  # other creators shown as a row of avatars on this page
-PEERS_DEFAULT = {"title": "其他UP主", "note": "点一下，去他们主页看看", "items": []}
-PEER_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,79}")  # same shape as a collection slug
+PEERS_DEFAULT = {"title": "其他UP主", "note": "点一下，去他们主页看看"}
 MAX_PAGE_BYTES = 2 * 1024 * 1024  # an admin page save: many posts, any number of pictures each
 MAX_PRICE_CENTS = 100_000_000
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-
-
-def _default_peers() -> dict:
-    return deepcopy(PEERS_DEFAULT)
 
 
 class _RichText(HTMLParser):
@@ -97,7 +91,9 @@ def seed(collection) -> dict:
     items = [item["id"] for item in collection["items"]]
     free, paid = items[:collection["preview_count"]], items[collection["preview_count"]:]
     name = collection.get("creator") or collection["title"]
-    posts = [{"id": "p-free", "time": "", "text": "先看看这几张。", "locked": False, "hidden_text": "", "items": free}]
+    posts = []   # a creator made in the admin portal has no files: its posts are written in the editor
+    if free:
+        posts.append({"id": "p-free", "time": "", "text": "先看看这几张。", "locked": False, "hidden_text": "", "items": free})
     if paid:
         posts.append({"id": "p-paid-1", "time": "", "text": f"还有 {len(paid)} 张，付款后解锁。",
                       "locked": True, "hidden_text": "", "items": paid})
@@ -108,8 +104,8 @@ def seed(collection) -> dict:
         "profile": {"name": name, "handle": "原创图片合集", "bio": escape(collection.get("description") or ""),
                     "tags": [], "avatar": None, "side_button": {"label": "", "icon": None, "image": None},
                     "unlock_label": "解锁", "paid_label": "联系方式"},
-        "peers": _default_peers(),
-        "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>",
+        "peers": dict(PEERS_DEFAULT),
+        "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
                   "desc": "付款后可反复查看和下载，无需注册。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
                   "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
@@ -181,26 +177,11 @@ def previews(content) -> tuple[set, set]:
     return items, media
 
 
-def _peers(value, media_kinds) -> dict:
-    """Other creators on this page: a name, their own page slug (/c/<slug>) and a public avatar."""
+def _peers(value) -> dict:
+    """Heading of the creator row. Who is in it is one shared list (app/creators.py)."""
     peers = value if isinstance(value, dict) else {}
-    items = peers.get("items") or []
-    if not isinstance(items, list) or len(items) > MAX_PEERS:
-        raise ValueError(f"其他UP主最多 {MAX_PEERS} 位。")
-    clean = []
-    for number, item in enumerate(items, 1):
-        if not isinstance(item, dict):
-            raise ValueError(f"第 {number} 位其他UP主的格式不正确。")
-        name = _plain(item.get("name"), 20, f"第 {number} 位UP主的名字")
-        if not name:
-            raise ValueError(f"第 {number} 位其他UP主还没填名字。")
-        slug = _plain(item.get("slug"), 80, f"第 {number} 位UP主的跳转地址").lower()
-        if not PEER_SLUG.fullmatch(slug):
-            raise ValueError(f"第 {number} 位UP主的跳转地址不对：填对方主页链接 /c/ 后面的英文，例如 slow-days。")
-        clean.append({"name": name, "slug": slug,
-                      "avatar": _media(item.get("avatar"), media_kinds, "public", f"第 {number} 位UP主的头像")})
-    return {"title": _plain(peers.get("title"), SHORT, "其他UP主标题") or "其他UP主",
-            "note": _plain(peers.get("note"), SHORT, "其他UP主备注"), "items": clean}
+    return {"title": _plain(peers.get("title"), SHORT, "其他UP主标题") or PEERS_DEFAULT["title"],
+            "note": _plain(peers.get("note"), SHORT, "其他UP主备注")}
 
 
 def validate(content, collection, media_kinds) -> dict:
@@ -210,12 +191,12 @@ def validate(content, collection, media_kinds) -> dict:
     get = lambda key: content.get(key) if isinstance(content.get(key), dict) else {}
     cover, profile, offer, feed, contact, footer, checkout, checkout_content = (get(k) for k in (
         "cover", "profile", "offer", "feed", "contact", "footer", "checkout", "checkout_content"))
-    price = content.get("price_cents")
-    if type(price) is not int or not 1 <= price <= MAX_PRICE_CENTS:
+    price = content.get("price_cents")   # None: not priced yet; only a creator that is not active may stay so
+    if price is not None and (type(price) is not int or not 1 <= price <= MAX_PRICE_CENTS):
         raise ValueError("价格需在 0.01 元到 100 万元之间。")
     # Level 1 ("content": paid posts only) must cost less than level 2 (posts + WeChat); empty = off.
     content_price = content.get("content_price_cents")
-    if content_price is not None and (type(content_price) is not int or not 1 <= content_price < price):
+    if content_price is not None and (price is None or type(content_price) is not int or not 1 <= content_price < price):
         raise ValueError("只解锁内容的价格需低于解锁微信的价格（可留空表示不提供）。")
     tags = profile.get("tags") or []
     if not isinstance(tags, list) or len(tags) > MAX_TAGS:
@@ -256,7 +237,7 @@ def validate(content, collection, media_kinds) -> dict:
                                     "image": _media(side.get("image"), media_kinds, "public", "头像旁按钮弹窗")},
                     "unlock_label": _plain(profile.get("unlock_label"), 12, "头像旁解锁按钮") or "解锁",
                     "paid_label": _plain(profile.get("paid_label"), 12, "付款后头像旁按钮") or "联系方式"},
-        "peers": _peers(content.get("peers"), media_kinds),
+        "peers": _peers(content.get("peers")),
         "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
                   "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
                   "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
@@ -294,9 +275,11 @@ def _still_present(entry, present) -> bool:
     return entry in present
 
 
-def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bool | None = None) -> dict:
+def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bool | None = None,
+               peers=(), for_sale: bool = True) -> dict:
     """What a browser may see: paid text and paid image ids once unlocked (either level);
-    the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``)."""
+    the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``).
+    ``peers`` is the shared creator row; without ``for_sale`` the page offers no purchase."""
     wechat = unlocked if wechat is None else wechat
     view = deepcopy(content)
     present = {item["id"] for item in collection["items"]}
@@ -309,8 +292,8 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
             del post["hidden_text"]
     if not wechat:
         view["contact"] = None
-    if not isinstance(view.get("peers"), dict):   # pages saved before the other-creators row existed
-        view["peers"] = _default_peers()
+    view["peers"] = {**_peers(view.get("peers", PEERS_DEFAULT)), "items": list(peers)}
+    view["for_sale"] = for_sale
     view["payer_count"] = payer_count if view["offer"]["show_count"] else None
     # Free text set by the admin; "{n}" stands for the real number of paid, unrevoked orders.
     view["offer"]["count_text"] = view["offer"].get("count_text", "").replace("{n}", f"{payer_count:,}")
@@ -376,11 +359,6 @@ def media_slots(content):
         for j, item in enumerate(items if isinstance(items, list) else []):
             if isinstance(item, dict):
                 yield ("posts", i, "items", j, "media"), "private" if post.get("locked") is True else "public"
-    peers = content.get("peers") if isinstance(content, dict) else None
-    peer_items = peers.get("items") if isinstance(peers, dict) else None
-    for i, item in enumerate(peer_items if isinstance(peer_items, list) else []):
-        if isinstance(item, dict):
-            yield ("peers", "items", i, "avatar"), "public"
 _EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
 

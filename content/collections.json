@@ -80,33 +80,18 @@
     {
       "id": "peach-soda",
       "slug": "peach-soda",
-      "version": "v1",
+      "version": "v2",
       "title": "桃桃汽水的夏日碎片",
       "subtitle": "汽水味的日常，一点点冒泡。",
       "creator": "桃桃汽水",
       "description": "桃桃汽水的日常碎片合集（演示占位内容）。",
-      "price_cents": 3900,
       "currency": "CNY",
       "preview_count": 3,
       "items": [
         {
-          "id": "03",
-          "file": "images/slow-days-v1/03.svg",
-          "title": "柔软的地平线",
-          "width": 1200,
-          "height": 1500
-        },
-        {
-          "id": "06",
-          "file": "images/slow-days-v1/06.svg",
-          "title": "橄榄色的午后",
-          "width": 1200,
-          "height": 1500
-        },
-        {
-          "id": "09",
-          "file": "images/slow-days-v1/09.svg",
-          "title": "留住最后一束光",
+          "id": "01",
+          "file": "images/slow-days-v1/01.svg",
+          "title": "风穿过石门",
           "width": 1200,
           "height": 1500
         },
@@ -118,9 +103,23 @@
           "height": 1500
         },
         {
-          "id": "05",
-          "file": "images/slow-days-v1/05.svg",
-          "title": "蓝色没有尽头",
+          "id": "03",
+          "file": "images/slow-days-v1/03.svg",
+          "title": "柔软的地平线",
+          "width": 1200,
+          "height": 1500
+        },
+        {
+          "id": "04",
+          "file": "images/slow-days-v1/04.svg",
+          "title": "山谷藏着秘密",
+          "width": 1200,
+          "height": 1500
+        },
+        {
+          "id": "06",
+          "file": "images/slow-days-v1/06.svg",
+          "title": "橄榄色的午后",
           "width": 1200,
           "height": 1500
         },
@@ -136,12 +135,11 @@
     {
       "id": "evening-deer",
       "slug": "evening-deer",
-      "version": "v1",
+      "version": "v2",
       "title": "晚风里的小鹿",
       "subtitle": "傍晚的风，慢慢走。",
       "creator": "晚风小鹿",
       "description": "晚风小鹿的日常碎片合集（演示占位内容）。",
-      "price_cents": 6800,
       "currency": "CNY",
       "preview_count": 3,
       "items": [
@@ -153,16 +151,9 @@
           "height": 1500
         },
         {
-          "id": "04",
-          "file": "images/slow-days-v1/04.svg",
-          "title": "山谷藏着秘密",
-          "width": 1200,
-          "height": 1500
-        },
-        {
-          "id": "07",
-          "file": "images/slow-days-v1/07.svg",
-          "title": "沿着峡谷慢行",
+          "id": "02",
+          "file": "images/slow-days-v1/02.svg",
+          "title": "光落在海岸",
           "width": 1200,
           "height": 1500
         },
@@ -174,9 +165,16 @@
           "height": 1500
         },
         {
-          "id": "06",
-          "file": "images/slow-days-v1/06.svg",
-          "title": "橄榄色的午后",
+          "id": "05",
+          "file": "images/slow-days-v1/05.svg",
+          "title": "蓝色没有尽头",
+          "width": 1200,
+          "height": 1500
+        },
+        {
+          "id": "07",
+          "file": "images/slow-days-v1/07.svg",
+          "title": "沿着峡谷慢行",
           "width": 1200,
           "height": 1500
         },
@@ -192,15 +190,21 @@
     {
       "id": "gummy-diary",
       "slug": "gummy-diary",
-      "version": "v1",
+      "version": "v2",
       "title": "软糖味的双马尾日常",
       "subtitle": "每天一点点软糖味的小日常。",
       "creator": "软糖日记",
       "description": "软糖日记的日常碎片合集（演示占位内容）。",
-      "price_cents": 4900,
       "currency": "CNY",
       "preview_count": 3,
       "items": [
+        {
+          "id": "01",
+          "file": "images/slow-days-v1/01.svg",
+          "title": "风穿过石门",
+          "width": 1200,
+          "height": 1500
+        },
         {
           "id": "02",
           "file": "images/slow-days-v1/02.svg",
@@ -209,23 +213,9 @@
           "height": 1500
         },
         {
-          "id": "05",
-          "file": "images/slow-days-v1/05.svg",
-          "title": "蓝色没有尽头",
-          "width": 1200,
-          "height": 1500
-        },
-        {
-          "id": "08",
-          "file": "images/slow-days-v1/08.svg",
-          "title": "海岸静下来",
-          "width": 1200,
-          "height": 1500
-        },
-        {
-          "id": "01",
-          "file": "images/slow-days-v1/01.svg",
-          "title": "风穿过石门",
+          "id": "03",
+          "file": "images/slow-days-v1/03.svg",
+          "title": "柔软的地平线",
           "width": 1200,
           "height": 1500
         },
@@ -240,6 +230,13 @@
           "id": "07",
           "file": "images/slow-days-v1/07.svg",
           "title": "沿着峡谷慢行",
+          "width": 1200,
+          "height": 1500
+        },
+        {
+          "id": "09",
+          "file": "images/slow-days-v1/09.svg",
+          "title": "留住最后一束光",
           "width": 1200,
           "height": 1500
         }
