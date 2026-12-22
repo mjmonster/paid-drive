@@ -131,6 +131,26 @@
     const dock = $('#dock');
     dock.innerHTML = window.PDPage.dock(state.data.page, ctx);
     dock.hidden = false;
+    updateScrollCue();
+  }
+
+  // Bottom-right "下滑" pill: only on the first screen of the profile page, and gone
+  // once the visitor scrolls down (it returns if they scroll back to the very top).
+  let cueTick = false;
+  function updateScrollCue() {
+    cueTick = false;
+    const cue = $('#scrollCue');
+    if (!cue) return;
+    const onProfile = Boolean(state.data) && !state.returnRecovery
+      && !(state.data.variant === 'b' && state.data.bpage)
+      && (state.data.page?.posts || []).length > 0;
+    cue.hidden = !onProfile;
+    cue.classList.toggle('is-on', onProfile && window.scrollY < 40);
+  }
+  function scheduleScrollCue() {
+    if (cueTick) return;
+    cueTick = true;
+    requestAnimationFrame(updateScrollCue);
   }
 
   // A/B test page B: same URL, same support panel and payment flow, plain price buttons.
@@ -138,10 +158,12 @@
     $('#dock').hidden = true;
     $('#app').innerHTML = window.PDBPage.render(state.data.bpage);
     window.PDBPage.layout($('#app'), state.data.bpage, id => '/page-media/' + encodeURIComponent(id));
+    updateScrollCue();
   }
 
   function renderReturnRecovery() {
     $('#dock').hidden = true;
+    updateScrollCue();
     $('#app').innerHTML = `<div class="phone"><section class="return-recovery">
       <p class="eyebrow">找回购买记录</p><h1>付款后，回到了另一个浏览器？</h1>
       <p>当前浏览器暂未识别到这笔购买。请先回到发起付款时的浏览器，打开原页面查询付款结果。</p>
@@ -429,6 +451,9 @@
     }
     else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); await buyOffer(button); }
     else if (action === 'contact') scrollToContact();
+    else if (action === 'scroll-feed') {
+      $('#app [data-posts]')?.closest('.section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
     else if (action === 'support') { event.preventDefault(); showSupport(); }
     else if (action === 'side-image') showSideImage();
     else if (action === 'pending') showPending();
@@ -494,6 +519,8 @@
     if (event.persisted && state.data) loadCollection({quiet: true}).catch(() => showToast('请刷新页面查看购买状态。', true));
     recheckParked();
   });
+  window.addEventListener('scroll', scheduleScrollCue, {passive: true});
+  window.addEventListener('resize', scheduleScrollCue);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheckParked(); });
 
   async function init() {

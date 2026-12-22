@@ -195,6 +195,16 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 .dock-sub{font-size:10.5px;color:var(--sub-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dock .btn{height:42px;padding:0 18px;font-size:14px;font-weight:600}
 
+/* scroll cue: translucent "swipe down" pill at the bottom-right, fading out once the visitor scrolls */
+.scroll-cue{position:fixed;z-index:55;right:14px;bottom:calc(92px + var(--safe));width:46px;height:58px;border-radius:23px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.8);box-shadow:0 10px 26px rgba(20,22,26,.14);-webkit-backdrop-filter:blur(10px) saturate(160%);backdrop-filter:blur(10px) saturate(160%);color:var(--ink-2);opacity:0;visibility:hidden;transform:translateY(8px);pointer-events:none;transition:opacity .35s ease,transform .35s ease,visibility 0s linear .35s}
+.scroll-cue.is-on{opacity:.82;visibility:visible;transform:none;pointer-events:auto;transition:opacity .35s ease,transform .35s ease,visibility 0s}
+.scroll-cue[hidden]{display:none}
+.scroll-cue svg{width:20px;height:20px}
+.scroll-cue.is-on svg{animation:cueBob 1.6s ease-in-out infinite}
+.scroll-cue span{font-size:10px;line-height:1.2;letter-spacing:.08em;color:var(--ink-2)}
+@keyframes cueBob{0%,100%{transform:translateY(-1px)}50%{transform:translateY(4px)}}
+@media (min-width:640px){.scroll-cue{right:max(14px,calc((100% - 430px) / 2 + 14px))}}
+
 /* dialogs */
 dialog#modal{border:0;padding:0;background:transparent;max-width:none;max-height:none;width:100%;height:100%;margin:0;display:none;align-items:flex-end;justify-content:center}
 dialog#modal[open]{display:flex}
