@@ -128,9 +128,6 @@
     if (state.data.variant === 'b' && state.data.bpage) { renderB(); return; }
     const ctx = context();
     $('#app').innerHTML = window.PDPage.render(state.data.page, ctx);
-    const dock = $('#dock');
-    dock.innerHTML = window.PDPage.dock(state.data.page, ctx);
-    dock.hidden = false;
     updateScrollCue();
   }
 
@@ -155,14 +152,12 @@
 
   // A/B test page B: same URL, same support panel and payment flow, plain price buttons.
   function renderB() {
-    $('#dock').hidden = true;
     $('#app').innerHTML = window.PDBPage.render(state.data.bpage);
     window.PDBPage.layout($('#app'), state.data.bpage, id => '/page-media/' + encodeURIComponent(id));
     updateScrollCue();
   }
 
   function renderReturnRecovery() {
-    $('#dock').hidden = true;
     updateScrollCue();
     $('#app').innerHTML = `<div class="phone"><section class="return-recovery">
       <p class="eyebrow">找回购买记录</p><h1>付款后，回到了另一个浏览器？</h1>
