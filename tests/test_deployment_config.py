@@ -147,6 +147,29 @@ class DeployScriptTests(unittest.TestCase):
             self.assertIn("--force-recreate", recreated[-1])
             self.assertIn("--no-build", recreated[-1])
 
+    def test_update_names_edits_hidden_from_git_before_it_starts(self):
+        """A file marked skip-worktree looks clean in `git status`, then blocks the checkout."""
+        import os, shutil, subprocess
+        if not (shutil.which("bash") and shutil.which("git")):
+            self.skipTest("needs bash and git")
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as root:
+                git = lambda *a: subprocess.run(["git", *a], cwd=root, check=True, capture_output=True)
+                git("init", "-q")
+                Path(root, "Dockerfile").write_text("x")
+                git("add", "Dockerfile")
+                git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+                git("update-index", flag, "Dockerfile")
+                Path(root, "Dockerfile").write_text("edited")
+                Path(root, ".env").write_text("APP_MODE=live\nADMIN_PATH=abcdefgh\n")
+                Path(root, "server-data").mkdir()
+                result = subprocess.run(["bash", str(self.SCRIPT), "update"], capture_output=True, text=True,
+                                        env={**os.environ, "PD_ROOT": root, "PD_DATA": str(Path(root, "server-data")), "SUDO": ""})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("STOP:", result.stderr)
+                self.assertIn("Dockerfile", result.stderr)
+                self.assertNotIn("Backup first", result.stdout)
+
     def test_video_backup_is_separate_and_skips_unfinished_files(self):
         import os, shutil, subprocess, tarfile
         if not shutil.which("bash"):

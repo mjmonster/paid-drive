@@ -231,6 +231,11 @@ cmd_update() {
   [ -e "$DATA" ] || die "not installed yet. Run 'install'."
   check_settings
   [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the checkout has local edits; resolve them (git status), never discard blindly."
+  # Edits hidden with skip-worktree / assume-unchanged pass the check above, then block the checkout.
+  local hidden; hidden="$(git ls-files -v | sed -n 's/^[a-zS] //p')"
+  [ -z "$hidden" ] || die "git was told to ignore local edits in: $hidden
+See them:  git show HEAD:<file> | diff - <file>
+Undo:      git update-index --no-skip-worktree --no-assume-unchanged <file> && git checkout -- <file>"
   say "Backup first"
   cmd_backup
   local old_sha old_image
