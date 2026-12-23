@@ -19,7 +19,8 @@ from app.db import Database
 from app.videos import VideoError, Videos
 from test_app import IsolatedProject
 from test_creators import CreatorHarness
-from test_page_admin import ADMIN, ORIGIN
+from test_image_variants import opened, photo
+from test_page_admin import ADMIN, ORIGIN, PNG
 from test_page_scripts import NODE, run
 
 FFMPEG = shutil.which("ffmpeg") and shutil.which("ffprobe")
@@ -214,7 +215,7 @@ class VideoAccessTests(VideoHarness):
     def test_a_free_video_plays_for_everyone_in_pieces(self):
         video = self.publish(locked=False)
         visitor = self.other_client()
-        self.assertIn({"video": video, "seconds": 1, "playable": True}, self.bootstrap(visitor)["page"]["posts"][0]["items"])
+        self.assertIn({"video": video, "seconds": 1, "cover": 0, "playable": True}, self.bootstrap(visitor)["page"]["posts"][0]["items"])
         whole = visitor.get(f"/video/{video}")
         self.assertEqual((whole.status_code, whole.headers["content-type"], whole.headers["accept-ranges"]), (200, "video/mp4", "bytes"))
         self.assertIn("public", whole.headers["cache-control"])
@@ -229,6 +230,7 @@ class VideoAccessTests(VideoHarness):
         visitor = self.other_client()
         locked = self.bootstrap(visitor)["page"]["posts"][1]
         self.assertEqual((locked["items"], locked["locked_count"]), ([], 3))
+        self.assertEqual(locked["locked_videos"], [2], "the third hidden tile is a video; nothing else is told")
         self.assertNotIn(video, json.dumps(self.bootstrap(visitor)))
         for path in (f"/video/{video}", f"/video/{video}/poster", f"/video/{video}/poster?size=thumb", f"/video/{video}?download=1"):
             for headers in ({}, {"Range": "bytes=0-1"}):
@@ -237,7 +239,7 @@ class VideoAccessTests(VideoHarness):
         self.buy_demo("beta", client=visitor)
         self.assertEqual(visitor.get(f"/video/{video}").status_code, 403, "another page's buyer")
         self.buy_demo(client=visitor)
-        self.assertIn({"video": video, "seconds": 1, "playable": True}, self.bootstrap(visitor)["page"]["posts"][1]["items"])
+        self.assertIn({"video": video, "seconds": 1, "cover": 0, "playable": True}, self.bootstrap(visitor)["page"]["posts"][1]["items"])
         self.assertTrue(visitor.get(f"/video/{video}").headers["cache-control"].startswith("private, max-age="))
         saved = visitor.get(f"/video/{video}", params={"download": "1"})
         self.assertEqual(saved.status_code, 200)
@@ -247,7 +249,7 @@ class VideoAccessTests(VideoHarness):
         video = self.publish(preview=True)
         visitor = self.other_client()
         self.assertEqual(self.bootstrap(visitor)["page"]["posts"][1]["items"],
-                         [{"video": video, "preview": True, "seconds": 1, "playable": False}])
+                         [{"video": video, "preview": True, "seconds": 1, "cover": 0, "playable": False}])
         self.assertEqual(visitor.get(f"/video/{video}/poster").status_code, 200)
         self.assertEqual(visitor.get(f"/video/{video}").status_code, 403)
 
@@ -257,7 +259,7 @@ class VideoAccessTests(VideoHarness):
         self.assertNotIn(video, json.dumps(self.bootstrap(self.other_client())))
         self.assertEqual(self.client.get(f"/video/{video}").status_code, 404)
         self.app.state.videos.convert_next()
-        self.assertEqual(self.status(video), {"status": "ready", "seconds": 1})
+        self.assertEqual(self.status(video), {"status": "ready", "seconds": 1, "cover": 0})
         self.assertIn(video, json.dumps(self.bootstrap(self.other_client())))
 
     def test_a_buyer_can_hand_the_download_to_another_browser_for_a_while(self):
@@ -319,6 +321,33 @@ class VideoUploadTests(VideoHarness):
         self.assertEqual(self.client.get(ADMIN + f"/api/videos/{video}/poster?size=thumb").status_code, 200)
         self.assertEqual(self.other_client().get(ADMIN + f"/api/videos/{video}").status_code, 401)
 
+    def cover(self, video, body, csrf=None, client=None):
+        return (client or self.client).post(ADMIN + f"/api/videos/{video}/poster", content=body,
+                                            headers={"X-CSRF-Token": csrf or self.csrf, **ORIGIN})
+
+    def test_the_admin_can_replace_the_cover_and_browsers_see_the_new_one(self):
+        video = self.publish(preview=True)
+        visitor = self.other_client()
+        before = visitor.get(f"/video/{video}/poster?size=thumb").content
+        response = self.cover(video, photo(900, 1600))
+        self.assertEqual((response.status_code, response.json()), (200, {"cover": 1}), response.text)
+        # Covers are cached for a year, so a new one needs a new address.
+        self.assertEqual(self.bootstrap(visitor)["page"]["posts"][1]["items"][0]["cover"], 1)
+        self.assertEqual(self.status(video)["cover"], 1)
+        after = visitor.get(f"/video/{video}/poster?v=1&size=thumb")
+        self.assertNotEqual(after.content, before)
+        self.assertEqual(opened(after).size, (405, 720))
+        self.assertEqual(self.cover(video, photo(300, 300)).json(), {"cover": 2})
+
+    def test_a_cover_must_be_a_picture_up_to_4_mb_from_the_admin(self):
+        video = self.publish()
+        for body, code in ((b"nope", 415), (PNG, 415), (b"\xff\xd8\xff" + b"x" * 4 * 1024 * 1024, 413)):
+            self.assertEqual(self.cover(video, body).status_code, code)
+        self.assertEqual(self.cover(video, photo(90, 90), csrf="wrong").status_code, 403)
+        self.assertEqual(self.cover(video, photo(90, 90), client=self.other_client()).status_code, 401)
+        self.assertEqual(self.cover("missing", photo(90, 90)).status_code, 404)
+        self.assertEqual(self.status(video)["cover"], 0)
+
     def test_the_running_app_converts_uploads_by_itself(self):
         self.start_app(replace(self.settings, run_background_jobs=True, mail_mode="disabled"))
         self.csrf = self.login()
@@ -341,7 +370,7 @@ class VideoPageTests(VideoHarness):
       const player = Object.assign(b.find('video'), {log: [], play() { this.log.push('play'); return Promise.resolve(); },
         pause() { this.log.push('pause'); }, removeAttribute(n) { this.log.push('drop ' + n); }, load() { this.log.push('load'); }});
       const picture = {dataset: {src: '/media/alpha/v1/image-1', title: ''}};
-      const film = {dataset: {src: '/video/' + data.video, title: '', video: '1'}};
+      const film = {dataset: {src: '/video/' + data.video, title: '', video: '1', poster: `/video/${data.video}/poster`}};
       const modal = () => b.find('#modalContent').innerHTML;
       // The stub's click makes its own button, which the page treats as the first tile.
       const open = tile => { document.querySelectorAll = () => tile === film ? [film, picture] : [picture, film];
@@ -359,6 +388,28 @@ class VideoPageTests(VideoHarness):
         self.assertRegex(html, rf'<img src="/video/{video}/poster\?size=thumb"[^>]*loading="lazy"')
         self.assertIn("0:01", html)
         self.assertNotRegex(html, rf'\ssrc="/video/{video}"')
+
+    def test_videos_are_tagged_and_pictures_are_not_even_while_locked(self):
+        video = self.publish()
+        tag = '<span class="video-tag">'
+        html = self.page("return html;", video)
+        grid = html[html.index("grid-locked"):]
+        tiles = grid[:grid.index("locked-mask")].split('<div class="ph ')[1:]
+        self.assertEqual([tag in t for t in tiles], [False, False, True])
+        buyer = self.other_client()
+        self.buy_demo(client=buyer)
+        tiles = self.page("return html;", video, buyer).split('<button class="ph ')[1:]
+        self.assertEqual([tag in t for t in tiles], [f"/video/{video}" in t for t in tiles])
+        self.assertEqual(sum(tag in t for t in tiles), 1)
+
+    def test_a_replaced_cover_is_used_in_the_tile_and_the_player(self):
+        video = self.publish(locked=False)
+        self.client.post(ADMIN + f"/api/videos/{video}/poster", content=photo(90, 90), headers={"X-CSRF-Token": self.csrf, **ORIGIN})
+        html = self.page("return html;", video)
+        self.assertIn(f'src="/video/{video}/poster?v=1&amp;size=thumb"', html)
+        self.assertIn(f'data-poster="/video/{video}/poster?v=1"', html)
+        opened_html = self.page("film.dataset.poster = `/video/${data.video}/poster?v=1`; await open(film); return modal();", video)
+        self.assertIn(f'poster="/video/{video}/poster?v=1&amp;size=display"', opened_html)
 
     def test_tapping_plays_it_and_closing_stops_the_loading(self):
         video = self.publish(locked=False)
@@ -457,6 +508,22 @@ class VideoEditorTests(VideoHarness):
                                      file=file, seconds=seconds)
                 self.assertEqual(result["sent"], 0)
                 self.assertRegex(result["message"], "200 MB|60 秒")
+
+    def test_the_cover_button_sends_the_picture_and_shows_it_at_once(self):
+        video = self.publish()
+        result = self.editor("""
+          const before = app();
+          replies[`POST ${data.base}/api/videos/${data.video}/poster`] = {cover: 1};
+          b.serve(replies);
+          const json = JSON.parse; JSON.parse = v => typeof v === 'string' ? json(v) : v;   // the stub parses every body; this one is a file
+          b.find('#fileInput').click = () => {};
+          await b.click('edit', {edit: 'video-cover', video: data.video});
+          await b.fire(b.find('#fileInput'), 'change', {target: {files: [{name: 'c.jpg', size: 10, type: 'image/jpeg'}]}});
+          return {before, after: app(), dirty: !b.find('#saveBtn').disabled};
+        """, video=video)
+        self.assertNotIn("poster?v=1", result["before"])
+        self.assertIn(f"{ADMIN}/api/videos/{video}/poster?v=1", result["after"])
+        self.assertFalse(result["dirty"], "the cover is live at once; there is nothing to save")
 
     def test_upload_shows_progress_then_the_tile_waits_for_the_conversion(self):
         result = self.editor("""

@@ -197,6 +197,8 @@ window.PDPage = (() => {
     const id = entry && typeof entry === 'object' ? entry.item : entry;
     return {url: ctx.itemUrl(id), title: (ctx.item(id) || {}).title || ''};
   }
+  // Says "this is a video" at a glance, on covers and on locked tiles alike.
+  const videoTag = '<span class="video-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2.5"/><path d="m15 11 6-3.5v9L15 13z"/></svg>视频</span>';
   const clock = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   // An uploaded video: {video: id, seconds, playable} (the editor adds status). The page only ever
   // loads its poster; the video itself is fetched when the lightbox plays it (app.js).
@@ -205,8 +207,9 @@ window.PDPage = (() => {
     if (entry.status && entry.status !== 'ready') return `<div class="ph video-wait" ${at}>${entry.status === 'failed' ? '转换失败' : '处理中…'}</div>`;
     const url = ctx.videoUrl(entry.video);
     const badge = ctx.editing && entry.preview ? '<span class="preview-badge">仅封面</span>' : '';
-    const inside = `<img src="${esc(sized(url + '/poster', 'thumb'))}" alt="" loading="lazy" decoding="async"><span class="video-play">${play}</span><span class="video-time">${clock(entry.seconds)}</span>${badge}`;
-    if (entry.playable) return `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="" data-video="1" ${at} aria-label="播放视频">${inside}</${btn(ctx)}>`;
+    const poster = url + '/poster' + (entry.cover ? '?v=' + entry.cover : '');   // a replaced cover gets a new address
+    const inside = `<img src="${esc(sized(poster, 'thumb'))}" alt="" loading="lazy" decoding="async"><span class="video-play">${play}</span>${videoTag}<span class="video-time">${clock(entry.seconds)}</span>${badge}`;
+    if (entry.playable) return `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="" data-video="1" data-poster="${esc(poster)}" ${at} aria-label="播放视频">${inside}</${btn(ctx)}>`;
     return sells(v, ctx) ? `<button class="ph has-img" type="button" ${at} aria-label="解锁后观看视频" data-action="purchase" data-tier="${contentTier(v)}">${inside}</button>`
       : `<div class="ph has-img" ${at}>${inside}</div>`;
   }
@@ -222,11 +225,11 @@ window.PDPage = (() => {
   }
 
   // At most 9 lock tiles; the last one says how many more are hidden.
-  function lockedTiles(n) {
+  function lockedTiles(n, videos = []) {
     const shown = Math.min(n, 9);
     const tiles = Array.from({length: shown}, (_, i) => {
       const more = i === shown - 1 && n > shown ? `<span class="ph-more">+${n - shown + 1}</span>` : lock;
-      return `<div class="ph ph-${'abcdef'[i % 6]}" aria-hidden="true">${more}</div>`;
+      return `<div class="ph ph-${'abcdef'[i % 6]}" aria-hidden="true">${more}${videos.includes(i) ? videoTag : ''}</div>`;
     }).join('');
     const cols = n === 1 ? 1 : (n === 2 || n === 4) ? 2 : 3;
     return n ? `<div class="grid grid-${cols} grid-locked">${tiles}</div>` : '';
@@ -243,7 +246,7 @@ window.PDPage = (() => {
       if (p.locked && ctx.editing) paid += `<p class="lock-note-edit">锁上时按钮下的小字：${text('span', 'inline-edit', `posts.${i}.note`, p.note, {placeholder: '可留空'})}</p>`;
     } else {
       // Previews the admin marked are shown; the rest stay behind the lock.
-      paid = grid(p.items || [], ctx, i, v) + `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
+      paid = grid(p.items || [], ctx, i, v) + `<div class="locked">${lockedTiles(p.locked_count || 0, p.locked_videos)}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
     return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
   }

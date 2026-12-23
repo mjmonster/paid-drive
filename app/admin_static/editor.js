@@ -193,7 +193,10 @@
       view.contact = null;
       for (const post of view.posts) if (post.locked) {
         const shown = post.items.filter(isPreview);   // mirrors the server's for_viewer
-        post.locked_count = post.items.length - shown.length; post.items = shown; delete post.hidden_text;
+        const hidden = post.items.filter(entry => !isPreview(entry));
+        post.locked_count = hidden.length;
+        post.locked_videos = hidden.flatMap((entry, i) => entry.video ? [i] : []);
+        post.items = shown; delete post.hidden_text;
       }
     }
     return view;
@@ -331,7 +334,7 @@
       const video = post.items[Number(tj)]?.video;
       const status = state.data.videos[video]?.status;
       const first = !video ? `<button type="button" data-edit="replace-image" data-i="${pi}" data-j="${tj}">换图</button>`
-        : status === 'ready' ? `<a href="${esc(BASE + '/api/videos/' + video)}" target="_blank" rel="noopener">播放</a>`
+        : status === 'ready' ? `<a href="${esc(BASE + '/api/videos/' + video)}" target="_blank" rel="noopener">播放</a><button type="button" data-edit="video-cover" data-video="${esc(video)}">换封面</button>`
         : status === 'failed' ? `<button type="button" data-edit="retry-video" data-video="${esc(video)}">重试</button>` : '';
       tools.innerHTML = `${first}<button type="button" data-edit="remove-image" data-i="${pi}" data-j="${tj}">移除</button>${previewBtn}`;
       tile.classList.add('media-slot');
@@ -440,6 +443,7 @@
       return;
     }
     if (action === 'add-video') { openVideoWindow(i); return; }
+    if (action === 'video-cover') { chooseFiles({cover: target.dataset.video}); return; }
     if (action === 'retry-video') {
       try {
         await api('/api/videos/' + encodeURIComponent(target.dataset.video) + '/retry', {method: 'POST'});
@@ -504,6 +508,7 @@
     const slot = state.uploadSlot;
     let files = [...event.target.files];
     if (!files.length || !slot) return;
+    if (slot.cover) { await replaceCover(slot.cover, files[0]); return; }
     const post = slot.post === undefined ? null : state.content.posts[slot.post];
     toast('正在上传…');
     let done = 0;
@@ -606,6 +611,17 @@
       toast('已上传，正在转换。记得保存。');
     } catch (error) { uploading(false); videoMessage(error.message, true); }
   });
+  // Unlike page edits this is live at once: a cover belongs to the video, not to the page's text.
+  async function replaceCover(id, file) {
+    try {
+      if (file.size > 4 * 1024 * 1024) throw new Error('图片不能超过 4 MB。');
+      toast('正在上传封面…');
+      const {cover} = await api('/api/videos/' + encodeURIComponent(id) + '/poster', {method: 'POST', raw: file, contentType: file.type});
+      state.data.videos[id].cover = cover;
+      draw();
+      toast('封面已更换，立即生效，无需保存。');
+    } catch (error) { toast(error.message, true); }
+  }
   // Ask every few seconds while something is converting. Redrawing would take the caret away
   // from someone typing, so it waits until they are done.
   let videoTimer = null;

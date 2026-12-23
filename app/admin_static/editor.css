@@ -156,4 +156,6 @@ body.admin{padding-top:0;padding-bottom:60px}
 .video-dialog #videoMessage.error{color:#c0392b}
 .video-dialog progress{width:100%;margin-bottom:8px}
 .video-actions{display:flex;justify-content:flex-end;gap:8px}
+.ph.media-slot .media-bar{flex-wrap:wrap;justify-content:flex-end;left:4px}
+.ph.media-slot .media-bar a{height:20px;padding:0 7px;font-size:10px;line-height:20px}
 .editing .video-time{right:auto;left:6px}
