@@ -6,7 +6,8 @@
 #   scripts/deploy.sh https     nginx site + certificate + renewal hook; opens the site
 #   scripts/deploy.sh update    backup, pull main, build, test, restart; auto-rollback on failure
 #                               (already current: restarts anyway, so .env edits apply)
-#   scripts/deploy.sh backup    consistent SQLite + content archive
+#   scripts/deploy.sh backup    consistent SQLite + content archive (no videos)
+#   scripts/deploy.sh backup-videos   the converted videos, as one archive
 #   scripts/deploy.sh status    container, health, recent logs and orders
 #
 # A server installed before this script existed updates once with:
@@ -192,6 +193,16 @@ cmd_backup() {
   echo "Backup: $DATA/data/backups/$name  (source $(git rev-parse --short HEAD))"
 }
 
+# Videos never change once converted, so they stay out of the archive made before every update.
+cmd_backup_videos() {
+  local name
+  $SUDO test -d "$DATA/data/videos" || die "no videos uploaded yet."
+  name="paiddrive-videos-$(date -u +%Y%m%dT%H%M%SZ).tar"
+  $SUDO tar --exclude='*.part' --exclude='*.source' -cf "$DATA/data/backups/$name" -C "$DATA/data" videos
+  $SUDO chmod 600 "$DATA/data/backups/$name"
+  echo "Videos: $DATA/data/backups/$name  (copy it off the server, then delete it here: it takes as much disk as the videos)"
+}
+
 # Settings a release needs, checked before anything changes on the server.
 check_settings() {
   local pay; pay="$(env_get ZPAY_PAY_TYPE)"
@@ -265,6 +276,7 @@ case "${1:-}" in
   https) cmd_https ;;
   update) cmd_update ;;
   backup) cmd_backup ;;
+  backup-videos) cmd_backup_videos ;;
   status) cmd_status ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

@@ -72,6 +72,10 @@ previous file is put back and nothing is reloaded. Then check the other sites:
 curl -I https://dolphincoder.cn/ https://132855.cn/ https://soccer.dolphincoder.cn/matches
 ```
 
+The same command is needed once after the release that adds **videos**: it raises
+the upload limit to 200 MB on the video path only, and holds each playing video
+to 1.3 Mbps so that two viewers fit in the server's 3 Mbps.
+
 ### A4. Replace the placeholders
 
 Open `https://drive.dolphincoder.cn/<ADMIN_PATH>` and log in. Replace the
@@ -186,6 +190,7 @@ an IP allowlist or a single fixed callback address. The notify URL is
 scripts/deploy.sh update    # backup → pull main → build → test → restart; rolls back by itself on failure.
                             # Already current? It still restarts, so .env edits take effect.
 scripts/deploy.sh backup    # archive in /var/lib/paiddrive/data/backups/; copy it off the server
+scripts/deploy.sh backup-videos  # uploaded videos, kept out of the archives above; same folder
 scripts/deploy.sh status    # container, health, recent log lines, latest orders
 ```
 
@@ -212,6 +217,15 @@ sudo docker compose logs paid-drive | grep "payments .*<order number>"   # the s
 | `notify accepted` / `check accepted` | settled; the buyer's page unlocks on its next refresh |
 
 Callbacks that name no real order (forged or mistyped) appear only in `docker compose logs`, never in the database.
+
+**Videos** live in `/var/lib/paiddrive/data/videos` (about 4 MB per 30 seconds).
+To restore, unpack a `backup-videos` archive in `/var/lib/paiddrive/data/` and
+`chown -R 10001:10001` the folder, together with a database backup at least as new.
+A tile that says 转换失败 has a 重试 button; the reason is in
+`sudo docker compose logs paid-drive | grep "could not be converted"`.
+If viewers report buffering, the line is full: raise the bandwidth in the Tencent
+console, or move the videos to object storage (only `app/videos.py` and the
+`/video/` routes know where they are).
 
 **Changed `.env`** (`APP_MODE`, the admin password, ZPay settings)? Run
 `scripts/deploy.sh update`. The app reads `.env` only when it starts, and `update`

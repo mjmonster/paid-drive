@@ -228,7 +228,7 @@ form .btn-block{margin-top:14px}
 /* lightbox + side image */
 dialog#modal.lightbox::backdrop{background:rgba(12,13,16,.9)}
 dialog#modal.lightbox{align-items:center}
-.lightbox-shell{width:min(100%,720px);padding:12px;color:#fff}
+.lightbox-shell{width:min(100%,720px);margin:0 auto;padding:12px;color:#fff}
 .lightbox-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 4px 10px;position:relative}
 .lightbox-head h3{font-size:14px;font-weight:500;outline:none}
 .lightbox-head .modal-x{position:static;background:rgba(255,255,255,.14);color:#fff}
@@ -270,3 +270,10 @@ dialog#modal.lightbox{align-items:center}
 .bpage .b-support a{all:revert}
 .grid-locked .ph-more{font-size:20px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
 .preview-badge{position:absolute;left:6px;top:6px;background:#1677ff;color:#fff;font-size:11px;padding:1px 6px;border-radius:8px}
+/* videos in posts */
+.video-play{position:absolute;inset:0;margin:auto;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center}
+.video-play svg{width:22px;height:22px;fill:#fff;stroke:none}
+.video-time{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;line-height:1;padding:3px 5px;border-radius:5px}
+.video-wait{font-size:13px;color:#5b6370}
+.lightbox-stage video{display:block;max-width:100%;max-height:72vh;border-radius:10px;background:#000}
+.video-link{font-size:12px;word-break:break-all;background:rgba(127,127,127,.12);border-radius:8px;padding:10px;margin:0 0 12px;user-select:all;-webkit-user-select:all}

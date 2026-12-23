@@ -37,12 +37,15 @@ def main():
         return
     if args.command == "export-page":
         from .catalog import Catalog
-        from .page import export_seed
+        from .page import export_seed, load
         collection = Catalog(settings.content_root, db).for_slug(args.slug)
         if not collection:
             parser.error("No collection with that slug")
         with db.connection() as con:
+            videos = sum("video" in item for post in load(con, collection)["posts"] for item in post["items"] if isinstance(item, dict))
             print("Wrote", export_seed(con, collection, settings.content_root))
+            if videos:
+                print(f"Left out {videos} video(s): starting pages hold pictures only.")
         return
     if args.command in {"create-admin", "set-password"}:
         if args.password_stdin:

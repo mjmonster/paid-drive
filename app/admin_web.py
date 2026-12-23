@@ -5,6 +5,7 @@ Every route lives under ``settings.admin_path`` (an unguessable segment from
 exist. The admin cookie is scoped to that path, so browsers never send it to
 the public site, and buyer sessions grant nothing here.
 """
+import asyncio
 import hmac
 from pathlib import Path
 import uuid
@@ -13,9 +14,10 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, bpage, creators, experiments, page as pages, stats
+from . import auth, bpage, creators, experiments, page as pages, stats, videos as video_rules
 from .access import audit, now
 from .variants import Size
+from .videos import VideoError
 
 ADMIN_STATIC = Path(__file__).resolve().parent / "admin_static"
 COOKIE = "paiddrive_admin"
@@ -57,7 +59,8 @@ class CreatorOrder(BaseModel):
     ids: list[str]
 
 
-def register(application, *, settings, db, catalog, variants, limit, check_origin):
+def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
+             limit, check_origin):
     base = settings.admin_path
     if not base:
         return
@@ -159,7 +162,7 @@ def register(application, *, settings, db, catalog, variants, limit, check_origi
                                "status": collection["status"], "public": creators.visible(collection["status"], settings.app_mode),
                                "title": collection["title"], "currency": collection["currency"],
                                "preview_count": collection["preview_count"], "items": items},
-                "collections": choices()}
+                "videos": video_states(collection["id"]), "video_limits": video_rules.LIMITS, "collections": choices()}
 
     @application.get(base + "/api/creators", include_in_schema=False)
     def list_creators(request: Request):
@@ -220,7 +223,8 @@ def register(application, *, settings, db, catalog, variants, limit, check_origi
         collection = collection_for(slug)
         with db.transaction() as con:
             try:
-                clean = pages.validate(payload.content, collection, pages.media_kinds(con, collection["id"]))
+                clean = pages.validate(payload.content, collection, pages.media_kinds(con, collection["id"]),
+                                       videos.kinds(con, collection["id"]))
             except ValueError as error:
                 raise HTTPException(422, str(error)) from None
             if clean["price_cents"] is None and creators.status(con, collection["id"]) == "active":
@@ -287,6 +291,56 @@ def register(application, *, settings, db, catalog, variants, limit, check_origi
             con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)",
                         (media_id, collection["id"], kind, mime, data, now()))
         return {"id": media_id, "kind": kind, "url": f"{base}/api/page-media/{media_id}"}
+
+    @application.post(base + "/api/videos", include_in_schema=False)
+    async def upload_video(request: Request, slug: str | None = None, kind: str = "public"):
+        """Streams to disk (never held in memory), then queues the conversion."""
+        current_admin(request, write=True)
+        limit("admin-video:" + client_ip(request), 60, 3600)
+        if kind not in {"public", "private"}:
+            raise HTTPException(422, "视频类型不正确。")
+        collection = collection_for(slug)
+        announced = request.headers.get("content-length", "")
+        try:
+            videos.check_room(int(announced) if announced.isdigit() else 0)
+            with videos.incoming() as upload:
+                received = 0
+                async for chunk in request.stream():
+                    received += len(chunk)
+                    if received > video_rules.MAX_BYTES:   # sent without a length, or lied about it
+                        videos.check_room(received)
+                    upload.write(chunk)
+                video_id = await asyncio.to_thread(videos.add, upload, collection["id"], kind)
+        except VideoError as error:
+            raise HTTPException(error.status, str(error)) from None
+        return {"id": video_id, "kind": kind}
+
+    def video_states(collection_id):
+        with db.connection() as con:
+            return {v["id"]: {"status": v["status"], "seconds": v["seconds"]} for v in videos.for_collection(con, collection_id)}
+
+    @application.get(base + "/api/videos", include_in_schema=False)
+    def list_videos(request: Request, slug: str | None = None):
+        current_admin(request)
+        return {"videos": video_states(collection_for(slug)["id"])}
+
+    @application.post(base + "/api/videos/{video_id}/retry", include_in_schema=False)
+    def retry_video(video_id: str, request: Request):
+        current_admin(request, write=True)
+        if not videos.retry(video_id):
+            raise HTTPException(409, "这个视频不需要重试。")
+        return {"ok": True}
+
+    @application.get(base + "/api/videos/{video_id}", include_in_schema=False)
+    def admin_video(video_id: str, request: Request):
+        current_admin(request)
+        converted_video(video_id)
+        return FileResponse(videos.file(video_id), media_type="video/mp4")
+
+    @application.get(base + "/api/videos/{video_id}/poster", include_in_schema=False)
+    def admin_poster(video_id: str, request: Request, size: Size | None = None):
+        current_admin(request)
+        return poster_response(converted_video(video_id), size, {})
 
     @application.get(base + "/api/page-media/{media_id}", include_in_schema=False)
     def admin_media(media_id: str, request: Request, size: Size | None = None):

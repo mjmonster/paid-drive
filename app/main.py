@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 import hmac
 import json
+import logging
 import mimetypes
 from pathlib import Path
 from typing import Literal
@@ -19,8 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
 from . import admin_web, auth, bpage, creators, experiments, page as pages, stats
-from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, normalize_email,
-                     now, order_payload, session_purchase, token_hash)
+from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
+                     now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
 from .config import BASE_DIR, Settings
 from .db import Database
@@ -28,8 +29,10 @@ from .mail import process_mail_jobs
 from .payment_log import PaymentLog
 from .payments import PaymentError, ZPay, money_text
 from .variants import ImageVariants, Size
+from .videos import Videos
 
 STATIC = BASE_DIR / "app/static"
+VIDEO_LINK_SECONDS = 30 * 60
 
 
 def cache_for_a_year(public: bool) -> dict:
@@ -80,6 +83,7 @@ def create_app(settings: Settings | None = None):
     catalog = Catalog(settings.content_root, db)
     # A disposable cache: it lives beside the database, outside backups and content.
     variants = ImageVariants(settings.database_path.parent / "variants")
+    videos = Videos(settings.database_path.parent / "videos", db)
     for collection in catalog.all_current():
         try:
             pages.import_seed(db, collection, settings.content_root)
@@ -94,13 +98,28 @@ def create_app(settings: Settings | None = None):
             await asyncio.to_thread(process_mail_jobs, db, settings)
             await asyncio.sleep(3)
 
+    async def video_worker():
+        while True:
+            try:
+                worked = await asyncio.to_thread(videos.convert_next)
+            except Exception:   # e.g. a locked database: the queue must outlive one bad moment
+                logging.getLogger("paiddrive.videos").exception("video worker")
+                worked = False
+            if not worked:
+                await asyncio.sleep(2)
+
     @asynccontextmanager
     async def lifespan(application):
-        worker = asyncio.create_task(mail_worker()) if settings.run_background_jobs and settings.email_enabled else None
+        workers = []
+        if settings.run_background_jobs:
+            workers.append(asyncio.create_task(video_worker()))
+            if settings.email_enabled:
+                workers.append(asyncio.create_task(mail_worker()))
         try:
             yield
         finally:
-            if worker:
+            videos.stop()
+            for worker in workers:
                 worker.cancel()
                 with suppress(asyncio.CancelledError):
                     await worker
@@ -110,6 +129,7 @@ def create_app(settings: Settings | None = None):
     application.state.db = db
     application.state.catalog = catalog
     application.state.gateway = gateway
+    application.state.videos = videos
 
     def new_session(con):
         raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -218,6 +238,8 @@ def create_app(settings: Settings | None = None):
         body_limit = 16384
         if in_admin and path.endswith("/api/uploads"):
             body_limit = pages.MAX_UPLOAD_BYTES
+        elif in_admin and path.endswith("/api/videos"):
+            body_limit = float("inf")   # the route checks the login first, then counts the bytes as they arrive
         elif in_admin and request.method == "PUT":
             body_limit = pages.MAX_PAGE_BYTES   # page saves: posts may hold any number of pictures
         if request.headers.get("content-length", "0").isdigit() and int(request.headers.get("content-length", "0")) > body_limit:
@@ -233,7 +255,7 @@ def create_app(settings: Settings | None = None):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if settings.app_mode == "live":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' sdk.51.la 'sha256-Pg0NPevH4KohtqrZK3iz7boHOpnaPxRh5yL18bDsX+Y='; style-src 'self'; img-src 'self' data: *.51.la; font-src 'self'; connect-src 'self' *.51.la; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' sdk.51.la 'sha256-Pg0NPevH4KohtqrZK3iz7boHOpnaPxRh5yL18bDsX+Y='; style-src 'self'; img-src 'self' data: *.51.la; media-src 'self' blob:; font-src 'self'; connect-src 'self' *.51.la; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if not path.startswith("/assets/"):
             # Routes that serve fixed images set their own policy; errors never do.
             response.headers.setdefault("Cache-Control", "private, no-store")
@@ -286,6 +308,7 @@ def create_app(settings: Settings | None = None):
             payers = pages.payer_count(con, current["id"], settings.app_mode)
             level = access_level(con, request.state.sid, current["id"], settings.app_mode) if purchase else None
             peers = creators.row(con, settings.app_mode, current["id"])
+            ready_videos = videos.ready(con, current["id"])
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
@@ -312,7 +335,7 @@ def create_app(settings: Settings | None = None):
                        "level": level},
             "latest_order": public_order(latest) if latest else None,
             "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat",
-                                     peers=peers, for_sale=for_sale),
+                                     peers=peers, for_sale=for_sale, videos=ready_videos),
             "variant": variant, "bpage": b_view,
         }
 
@@ -607,7 +630,61 @@ def create_app(settings: Settings | None = None):
         return Response(data(), media_type=row["mime"],
                         headers={**headers, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
 
-    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, limit=limit,
+    def converted_video(video_id):
+        video = videos.get(video_id)
+        if not video or video["status"] != "ready":
+            raise HTTPException(404, "未找到这个视频。")
+        if not videos.file(video_id).is_file():
+            raise HTTPException(410, "视频暂不可用，请联系微信客服。")
+        return video
+
+    def video_unlocked(con, video, sid):
+        return video["kind"] == "public" or access_level(con, sid, video["collection_id"], settings.app_mode) is not None
+
+    @application.get("/video/{video_id}")
+    def video_file(video_id: str, request: Request, download: bool = False, token: str | None = None):
+        """The video itself, whole or in pieces (Range), for playing and for downloading."""
+        video = converted_video(video_id)
+        with db.connection() as con:
+            by_link = bool(token) and len(token) <= 128 and video_link_valid(con, settings.app_mode, token, video)
+            if not by_link and not video_unlocked(con, video, request.state.sid):
+                raise HTTPException(403, "链接已过期，请回到原页面重新获取。" if token else "购买后即可观看。")
+        download = download or by_link
+        return FileResponse(videos.file(video_id), media_type="video/mp4", filename=f"video-{video_id[:8]}.mp4" if download else None,
+                            headers={} if download else cache_for_a_year(public=video["kind"] == "public"))
+
+    @application.get("/video/{video_id}/poster")
+    def video_poster(video_id: str, request: Request, size: Size | None = None):
+        video = converted_video(video_id)
+        with db.connection() as con:
+            allowed = video_unlocked(con, video, request.state.sid)
+            if not allowed:   # the admin may show a locked video's poster as a preview
+                collection = catalog.get(video["collection_id"])
+                allowed = bool(collection) and video_id in pages.previews(pages.load(con, collection))[1]
+        if not allowed:
+            raise HTTPException(403, "购买后即可查看。")
+        return poster_response(video, size, cache_for_a_year(public=video["kind"] == "public"))
+
+    def poster_response(video, size, headers):
+        poster = videos.poster(video["id"])
+        copy = variants.get("video-" + video["id"], size, poster.read_bytes) if size else None
+        return FileResponse(copy or poster, media_type="image/webp" if copy else "image/jpeg", headers=headers)
+
+    @application.post("/api/videos/{video_id}/link")
+    def video_link(video_id: str, request: Request):
+        """A buyer's download link that works in another browser for 30 minutes (see issue_video_link)."""
+        check_csrf(request)
+        limit("video-link:" + request.state.sid, 60, 3600)
+        video = converted_video(video_id)
+        purchase = my_purchase(request.state.sid, collection_id=video["collection_id"])
+        if not purchase:
+            raise HTTPException(403, "购买后即可下载。")
+        with db.transaction() as con:
+            token = issue_video_link(con, settings.app_mode, purchase["id"], video_id, VIDEO_LINK_SECONDS)
+        return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
+
+    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
+                       converted_video=converted_video, poster_response=poster_response, limit=limit,
                        check_origin=check_origin)
 
     @application.get("/support-qr")
