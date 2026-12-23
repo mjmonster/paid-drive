@@ -334,7 +334,7 @@
       const video = post.items[Number(tj)]?.video;
       const status = state.data.videos[video]?.status;
       const first = !video ? `<button type="button" data-edit="replace-image" data-i="${pi}" data-j="${tj}">换图</button>`
-        : status === 'ready' ? `<a href="${esc(BASE + '/api/videos/' + video)}" target="_blank" rel="noopener">播放</a><button type="button" data-edit="video-cover" data-video="${esc(video)}">换封面</button>`
+        : status === 'ready' ? `<a href="${esc(BASE + '/api/videos/' + video)}" target="_blank" rel="noopener">播放</a><button type="button" data-edit="toggle-cover" data-video="${esc(video)}">${state.data.videos[video].cover == null ? '显示封面' : '隐藏封面'}</button><button type="button" data-edit="video-cover" data-video="${esc(video)}">换封面</button>`
         : status === 'failed' ? `<button type="button" data-edit="retry-video" data-video="${esc(video)}">重试</button>` : '';
       tools.innerHTML = `${first}<button type="button" data-edit="remove-image" data-i="${pi}" data-j="${tj}">移除</button>${previewBtn}`;
       tile.classList.add('media-slot');
@@ -444,6 +444,16 @@
     }
     if (action === 'add-video') { openVideoWindow(i); return; }
     if (action === 'video-cover') { chooseFiles({cover: target.dataset.video}); return; }
+    if (action === 'toggle-cover') {
+      const video = state.data.videos[target.dataset.video];
+      try {
+        const {cover} = await api('/api/videos/' + encodeURIComponent(target.dataset.video) + '/cover', {method: 'PUT', body: {show: video.cover == null}});
+        video.cover = cover;
+        draw();
+        toast(cover == null ? '封面已隐藏，访客只看到模糊背景。立即生效，无需保存。' : '封面已显示。立即生效，无需保存。');
+      } catch (error) { toast(error.message, true); }
+      return;
+    }
     if (action === 'retry-video') {
       try {
         await api('/api/videos/' + encodeURIComponent(target.dataset.video) + '/retry', {method: 'POST'});

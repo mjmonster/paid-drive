@@ -29,7 +29,7 @@ from .mail import process_mail_jobs
 from .payment_log import PaymentLog
 from .payments import PaymentError, ZPay, money_text
 from .variants import ImageVariants, Size
-from .videos import Videos
+from .videos import Videos, cover_number
 
 STATIC = BASE_DIR / "app/static"
 VIDEO_LINK_SECONDS = 30 * 60
@@ -654,7 +654,7 @@ def create_app(settings: Settings | None = None):
                             headers={} if download else cache_for_a_year(public=video["kind"] == "public"))
 
     @application.get("/video/{video_id}/poster")
-    def video_poster(video_id: str, request: Request, size: Size | None = None):
+    def video_poster(video_id: str, request: Request, size: Size | None = None, v: str | None = None):
         video = converted_video(video_id)
         with db.connection() as con:
             allowed = video_unlocked(con, video, request.state.sid)
@@ -663,11 +663,16 @@ def create_app(settings: Settings | None = None):
                 allowed = bool(collection) and video_id in pages.previews(pages.load(con, collection))[1]
         if not allowed:
             raise HTTPException(403, "购买后即可查看。")
-        return poster_response(video, size, cache_for_a_year(public=video["kind"] == "public"))
+        # `v` names one picture for good. After the admin switches covers an old address gets today's, uncached.
+        return poster_response(video, size, cache_for_a_year(public=video["kind"] == "public") if v == cover_address(video) else {})
+
+    def cover_address(video) -> str:
+        cover = cover_number(video)
+        return "blur" if cover is None else str(cover)
 
     def poster_response(video, size, headers):
-        poster = videos.poster(video["id"])
-        copy = variants.get(f"video-{video['id']}-{video['cover']}", size, poster.read_bytes) if size else None
+        poster = videos.visible_poster(video)
+        copy = variants.get(f"video-{video['id']}-{cover_address(video)}", size, poster.read_bytes) if size else None
         return FileResponse(copy or poster, media_type="image/webp" if copy else "image/jpeg", headers=headers)
 
     @application.post("/api/videos/{video_id}/link")

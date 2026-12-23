@@ -207,7 +207,7 @@ window.PDPage = (() => {
     if (entry.status && entry.status !== 'ready') return `<div class="ph video-wait" ${at}>${entry.status === 'failed' ? '转换失败' : '处理中…'}</div>`;
     const url = ctx.videoUrl(entry.video);
     const badge = ctx.editing && entry.preview ? '<span class="preview-badge">仅封面</span>' : '';
-    const poster = url + '/poster' + (entry.cover ? '?v=' + entry.cover : '');   // a replaced cover gets a new address
+    const poster = `${url}/poster?v=${entry.cover ?? 'blur'}`;   // null: thumbnail off. Each picture has its own address, for caching
     const inside = `<img src="${esc(sized(poster, 'thumb'))}" alt="" loading="lazy" decoding="async"><span class="video-play">${play}</span>${videoTag}<span class="video-time">${clock(entry.seconds)}</span>${badge}`;
     if (entry.playable) return `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="" data-video="1" data-poster="${esc(poster)}" ${at} aria-label="播放视频">${inside}</${btn(ctx)}>`;
     return sells(v, ctx) ? `<button class="ph has-img" type="button" ${at} aria-label="解锁后观看视频" data-action="purchase" data-tier="${contentTier(v)}">${inside}</button>`
