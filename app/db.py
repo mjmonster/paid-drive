@@ -187,6 +187,8 @@ ADDED_COLUMNS = (
     ("orders", "offer_id", "TEXT"),
     # Price level bought: 'content' (paid posts) or 'wechat' (posts + contact card); NULL = before levels = 'wechat'.
     ("orders", "tier", "TEXT"),
+    # How often the admin replaced a video's cover: part of its address, because covers are cached for a year.
+    ("videos", "cover", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

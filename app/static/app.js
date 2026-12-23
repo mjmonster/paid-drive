@@ -407,7 +407,7 @@
 
   function showLightbox(tile) {
     const tiles = [...document.querySelectorAll('#app [data-action="lightbox"]')];
-    state.lightbox = tiles.map(el => ({url: el.dataset.src, title: el.dataset.title || '', video: Boolean(el.dataset.video)})).filter(i => safeLocalUrl(i.url));
+    state.lightbox = tiles.map(el => ({url: el.dataset.src, title: el.dataset.title || '', video: Boolean(el.dataset.video), poster: el.dataset.poster})).filter(i => safeLocalUrl(i.url));
     state.lightboxIndex = Math.max(0, tiles.indexOf(tile));
     renderLightbox(true);
   }
@@ -419,7 +419,7 @@
     const many = state.lightbox.length > 1;
     const {sized} = window.PDPage;
     const media = item.video
-      ? `<video src="${esc(url)}" poster="${esc(sized(url + '/poster', 'display'))}" controls playsinline webkit-playsinline preload="${tapped ? 'auto' : 'none'}"></video>`
+      ? `<video src="${esc(url)}" poster="${esc(sized(safeLocalUrl(item.poster), 'display'))}" controls playsinline webkit-playsinline preload="${tapped ? 'auto' : 'none'}"></video>`
       : `<img src="${esc(sized(url, 'display'))}" alt="${esc(item.title)}">`;
     const save = !unlocked() ? '' : item.video && inWeChat()
       ? `<button class="btn btn-ghost" type="button" data-action="video-link" data-src="${esc(url)}">${icons.download}下载</button>`

@@ -236,7 +236,7 @@ def create_app(settings: Settings | None = None):
             request.state.sid, request.state.csrf = sid, csrf
         # Limit large request bodies before JSON/form processing.
         body_limit = 16384
-        if in_admin and path.endswith("/api/uploads"):
+        if in_admin and (path.endswith("/api/uploads") or path.endswith("/poster")):
             body_limit = pages.MAX_UPLOAD_BYTES
         elif in_admin and path.endswith("/api/videos"):
             body_limit = float("inf")   # the route checks the login first, then counts the bytes as they arrive
@@ -667,7 +667,7 @@ def create_app(settings: Settings | None = None):
 
     def poster_response(video, size, headers):
         poster = videos.poster(video["id"])
-        copy = variants.get("video-" + video["id"], size, poster.read_bytes) if size else None
+        copy = variants.get(f"video-{video['id']}-{video['cover']}", size, poster.read_bytes) if size else None
         return FileResponse(copy or poster, media_type="image/webp" if copy else "image/jpeg", headers=headers)
 
     @application.post("/api/videos/{video_id}/link")

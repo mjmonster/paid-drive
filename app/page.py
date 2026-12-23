@@ -295,7 +295,7 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
                peers=(), for_sale: bool = True, videos=MappingProxyType({})) -> dict:
     """What a browser may see: paid text and paid image ids once unlocked (either level);
     the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``).
-    ``videos`` is {id: seconds} of the converted ones; each says whether this browser may play it.
+    ``videos`` is {id: {seconds, cover}} of the converted ones; each says whether this browser may play it.
     ``peers`` is the shared creator row; without ``for_sale`` the page offers no purchase."""
     wechat = unlocked if wechat is None else wechat
     view = deepcopy(content)
@@ -304,10 +304,13 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
         post["items"] = [item for item in post["items"] if _still_present(item, present, videos)]
         for item in post["items"]:
             if isinstance(item, dict) and "video" in item:
-                item.update(seconds=videos[item["video"]], playable=unlocked or not post["locked"])
+                item.update(videos[item["video"]], playable=unlocked or not post["locked"])
         if post["locked"] and not unlocked:
             shown = [item for item in post["items"] if isinstance(item, dict) and item.get("preview") is True]
-            post["locked_count"] = len(post["items"]) - len(shown)
+            hidden = [item for item in post["items"] if item not in shown]
+            post["locked_count"] = len(hidden)
+            # Which of the hidden tiles are videos, so the lock can say so; no ids and no covers.
+            post["locked_videos"] = [i for i, item in enumerate(hidden) if isinstance(item, dict) and "video" in item]
             post["items"] = shown
             del post["hidden_text"]
     if not wechat:

@@ -9,6 +9,7 @@ A video's row is 'processing' until its MP4 is in place. That is the whole queue
 a restart in the middle of a conversion simply starts that one again.
 """
 from contextlib import contextmanager
+import io
 import json
 import logging
 import os
@@ -18,6 +19,8 @@ import subprocess
 import tempfile
 import threading
 import uuid
+
+from PIL import Image, ImageOps
 
 from .access import now
 
@@ -76,8 +79,8 @@ class Videos:
         return {row["id"]: row["kind"] for row in self.for_collection(con, collection_id)}
 
     def ready(self, con, collection_id) -> dict:
-        """{id: length in seconds} of the videos visitors can be shown."""
-        return {row["id"]: row["seconds"] for row in self.for_collection(con, collection_id) if row["status"] == "ready"}
+        """{id: {seconds, cover}} of the videos visitors can be shown."""
+        return {row["id"]: {"seconds": row["seconds"], "cover": row["cover"]} for row in self.for_collection(con, collection_id) if row["status"] == "ready"}
 
     # ---- upload -----------------------------------------------------------
     @contextmanager
@@ -114,6 +117,21 @@ class Videos:
     def get(self, video_id):
         with self.db.connection() as con:
             return con.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+
+    def set_poster(self, video_id, data: bytes) -> int:
+        """Use the admin's own picture as the cover; returns the cover's new number."""
+        try:
+            with Image.open(io.BytesIO(data)) as source:
+                picture = ImageOps.exif_transpose(source).convert("RGB")
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+            raise VideoError("无法识别这张图片，请换一张 JPG、PNG 或 WebP。", 415) from None
+        picture.thumbnail((1600, 1600))
+        with self.incoming() as handle:
+            picture.save(handle, "JPEG", quality=88)
+            handle.flush()
+            os.replace(handle.name, self.poster(video_id))
+        with self.db.transaction() as con:
+            return con.execute("UPDATE videos SET cover=cover+1 WHERE id=? RETURNING cover", (video_id,)).fetchone()["cover"]
 
     # ---- conversion -------------------------------------------------------
     def convert_next(self) -> bool:

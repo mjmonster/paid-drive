@@ -317,7 +317,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     def video_states(collection_id):
         with db.connection() as con:
-            return {v["id"]: {"status": v["status"], "seconds": v["seconds"]} for v in videos.for_collection(con, collection_id)}
+            return {v["id"]: {"status": v["status"], "seconds": v["seconds"], "cover": v["cover"]} for v in videos.for_collection(con, collection_id)}
 
     @application.get(base + "/api/videos", include_in_schema=False)
     def list_videos(request: Request, slug: str | None = None):
@@ -336,6 +336,20 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         current_admin(request)
         converted_video(video_id)
         return FileResponse(videos.file(video_id), media_type="video/mp4")
+
+    @application.post(base + "/api/videos/{video_id}/poster", include_in_schema=False)
+    async def replace_poster(video_id: str, request: Request):
+        """The admin's own cover instead of the frame at one second. Live at once, without a page save."""
+        current_admin(request, write=True)
+        limit("admin-upload:" + client_ip(request), 120, 3600)
+        converted_video(video_id)
+        data = await request.body()
+        if len(data) > pages.MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "图片不能超过 4 MB。")
+        try:
+            return {"cover": await asyncio.to_thread(videos.set_poster, video_id, data)}
+        except VideoError as error:
+            raise HTTPException(error.status, str(error)) from None
 
     @application.get(base + "/api/videos/{video_id}/poster", include_in_schema=False)
     def admin_poster(video_id: str, request: Request, size: Size | None = None):
