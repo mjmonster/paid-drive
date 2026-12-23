@@ -54,6 +54,11 @@ class CreatorChange(BaseModel):
     status: str | None = Field(default=None, max_length=20)
 
 
+class CoverSwitch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    show: bool
+
+
 class CreatorOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[str]
@@ -317,7 +322,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     def video_states(collection_id):
         with db.connection() as con:
-            return {v["id"]: {"status": v["status"], "seconds": v["seconds"], "cover": v["cover"]} for v in videos.for_collection(con, collection_id)}
+            return {v["id"]: {"status": v["status"], "seconds": v["seconds"], "cover": video_rules.cover_number(v)} for v in videos.for_collection(con, collection_id)}
 
     @application.get(base + "/api/videos", include_in_schema=False)
     def list_videos(request: Request, slug: str | None = None):
@@ -336,6 +341,13 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         current_admin(request)
         converted_video(video_id)
         return FileResponse(videos.file(video_id), media_type="video/mp4")
+
+    @application.put(base + "/api/videos/{video_id}/cover", include_in_schema=False)
+    def switch_cover(video_id: str, payload: CoverSwitch, request: Request):
+        """Show the video's thumbnail, or only a blur. Live at once, like a new cover."""
+        current_admin(request, write=True)
+        converted_video(video_id)
+        return {"cover": videos.switch_cover(video_id, payload.show)}
 
     @application.post(base + "/api/videos/{video_id}/poster", include_in_schema=False)
     async def replace_poster(video_id: str, request: Request):

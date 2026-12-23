@@ -189,6 +189,8 @@ ADDED_COLUMNS = (
     ("orders", "tier", "TEXT"),
     # How often the admin replaced a video's cover: part of its address, because covers are cached for a year.
     ("videos", "cover", "INTEGER NOT NULL DEFAULT 0"),
+    # The admin's thumbnail switch. NULL = never touched: only a cover the admin chose is shown.
+    ("videos", "show_cover", "INTEGER"),
 )
 
 

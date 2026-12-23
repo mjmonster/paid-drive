@@ -40,6 +40,13 @@ def clip(seconds=1, size="1920x1080", audio=True, extra=()):
     return CLIPS[key]
 
 
+def sharpest_edge(response):
+    """Biggest brightness step between neighbouring pixels: high in a real picture, tiny in a blur."""
+    image = opened(response).convert("L")
+    data, width = image.tobytes(), image.width
+    return max(abs(data[i] - data[i + 1]) for i in range(len(data) - 1) if (i + 1) % width)
+
+
 def probe(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
                          check=True, capture_output=True).stdout
@@ -215,7 +222,7 @@ class VideoAccessTests(VideoHarness):
     def test_a_free_video_plays_for_everyone_in_pieces(self):
         video = self.publish(locked=False)
         visitor = self.other_client()
-        self.assertIn({"video": video, "seconds": 1, "cover": 0, "playable": True}, self.bootstrap(visitor)["page"]["posts"][0]["items"])
+        self.assertIn({"video": video, "seconds": 1, "cover": None, "playable": True}, self.bootstrap(visitor)["page"]["posts"][0]["items"])
         whole = visitor.get(f"/video/{video}")
         self.assertEqual((whole.status_code, whole.headers["content-type"], whole.headers["accept-ranges"]), (200, "video/mp4", "bytes"))
         self.assertIn("public", whole.headers["cache-control"])
@@ -239,7 +246,7 @@ class VideoAccessTests(VideoHarness):
         self.buy_demo("beta", client=visitor)
         self.assertEqual(visitor.get(f"/video/{video}").status_code, 403, "another page's buyer")
         self.buy_demo(client=visitor)
-        self.assertIn({"video": video, "seconds": 1, "cover": 0, "playable": True}, self.bootstrap(visitor)["page"]["posts"][1]["items"])
+        self.assertIn({"video": video, "seconds": 1, "cover": None, "playable": True}, self.bootstrap(visitor)["page"]["posts"][1]["items"])
         self.assertTrue(visitor.get(f"/video/{video}").headers["cache-control"].startswith("private, max-age="))
         saved = visitor.get(f"/video/{video}", params={"download": "1"})
         self.assertEqual(saved.status_code, 200)
@@ -249,7 +256,7 @@ class VideoAccessTests(VideoHarness):
         video = self.publish(preview=True)
         visitor = self.other_client()
         self.assertEqual(self.bootstrap(visitor)["page"]["posts"][1]["items"],
-                         [{"video": video, "preview": True, "seconds": 1, "cover": 0, "playable": False}])
+                         [{"video": video, "preview": True, "seconds": 1, "cover": None, "playable": False}])
         self.assertEqual(visitor.get(f"/video/{video}/poster").status_code, 200)
         self.assertEqual(visitor.get(f"/video/{video}").status_code, 403)
 
@@ -259,7 +266,7 @@ class VideoAccessTests(VideoHarness):
         self.assertNotIn(video, json.dumps(self.bootstrap(self.other_client())))
         self.assertEqual(self.client.get(f"/video/{video}").status_code, 404)
         self.app.state.videos.convert_next()
-        self.assertEqual(self.status(video), {"status": "ready", "seconds": 1, "cover": 0})
+        self.assertEqual(self.status(video), {"status": "ready", "seconds": 1, "cover": None})
         self.assertIn(video, json.dumps(self.bootstrap(self.other_client())))
 
     def test_a_buyer_can_hand_the_download_to_another_browser_for_a_while(self):
@@ -339,6 +346,43 @@ class VideoUploadTests(VideoHarness):
         self.assertEqual(opened(after).size, (405, 720))
         self.assertEqual(self.cover(video, photo(300, 300)).json(), {"cover": 2})
 
+    def test_without_a_chosen_cover_only_a_blur_is_ever_sent(self):
+        video = self.publish(preview=True)
+        visitor = self.other_client()
+        for query in ("", "?size=thumb", "?size=display", "?v=blur&size=thumb", "?v=1"):
+            response = visitor.get(f"/video/{video}/poster{query}")
+            self.assertEqual(response.status_code, 200)
+            self.assertLess(sharpest_edge(response), 12, query)
+            self.assertAlmostEqual(opened(response).width / opened(response).height, 16 / 9, delta=0.02)
+        self.cover(video, photo(1600, 900))
+        self.assertGreater(sharpest_edge(visitor.get(f"/video/{video}/poster?v=1&size=thumb")), 30)
+
+    def test_the_admin_can_switch_the_thumbnail_on_and_off(self):
+        video = self.publish(preview=True)
+        visitor = self.other_client()
+        switch = lambda show, **who: self.call("PUT", f"/api/videos/{video}/cover", {"show": show}, **who)
+        poster = lambda v: visitor.get(f"/video/{video}/poster?v={v}&size=thumb")
+        self.assertEqual(switch(True).json(), {"cover": 0})   # the video's own frame
+        self.assertEqual(self.bootstrap(visitor)["page"]["posts"][1]["items"][0]["cover"], 0)
+        self.assertGreater(sharpest_edge(poster(0)), 30)
+        self.assertEqual(switch(False).json(), {"cover": None})
+        self.assertIsNone(self.bootstrap(visitor)["page"]["posts"][1]["items"][0]["cover"])
+        self.assertLess(sharpest_edge(poster(0)), 12, "the old address gives nothing away either")
+        self.assertEqual(poster(0).headers["cache-control"], "private, no-store", "nor is the blur kept under that address")
+        self.assertIn("max-age", poster("blur").headers["cache-control"])
+        self.assertEqual(self.cover(video, photo(1600, 900)).json(), {"cover": 1}, "choosing a picture switches it on")
+        switch(False)
+        self.assertEqual(switch(True).json(), {"cover": 1}, "the chosen picture is kept while off")
+        self.assertEqual(switch(True, csrf="wrong").status_code, 403)
+        self.assertEqual(switch(True, client=self.other_client()).status_code, 401)
+        self.assertEqual(self.call("PUT", "/api/videos/missing/cover", {"show": True}).status_code, 404)
+
+    def test_a_cover_chosen_before_the_switch_existed_stays_visible(self):
+        video = self.publish()
+        self.cover(video, photo(90, 90))
+        self.execute("UPDATE videos SET show_cover=NULL")   # what the new column holds for older rows
+        self.assertEqual(self.status(video)["cover"], 1)
+
     def test_a_cover_must_be_a_picture_up_to_4_mb_from_the_admin(self):
         video = self.publish()
         for body, code in ((b"nope", 415), (PNG, 415), (b"\xff\xd8\xff" + b"x" * 4 * 1024 * 1024, 413)):
@@ -346,7 +390,7 @@ class VideoUploadTests(VideoHarness):
         self.assertEqual(self.cover(video, photo(90, 90), csrf="wrong").status_code, 403)
         self.assertEqual(self.cover(video, photo(90, 90), client=self.other_client()).status_code, 401)
         self.assertEqual(self.cover("missing", photo(90, 90)).status_code, 404)
-        self.assertEqual(self.status(video)["cover"], 0)
+        self.assertIsNone(self.status(video)["cover"])
 
     def test_the_running_app_converts_uploads_by_itself(self):
         self.start_app(replace(self.settings, run_background_jobs=True, mail_mode="disabled"))
@@ -385,7 +429,7 @@ class VideoPageTests(VideoHarness):
         html = self.page("return html;", video)
         self.assertNotIn("<video", html)
         self.assertRegex(html, rf'data-action="lightbox"[^>]*data-src="/video/{video}"[^>]*data-video="1"')
-        self.assertRegex(html, rf'<img src="/video/{video}/poster\?size=thumb"[^>]*loading="lazy"')
+        self.assertRegex(html, rf'<img src="/video/{video}/poster\?v=blur&amp;size=thumb"[^>]*loading="lazy"')
         self.assertIn("0:01", html)
         self.assertNotRegex(html, rf'\ssrc="/video/{video}"')
 
@@ -524,6 +568,20 @@ class VideoEditorTests(VideoHarness):
         self.assertNotIn("poster?v=1", result["before"])
         self.assertIn(f"{ADMIN}/api/videos/{video}/poster?v=1", result["after"])
         self.assertFalse(result["dirty"], "the cover is live at once; there is nothing to save")
+
+    def test_the_thumbnail_switch_says_what_it_will_do(self):
+        video = self.publish()
+        result = self.editor("""
+          const before = app();
+          replies[`PUT ${data.base}/api/videos/${data.video}/cover`] = {cover: 0};
+          b.serve(replies);
+          await b.click('edit', {edit: 'toggle-cover', video: data.video});
+          return {before, after: app(), sent: b.calls.find(c => c.key.startsWith('PUT')).body};
+        """, video=video)
+        self.assertIn("poster?v=blur", result["before"])
+        self.assertIn("poster?v=0", result["after"])
+        self.assertEqual(result["sent"], {"show": True})
+        self.assertNotIn("poster?v=blur", result["after"])
 
     def test_upload_shows_progress_then_the_tile_waits_for_the_conversion(self):
         result = self.editor("""

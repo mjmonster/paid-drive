@@ -20,7 +20,7 @@ import tempfile
 import threading
 import uuid
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 from .access import now
 
@@ -50,6 +50,12 @@ class VideoError(ValueError):
         self.status = status
 
 
+def cover_number(row) -> int | None:
+    """Which cover is on show (0 = the video's own frame, then one more per upload); None = only a blur."""
+    show = row["cover"] > 0 if row["show_cover"] is None else row["show_cover"]
+    return row["cover"] if show else None
+
+
 class _Stopped(Exception):
     """The app is shutting down; the video stays queued."""
 
@@ -71,6 +77,27 @@ class Videos:
     def poster(self, video_id) -> Path:
         return self._path(video_id, ".jpg")
 
+    def visible_poster(self, video) -> Path:
+        """What may be shown as this video's thumbnail: its cover, or only a blur while that is
+        switched off. The blur is made here, not in the page, so the clear picture is never sent."""
+        if cover_number(video) is not None:
+            return self.poster(video["id"])
+        blur = self._path(video["id"], ".blur.jpg")
+        if not blur.is_file():
+            with Image.open(self.poster(video["id"])) as source:
+                picture = source.convert("RGB")
+            width, height = picture.size
+            scale = 720 / max(width, height)
+            # Down to a few colours, then up again softly: nothing recognisable survives.
+            picture = (picture.resize((8, 8), Image.Resampling.BOX)
+                       .resize((round(width * scale), round(height * scale)), Image.Resampling.BICUBIC)
+                       .filter(ImageFilter.GaussianBlur(30)))
+            with self.incoming() as handle:
+                picture.save(handle, "JPEG", quality=80)
+                handle.flush()
+                os.replace(handle.name, blur)
+        return blur
+
     def for_collection(self, con, collection_id) -> list:
         return con.execute("SELECT * FROM videos WHERE collection_id=?", (collection_id,)).fetchall()
 
@@ -80,7 +107,7 @@ class Videos:
 
     def ready(self, con, collection_id) -> dict:
         """{id: {seconds, cover}} of the videos visitors can be shown."""
-        return {row["id"]: {"seconds": row["seconds"], "cover": row["cover"]} for row in self.for_collection(con, collection_id) if row["status"] == "ready"}
+        return {row["id"]: {"seconds": row["seconds"], "cover": cover_number(row)} for row in self.for_collection(con, collection_id) if row["status"] == "ready"}
 
     # ---- upload -----------------------------------------------------------
     @contextmanager
@@ -131,7 +158,13 @@ class Videos:
             handle.flush()
             os.replace(handle.name, self.poster(video_id))
         with self.db.transaction() as con:
-            return con.execute("UPDATE videos SET cover=cover+1 WHERE id=? RETURNING cover", (video_id,)).fetchone()["cover"]
+            return con.execute("UPDATE videos SET cover=cover+1,show_cover=1 WHERE id=? RETURNING cover", (video_id,)).fetchone()["cover"]
+
+    def switch_cover(self, video_id, show: bool) -> int | None:
+        """Show the thumbnail or only a blur; returns cover_number()."""
+        with self.db.transaction() as con:
+            return cover_number(con.execute("UPDATE videos SET show_cover=? WHERE id=? RETURNING cover,show_cover",
+                                            (int(show), video_id)).fetchone())
 
     # ---- conversion -------------------------------------------------------
     def convert_next(self) -> bool:
