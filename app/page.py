@@ -11,6 +11,7 @@ show the collection's free-preview items, so the existing media permission check
 from copy import deepcopy
 from html import escape
 from html.parser import HTMLParser
+from types import MappingProxyType
 import json
 import re
 import uuid
@@ -131,11 +132,13 @@ def _media(value, kinds, want, label):
     return value
 
 
-def _post_items(items, number, locked, index, preview_count, media_kinds) -> list:
-    """A post's pictures: "<item id>" picks a collection picture, {"media": id} is an upload.
+def _post_items(items, number, locked, index, preview_count, media_kinds, video_kinds) -> list:
+    """A post's pictures and videos: "<item id>" picks a collection picture, {"media": id} is an
+    uploaded picture and {"video": id} an uploaded video (app/videos.py).
     Uploads follow the post: public in a free post, private (buyers only) in a locked one.
     In a locked post a picture may carry "preview": true, so anyone may see it; a collection
-    picture marked so is written {"item": id, "preview": true}. Free posts drop the flag."""
+    picture marked so is written {"item": id, "preview": true}. A video marked so shows its poster
+    only. Free posts drop the flag."""
     if not isinstance(items, list):
         raise ValueError(f"第 {number} 条动态的图片格式不正确。")
     clean, seen = [], set()
@@ -148,6 +151,13 @@ def _post_items(items, number, locked, index, preview_count, media_kinds) -> lis
             entry, key = {"media": media}, "media:" + media
             if preview:
                 entry["preview"] = True
+        elif isinstance(item, dict) and "video" in item:
+            video = item.get("video")
+            if not isinstance(video, str) or video not in video_kinds:
+                raise ValueError(f"第 {number} 条动态里有一个视频不存在，请重新上传。")
+            if video_kinds[video] != ("private" if locked else "public"):
+                raise ValueError(f"第 {number} 条动态需要{'私密' if locked else '公开'}视频，请重新上传。")
+            entry, key = {"video": video, **({"preview": True} if preview else {})}, "video:" + video
         else:
             item_id = item.get("item") if isinstance(item, dict) else item
             if not isinstance(item_id, str) or item_id not in index:
@@ -156,14 +166,15 @@ def _post_items(items, number, locked, index, preview_count, media_kinds) -> lis
                 raise ValueError(f"第 {number} 条是免费动态，只能放免费预览图片；付费图片请放进上锁的动态。")
             entry, key = ({"item": item_id, "preview": True} if preview else item_id), "item:" + item_id
         if key in seen:
-            raise ValueError(f"第 {number} 条动态里有重复的图片。")
+            raise ValueError(f"第 {number} 条动态里有重复的图片或视频。")
         seen.add(key)
         clean.append(entry)
     return clean
 
 
 def previews(content) -> tuple[set, set]:
-    """(collection item ids, upload media ids) marked as previews in locked posts: anyone may load them."""
+    """(collection item ids, uploaded media and video ids) marked as previews in locked posts:
+    anyone may load the picture, or the video's poster."""
     items, media = set(), set()
     for post in content.get("posts", []):
         if not post.get("locked"):
@@ -172,6 +183,8 @@ def previews(content) -> tuple[set, set]:
             if isinstance(entry, dict) and entry.get("preview") is True:
                 if "media" in entry:
                     media.add(entry["media"])
+                elif "video" in entry:
+                    media.add(entry["video"])
                 elif "item" in entry:
                     items.add(entry["item"])
     return items, media
@@ -184,7 +197,7 @@ def _peers(value) -> dict:
             "note": _plain(peers.get("note"), SHORT, "其他UP主备注")}
 
 
-def validate(content, collection, media_kinds) -> dict:
+def validate(content, collection, media_kinds, video_kinds=MappingProxyType({})) -> dict:
     """Return a clean copy of editor-submitted content, or raise ValueError (Chinese message)."""
     if not isinstance(content, dict):
         raise ValueError("页面内容格式不正确。")
@@ -213,7 +226,7 @@ def validate(content, collection, media_kinds) -> dict:
         if not isinstance(post, dict):
             raise ValueError("动态格式不正确。")
         locked = post.get("locked") is True
-        items = _post_items(post.get("items"), number, locked, index, collection["preview_count"], media_kinds)
+        items = _post_items(post.get("items"), number, locked, index, collection["preview_count"], media_kinds, video_kinds)
         post_id = str(post.get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", post_id) or post_id in seen:
             post_id = "p-" + uuid.uuid4().hex[:12]
@@ -268,23 +281,30 @@ def validate(content, collection, media_kinds) -> dict:
     }
 
 
-def _still_present(entry, present) -> bool:
-    """Uploads always are; a collection picture must still be in this version of the collection."""
+def _still_present(entry, present, videos) -> bool:
+    """Uploaded pictures always are; a video once converted; a collection picture while it is
+    in this version of the collection."""
     if isinstance(entry, dict):
+        if "video" in entry:
+            return entry["video"] in videos
         return entry["item"] in present if "item" in entry else True
     return entry in present
 
 
 def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bool | None = None,
-               peers=(), for_sale: bool = True) -> dict:
+               peers=(), for_sale: bool = True, videos=MappingProxyType({})) -> dict:
     """What a browser may see: paid text and paid image ids once unlocked (either level);
     the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``).
+    ``videos`` is {id: seconds} of the converted ones; each says whether this browser may play it.
     ``peers`` is the shared creator row; without ``for_sale`` the page offers no purchase."""
     wechat = unlocked if wechat is None else wechat
     view = deepcopy(content)
     present = {item["id"] for item in collection["items"]}
     for post in view["posts"]:
-        post["items"] = [item for item in post["items"] if _still_present(item, present)]
+        post["items"] = [item for item in post["items"] if _still_present(item, present, videos)]
+        for item in post["items"]:
+            if isinstance(item, dict) and "video" in item:
+                item.update(seconds=videos[item["video"]], playable=unlocked or not post["locked"])
         if post["locked"] and not unlocked:
             shown = [item for item in post["items"] if isinstance(item, dict) and item.get("preview") is True]
             post["locked_count"] = len(post["items"]) - len(shown)
@@ -415,9 +435,12 @@ def import_seed(db, collection, content_root) -> bool:
 
 
 def export_seed(con, collection, content_root):
-    """Write the collection's current page (text + images) as its committed starting page."""
+    """Write the collection's current page (text + images) as its committed starting page.
+    Videos are left out: they are too big for git and stay on the server."""
     cid = collection["id"]
     out = deepcopy(load(con, collection))
+    for post in out["posts"]:
+        post["items"] = [item for item in post["items"] if not (isinstance(item, dict) and "video" in item)]
     folder = content_root / "pages" / cid
     folder.mkdir(parents=True, exist_ok=True)
     for path, _kind in list(media_slots(out)):

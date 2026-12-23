@@ -18,6 +18,7 @@
     slug: getSlug(), data: null, latestOrder: null, modal: null, lightbox: [], lightboxIndex: 0,
     recoveryToken: '', recoveryPurpose: '', busy: false,
     toastTimer: null, pollTimer: null, pollCount: 0, previousFocus: null, returnRecovery: false,
+    player: false, videoLink: '',
   };
   const modal = $('#modal');
   const modalContent = $('#modalContent');
@@ -115,6 +116,7 @@
       orderReference: state.data.access.order_reference,
       downloadUrl: safeLocalUrl(state.data.collection.download_url),
       mediaUrl: id => '/page-media/' + encodeURIComponent(id),
+      videoUrl: id => '/video/' + encodeURIComponent(id),
       item: id => items.get(id),
       itemUrl: id => { const item = items.get(id); return item?.unlocked ? safeLocalUrl(item.url) : ''; },
     };
@@ -182,6 +184,7 @@
   }
   function openModal(name, html, {wide = false} = {}) {
     if (!modal.open) state.previousFocus = document.activeElement;
+    releaseVideo();
     state.modal = name;
     modal.classList.toggle('lightbox', wide);
     modalContent.innerHTML = html;
@@ -189,8 +192,17 @@
     document.body.style.overflow = 'hidden';
     requestAnimationFrame(() => (modal.querySelector('#modalTitle') || modal.querySelector('button'))?.focus({preventScroll: true}));
   }
+  // A hidden <video> keeps downloading; taking its address away is what stops it.
+  function releaseVideo() {
+    if (!state.player) return;
+    state.player = false;
+    const video = $('video', modal);
+    if (!video) return;
+    video.pause(); video.removeAttribute('src'); video.load();
+  }
   function closeModal() { if (!state.busy) modal.close(); }
   modal.addEventListener('close', () => {
+    releaseVideo();
     state.modal = null;
     document.body.style.overflow = '';
     if (state.previousFocus?.isConnected) state.previousFocus.focus({preventScroll: true});
@@ -395,19 +407,42 @@
 
   function showLightbox(tile) {
     const tiles = [...document.querySelectorAll('#app [data-action="lightbox"]')];
-    state.lightbox = tiles.map(el => ({url: el.dataset.src, title: el.dataset.title || ''})).filter(i => safeLocalUrl(i.url));
+    state.lightbox = tiles.map(el => ({url: el.dataset.src, title: el.dataset.title || '', video: Boolean(el.dataset.video)})).filter(i => safeLocalUrl(i.url));
     state.lightboxIndex = Math.max(0, tiles.indexOf(tile));
-    renderLightbox();
+    renderLightbox(true);
   }
-  function renderLightbox() {
+  // `tapped`: the visitor chose this one, so a video starts; stepping onto one waits for its play button.
+  function renderLightbox(tapped = false) {
     const item = state.lightbox[state.lightboxIndex];
     if (!item) return;
     const url = safeLocalUrl(item.url);
     const many = state.lightbox.length > 1;
+    const {sized} = window.PDPage;
+    const media = item.video
+      ? `<video src="${esc(url)}" poster="${esc(sized(url + '/poster', 'display'))}" controls playsinline webkit-playsinline preload="${tapped ? 'auto' : 'none'}"></video>`
+      : `<img src="${esc(sized(url, 'display'))}" alt="${esc(item.title)}">`;
+    const save = !unlocked() ? '' : item.video && inWeChat()
+      ? `<button class="btn btn-ghost" type="button" data-action="video-link" data-src="${esc(url)}">${icons.download}下载</button>`
+      : `<a class="btn btn-ghost" href="${esc(downloadUrl(url))}" download>${icons.download}下载</a>`;
     openModal('lightbox', `<div class="lightbox-shell">
       <div class="lightbox-head"><h3 id="modalTitle" tabindex="-1">${esc(item.title)}</h3><button class="modal-x" type="button" data-action="close" aria-label="关闭">✕</button></div>
-      <div class="lightbox-stage"><img src="${esc(window.PDPage.sized(url, 'display'))}" alt="${esc(item.title)}">${many ? `<button class="lightbox-nav prev" type="button" data-action="prev-image" aria-label="上一张">${icons.left}</button><button class="lightbox-nav next" type="button" data-action="next-image" aria-label="下一张">${icons.right}</button>` : ''}</div>
-      <div class="lightbox-bottom"><span>${state.lightboxIndex + 1} / ${state.lightbox.length}</span>${unlocked() ? `<a class="btn btn-ghost" href="${esc(downloadUrl(url))}" download>${icons.download}下载</a>` : ''}</div></div>`, {wide: true});
+      <div class="lightbox-stage">${media}${many ? `<button class="lightbox-nav prev" type="button" data-action="prev-image" aria-label="上一张">${icons.left}</button><button class="lightbox-nav next" type="button" data-action="next-image" aria-label="下一张">${icons.right}</button>` : ''}</div>
+      <div class="lightbox-bottom"><span>${state.lightboxIndex + 1} / ${state.lightbox.length}</span>${save}</div></div>`, {wide: true});
+    if (item.video) {
+      state.player = true;
+      if (tapped) $('video', modal)?.play()?.catch(() => {});   // refused: the controls are there
+    }
+  }
+  const inWeChat = () => /MicroMessenger/i.test(navigator.userAgent);
+  // WeChat's browser cannot save files, and the browser it opens has no purchase: hand over a link that works there.
+  async function showVideoLink(button) {
+    const src = safeLocalUrl(button.dataset.src);
+    if (!src) return;
+    const {url, minutes} = await request(src.replace(/^\/video\//, '/api/videos/') + '/link', {method: 'POST'});
+    state.videoLink = url;
+    openModal('video-link', shell({title: '用浏览器下载', lead: '微信里不能直接保存视频。复制下面的链接，粘贴到手机浏览器打开，就会开始下载。',
+      body: `<p class="video-link">${esc(url)}</p><button class="btn btn-primary btn-block" type="button" data-action="copy-video-link">复制链接</button>
+        <p class="fine">链接 ${minutes} 分钟内有效，请不要转发给别人。</p>`}));
   }
   function stepImage(delta) {
     if (!state.lightbox.length) return;
@@ -464,6 +499,8 @@
     else if (action === 'copy-order') await copyText(receiptReference(), '订单号已复制');
     else if (action === 'copy-contact') await copyText(state.data.page.contact?.wechat_id, '已复制微信号');
     else if (action === 'lightbox') showLightbox(button);
+    else if (action === 'video-link') { try { await showVideoLink(button); } catch (error) { showToast(error.message, true); } }
+    else if (action === 'copy-video-link') await copyText(state.videoLink, '链接已复制，去浏览器粘贴打开');
     else if (action === 'prev-image') stepImage(-1);
     else if (action === 'next-image') stepImage(1);
     else if (action === 'retry') { try { await loadCollection(); } catch (error) { showToast(error.message, true); } }
@@ -515,7 +552,7 @@
   });
 
   document.addEventListener('keydown', event => {
-    if (state.modal !== 'lightbox') return;
+    if (state.modal !== 'lightbox' || event.target.tagName === 'VIDEO') return;   // arrows seek inside a video
     if (event.key === 'ArrowLeft') { event.preventDefault(); stepImage(-1); }
     if (event.key === 'ArrowRight') { event.preventDefault(); stepImage(1); }
   });

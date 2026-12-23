@@ -12,7 +12,7 @@ RESERVED_PREFIXES = ("admin", "api", "assets", "media", "files", "page-media", "
                      "verify", "support", "health", "login", "favicon")
 
 
-RESERVED_SEGMENTS = {"c"}
+RESERVED_SEGMENTS = {"c", "video"}
 
 
 def _admin_path(raw):

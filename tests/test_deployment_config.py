@@ -49,6 +49,32 @@ class NginxConfigurationTests(unittest.TestCase):
         self.assertGreater(nginx_limit, 0, "0 would switch nginx's cap off")
         self.assertGreaterEqual(nginx_limit, MAX_UPLOAD_BYTES)
 
+    def test_https_lets_whole_videos_through_on_the_upload_path_only(self):
+        import re
+        from app.videos import MAX_BYTES
+        result = render_config("photos.example.org", "https", 8092)
+        block = re.search(r"location ~ /api/videos\$ \{(.*?)\n    \}", result, re.S).group(1)
+        self.assertEqual(int(re.search(r"client_max_body_size (\d+)m;", block).group(1)) * 1024 * 1024, MAX_BYTES)
+        self.assertIn("proxy_request_buffering off;", block)   # a stranger's upload is refused before it is received
+        self.assertEqual(re.findall(r"client_max_body_size (\w+);", result), ["4m", "200m"])
+
+    def test_https_keeps_one_video_from_taking_the_whole_line(self):
+        import re
+        result = render_config("photos.example.org", "https", 8092)
+        block = re.search(r"location /video/ \{(.*?)\n    \}", result, re.S).group(1)
+        rate = int(re.search(r"limit_rate (\d+)k;", block).group(1)) * 1024 * 8
+        self.assertGreater(rate, 1_200_000, "slower than the video itself: it would stutter")
+        self.assertLess(rate * 2, 3_000_000, "two viewers must fit in the 3 Mbps line")
+        self.assertIn("proxy_pass http://127.0.0.1:8092;", block)
+
+    def test_every_https_location_passes_the_real_visitor_address(self):
+        """nginx drops inherited proxy_set_header lines as soon as a location sets its own."""
+        import re
+        result = render_config("photos.example.org", "https", 8092)
+        site = re.sub(r"#.*", "", result[result.index("listen 443"):])
+        self.assertEqual(site.count("proxy_set_header X-Forwarded-For $remote_addr;"), 1)
+        self.assertGreater(site.index("location "), site.rindex("proxy_set_header"))
+
     def test_never_overwrites_existing_file_or_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "site.conf"
@@ -120,6 +146,32 @@ class DeployScriptTests(unittest.TestCase):
             self.assertTrue(recreated, "the container must be recreated so it reads .env again")
             self.assertIn("--force-recreate", recreated[-1])
             self.assertIn("--no-build", recreated[-1])
+
+    def test_video_backup_is_separate_and_skips_unfinished_files(self):
+        import os, shutil, subprocess, tarfile
+        if not shutil.which("bash"):
+            self.skipTest("needs bash")
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root, "server-data")
+            (data / "data" / "videos").mkdir(parents=True)
+            (data / "data" / "backups").mkdir()
+            for name in ("a.mp4", "a.jpg", "b.source", "c.part"):
+                (data / "data" / "videos" / name).write_text(name)
+            result = subprocess.run(["bash", str(self.SCRIPT), "backup-videos"], capture_output=True, text=True,
+                                    env={**os.environ, "PD_ROOT": root, "PD_DATA": str(data), "SUDO": "",
+                                         "COPYFILE_DISABLE": "1"})   # macOS tar adds ._ files
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            archive, = (data / "data" / "backups").iterdir()
+            with tarfile.open(archive) as tar:
+                self.assertEqual(sorted(m.name for m in tar if m.isfile()), ["videos/a.jpg", "videos/a.mp4"])
+
+    def test_the_image_has_the_video_converter(self):
+        dockerfile = self.SCRIPT.parents[1] / "Dockerfile"
+        if not dockerfile.is_file():   # inside the image itself, where ffmpeg must simply be there
+            import shutil
+            self.assertTrue(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+            return
+        self.assertRegex(dockerfile.read_text("utf-8"), r"apt-get install [^\n]*ffmpeg")
 
     def test_install_refuses_unsupported_settings_before_creating_anything(self):
         import os, shutil, subprocess

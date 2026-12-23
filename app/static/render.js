@@ -10,6 +10,8 @@ window.PDPage = (() => {
   const chat = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a7.5 7.5 0 0 1-10.9 6.7L4.5 19.5l1.3-4A7.5 7.5 0 1 1 20.5 11.5z"/></svg>';
   const image = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
 
+  const play = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+
   function yuan(cents) {
     if (cents == null) return '';   // not priced yet
     const n = Number(cents) / 100;
@@ -189,15 +191,30 @@ window.PDPage = (() => {
 
   // A post picture is "<item id>" (from the collection), {media: id} (uploaded in the editor)
   // or {item: id, preview: true} (a collection picture shown before payment in a locked post).
+  // Videos are drawn by videoTile below.
   function tile(entry, ctx) {
     if (entry && typeof entry === 'object' && entry.media) return {url: ctx.mediaUrl(entry.media), title: ''};
     const id = entry && typeof entry === 'object' ? entry.item : entry;
     return {url: ctx.itemUrl(id), title: (ctx.item(id) || {}).title || ''};
   }
-  function grid(entries, ctx, postIndex) {
+  const clock = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  // An uploaded video: {video: id, seconds, playable} (the editor adds status). The page only ever
+  // loads its poster; the video itself is fetched when the lightbox plays it (app.js).
+  function videoTile(entry, ctx, v, postIndex, j) {
+    const at = `data-post="${postIndex}" data-tile="${j}"`;
+    if (entry.status && entry.status !== 'ready') return `<div class="ph video-wait" ${at}>${entry.status === 'failed' ? '转换失败' : '处理中…'}</div>`;
+    const url = ctx.videoUrl(entry.video);
+    const badge = ctx.editing && entry.preview ? '<span class="preview-badge">仅封面</span>' : '';
+    const inside = `<img src="${esc(sized(url + '/poster', 'thumb'))}" alt="" loading="lazy" decoding="async"><span class="video-play">${play}</span><span class="video-time">${clock(entry.seconds)}</span>${badge}`;
+    if (entry.playable) return `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="" data-video="1" ${at} aria-label="播放视频">${inside}</${btn(ctx)}>`;
+    return sells(v, ctx) ? `<button class="ph has-img" type="button" ${at} aria-label="解锁后观看视频" data-action="purchase" data-tier="${contentTier(v)}">${inside}</button>`
+      : `<div class="ph has-img" ${at}>${inside}</div>`;
+  }
+  function grid(entries, ctx, postIndex, v) {
     if (!entries.length) return '';
     const cols = entries.length === 1 ? 1 : (entries.length === 2 || entries.length === 4) ? 2 : 3;
     return `<div class="grid grid-${cols}">${entries.map((entry, j) => {
+      if (entry && entry.video) return videoTile(entry, ctx, v, postIndex, j);
       const {url, title} = tile(entry, ctx);
       const badge = ctx.editing && entry && typeof entry === 'object' && entry.preview ? '<span class="preview-badge">预览</span>' : '';
       return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(sized(url, 'thumb'))}" alt="${esc(title)}" loading="lazy" decoding="async">${badge}</${btn(ctx)}>` : '';
@@ -222,11 +239,11 @@ window.PDPage = (() => {
     let paid = '';
     if (showPaid) {
       if (p.locked && (ctx.editing || !blank(p.hidden_text))) paid += `<div class="paid-text">${ctx.editing ? '<span class="edit-badge">付款后可见的文字</span>' : ''}${text('p', 'post-text', `posts.${i}.hidden_text`, p.hidden_text, {rich: true, placeholder: '付款后才显示的文字（可留空）'})}</div>`;
-      paid += grid(p.items, ctx, i);
+      paid += grid(p.items, ctx, i, v);
       if (p.locked && ctx.editing) paid += `<p class="lock-note-edit">锁上时按钮下的小字：${text('span', 'inline-edit', `posts.${i}.note`, p.note, {placeholder: '可留空'})}</p>`;
     } else {
       // Previews the admin marked are shown; the rest stay behind the lock.
-      paid = grid(p.items || [], ctx, i) + `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
+      paid = grid(p.items || [], ctx, i, v) + `<div class="locked">${lockedTiles(p.locked_count || 0)}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
     return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
   }

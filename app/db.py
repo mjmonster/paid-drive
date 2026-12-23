@@ -122,6 +122,15 @@ CREATE TABLE IF NOT EXISTS page_media (
     data BLOB NOT NULL,
     created_at INTEGER NOT NULL
 );
+-- Videos in posts (app/videos.py). The files are in <data>/videos, never in this database.
+CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    collection_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('public','private')),
+    status TEXT NOT NULL CHECK(status IN ('processing','ready','failed')),
+    seconds INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
 -- Page statistics (app/stats.py): one row per browser, page and day.
 CREATE TABLE IF NOT EXISTS page_visits (
     day TEXT NOT NULL,

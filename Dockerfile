@@ -6,6 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Converts uploaded videos (app/videos.py).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 paiddrive \
     && useradd --system --uid 10001 --gid paiddrive --no-create-home paiddrive
 

@@ -101,6 +101,7 @@
     $('#editor').hidden = false;
     setDirty(false);
     draw();
+    watchVideos();
   }
   function drawChoices() {
     const select = $('#collectionSelect');
@@ -169,7 +170,7 @@
   function togglePreview(entry) {
     if (typeof entry === 'string') return {item: entry, preview: true};
     if (entry.item) return entry.preview ? entry.item : {item: entry.item, preview: true};
-    const copy = {media: entry.media};
+    const copy = entry.video ? {video: entry.video} : {media: entry.media};
     if (!entry.preview) copy.preview = true;
     return copy;
   }
@@ -181,6 +182,13 @@
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (state.view !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
     if (state.view !== 'buyer' && state.view !== 'edit') view.contact = null;   // content buyers and visitors: no WeChat card
+    // Videos carry what the server adds for visitors; only the editing view shows unfinished ones.
+    for (const post of view.posts) {
+      for (const entry of post.items) if (entry.video) {
+        Object.assign(entry, state.data.videos[entry.video], {playable: !post.locked || state.view !== 'visitor'});
+      }
+      if (state.view !== 'edit') post.items = post.items.filter(entry => !entry.video || entry.status === 'ready');
+    }
     if (state.view === 'visitor') {
       view.contact = null;
       for (const post of view.posts) if (post.locked) {
@@ -213,6 +221,7 @@
     const ctx = {
       editing, unlocked: state.view !== 'visitor', wechat: state.view === 'buyer', pending: false,
       mediaUrl: id => BASE + '/api/page-media/' + encodeURIComponent(id),
+      videoUrl: id => BASE + '/api/videos/' + encodeURIComponent(id),
       item: id => map.get(id), itemUrl: id => map.get(id)?.url || '',
     };
     const view = viewModel();
@@ -306,7 +315,8 @@
       const bar = document.createElement('div');
       bar.className = 'post-tools';
       bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 免费'}</button>
-        <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.length} 张）</button>
+        <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.filter(entry => !entry.video).length} 张）</button>
+        <button type="button" data-edit="add-video" data-i="${i}">+ 视频（${post.items.filter(entry => entry.video).length} 个）</button>
         <button type="button" data-edit="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
         <button type="button" data-edit="down" data-i="${i}" ${i === state.content.posts.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
         <button type="button" data-edit="delete" data-i="${i}" class="danger">删除</button>`;
@@ -318,7 +328,12 @@
       const [pi, tj] = [tile.dataset.post, tile.dataset.tile];
       const post = state.content.posts[Number(pi)];
       const previewBtn = post.locked ? `<button type="button" data-edit="toggle-preview" data-i="${pi}" data-j="${tj}">${isPreview(post.items[Number(tj)]) ? '取消预览' : '设为预览'}</button>` : '';
-      tools.innerHTML = `<button type="button" data-edit="replace-image" data-i="${pi}" data-j="${tj}">换图</button><button type="button" data-edit="remove-image" data-i="${pi}" data-j="${tj}">移除</button>${previewBtn}`;
+      const video = post.items[Number(tj)]?.video;
+      const status = state.data.videos[video]?.status;
+      const first = !video ? `<button type="button" data-edit="replace-image" data-i="${pi}" data-j="${tj}">换图</button>`
+        : status === 'ready' ? `<a href="${esc(BASE + '/api/videos/' + video)}" target="_blank" rel="noopener">播放</a>`
+        : status === 'failed' ? `<button type="button" data-edit="retry-video" data-video="${esc(video)}">重试</button>` : '';
+      tools.innerHTML = `${first}<button type="button" data-edit="remove-image" data-i="${pi}" data-j="${tj}">移除</button>${previewBtn}`;
       tile.classList.add('media-slot');
       tile.appendChild(tools);
     }
@@ -424,6 +439,16 @@
       chooseFiles(action === 'add-images' ? {post: i, kind} : {post: i, tile: Number(target.dataset.j), kind}, action === 'add-images');
       return;
     }
+    if (action === 'add-video') { openVideoWindow(i); return; }
+    if (action === 'retry-video') {
+      try {
+        await api('/api/videos/' + encodeURIComponent(target.dataset.video) + '/retry', {method: 'POST'});
+        state.data.videos[target.dataset.video].status = 'processing';
+        draw();
+        watchVideos();
+      } catch (error) { toast(error.message, true); }
+      return;
+    }
     if (action === 'remove-media') setPath(target.closest('.media-bar').dataset.slot, null);
     else if (action === 'add-tag') {
       if (state.content.profile.tags.length >= 12) { toast('标签最多 12 个。', true); return; }
@@ -437,8 +462,8 @@
     else if (action === 'toggle-lock') {
       const post = posts[i];
       const preview = new Set(state.data.collection.items.filter(x => x.is_preview).map(x => x.id));
-      if (post.items.some(entry => entry && typeof entry === 'object' && entry.media)) {
-        toast('先移除这条动态里上传的图片，切换后再重新上传：付费动态的图片只有买家能看到。', true);
+      if (post.items.some(entry => entry && typeof entry === 'object' && (entry.media || entry.video))) {
+        toast('先移除这条动态里上传的图片和视频，切换后再重新上传：付费动态的内容只有买家能看到。', true);
         return;
       }
       if (post.locked && post.items.some(entry => !preview.has(itemId(entry)))) {
@@ -494,6 +519,114 @@
     } catch (error) { toast(error.message, true); }
     if (done) { setDirty(true); draw(); }
   });
+
+  // ---- videos --------------------------------------------------------------
+  // One at a time through a small window that states the limits. fetch() cannot report
+  // upload progress, so this one request uses XMLHttpRequest.
+  const upload = {post: 0, request: null};
+  function videoMessage(text, error = false) {
+    $('#videoMessage').textContent = text;
+    $('#videoMessage').classList.toggle('error', error);
+  }
+  function openVideoWindow(post) {
+    upload.post = post;
+    $('#videoLimits').textContent = state.data.video_limits.text;
+    videoMessage('');
+    uploading(false);
+    $('#videoDialog').showModal();
+  }
+  function uploading(on) {
+    $('#videoProgress').hidden = !on;
+    $('#videoProgress').value = 0;
+    $('#videoChoose').disabled = on;
+  }
+  $('#videoDialog').addEventListener('close', () => { upload.request?.abort(); upload.request = null; });
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-edit-video]');
+    if (!button) return;
+    if (button.dataset.editVideo === 'cancel') $('#videoDialog').close();
+    else { $('#videoInput').value = ''; $('#videoInput').click(); }
+  });
+  // Length in seconds, or null when this browser cannot read the format (the server checks again).
+  function videoSeconds(file) {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(file);
+      const probe = document.createElement('video');
+      const done = seconds => { URL.revokeObjectURL(url); resolve(seconds); };
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => done(Number.isFinite(probe.duration) ? probe.duration : null);
+      probe.onerror = () => done(null);
+      probe.src = url;
+    });
+  }
+  function sendVideo(file, kind) {
+    return new Promise((resolve, reject) => {
+      const request = upload.request = new XMLHttpRequest();
+      request.open('POST', `${BASE}/api/videos?slug=${encodeURIComponent(state.slug)}&kind=${kind}`);
+      request.setRequestHeader('X-CSRF-Token', state.csrf);
+      request.setRequestHeader('Content-Type', 'application/octet-stream');
+      request.upload.onprogress = event => {
+        if (!event.lengthComputable) return;
+        const percent = Math.round(event.loaded / event.total * 100);
+        $('#videoProgress').value = percent;
+        videoMessage(percent < 100 ? `正在上传 ${percent}%` : '正在检查视频…');
+      };
+      request.onload = () => {
+        let result = {};
+        try { result = JSON.parse(request.responseText); } catch { /* nginx's own error page */ }
+        if (request.status === 200) resolve(result.id);
+        else reject(new Error(typeof result.detail === 'string' ? result.detail : request.status === 413 ? '视频太大，服务器没有接收。' : '上传失败，请重试。'));
+      };
+      request.onerror = () => reject(new Error('网络连接失败，请重试。'));
+      request.onabort = () => resolve(null);
+      request.send(file);
+    });
+  }
+  $('#videoInput').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const limits = state.data.video_limits;
+    const post = state.content.posts[upload.post];
+    if (file.size > limits.bytes) { videoMessage('这个视频超过 200 MB，请先压缩或剪短。', true); return; }
+    uploading(true);
+    videoMessage('正在读取视频…');
+    try {
+      const seconds = await videoSeconds(file);
+      if (!$('#videoDialog').open) return;
+      if (seconds > limits.seconds) throw new Error(`视频最长 60 秒，这个有 ${Math.round(seconds)} 秒。`);
+      const id = await sendVideo(file, post.locked ? 'private' : 'public');
+      if (!id) return;   // cancelled
+      upload.request = null;
+      state.data.videos[id] = {status: 'processing', seconds: Math.round(seconds || 0)};
+      post.items.push({video: id});
+      $('#videoDialog').close();
+      setDirty(true);
+      draw();
+      watchVideos();
+      toast('已上传，正在转换。记得保存。');
+    } catch (error) { uploading(false); videoMessage(error.message, true); }
+  });
+  // Ask every few seconds while something is converting. Redrawing would take the caret away
+  // from someone typing, so it waits until they are done.
+  let videoTimer = null;
+  const converting = () => Object.values(state.data.videos).some(v => v.status === 'processing');
+  function watchVideos() {
+    clearTimeout(videoTimer);
+    if (converting()) videoTimer = setTimeout(checkVideos, 3000);
+  }
+  async function checkVideos() {
+    const slug = state.slug;
+    if (!document.activeElement?.isContentEditable) {
+      try {
+        const {videos} = await api('/api/videos?slug=' + encodeURIComponent(slug));
+        if (slug !== state.slug) return;   // another page was opened; it watches its own
+        const changed = Object.keys(videos).some(id => videos[id].status !== state.data.videos[id]?.status);
+        state.data.videos = {...state.data.videos, ...videos};
+        if (changed && ['edit', 'visitor', 'content', 'buyer'].includes(state.view)) draw();
+      } catch { /* try again at the next tick */ }
+    }
+    watchVideos();
+  }
 
   boot();
 })();

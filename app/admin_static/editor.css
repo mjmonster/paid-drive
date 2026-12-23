@@ -42,7 +42,7 @@ body.admin{padding-top:0;padding-bottom:60px}
 .media-bar{position:absolute;right:6px;bottom:6px;z-index:5;display:flex;gap:4px;opacity:.92}
 .avatar .media-bar{right:50%;transform:translateX(50%);bottom:4px}
 .btn .media-bar{position:static;margin-left:6px}
-.media-bar button{height:24px;padding:0 9px;border-radius:999px;background:rgba(20,22,26,.78);color:#fff;font-size:11px;white-space:nowrap}
+.media-bar button,.media-bar a{text-decoration:none;height:24px;padding:0 9px;border-radius:999px;background:rgba(20,22,26,.78);color:#fff;font-size:11px;white-space:nowrap}
 .avatar .media-bar button{height:20px;padding:0 6px;font-size:10px}
 .qr-slot{position:relative;min-height:40px}
 .qr-slot .media-bar{position:static;justify-content:center;margin-top:8px}
@@ -145,3 +145,15 @@ body.admin{padding-top:0;padding-bottom:60px}
 .ab-stats h2{font-size:18px}
 .ab-stats h3{font-size:15px;margin-top:18px}
 .ab-verdict{font-weight:bold}
+/* video upload window */
+.video-dialog{border:0;border-radius:14px;padding:20px;width:min(92vw,400px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.video-dialog::backdrop{background:rgba(12,13,16,.5)}
+.video-dialog h2{font-size:17px;margin:0 0 8px}
+.video-dialog p{margin:0 0 10px;font-size:14px}
+.video-dialog #videoLimits{font-weight:600}
+.video-dialog .video-note{color:#6b7280;font-size:12px}
+.video-dialog #videoMessage:empty{display:none}
+.video-dialog #videoMessage.error{color:#c0392b}
+.video-dialog progress{width:100%;margin-bottom:8px}
+.video-actions{display:flex;justify-content:flex-end;gap:8px}
+.editing .video-time{right:auto;left:6px}

@@ -116,6 +116,22 @@ def access_level(con, session_id, collection_id, mode, version=None):
     return "wechat" if "wechat" in tiers else "content" if tiers else None
 
 
+def issue_video_link(con, mode, purchase_id, video_id, ttl):
+    """A token that downloads one video in any browser until it expires: WeChat's browser cannot
+    save files, and the one it hands over to has no purchase. It never unlocks the page itself."""
+    raw = secrets.token_urlsafe(32)
+    con.execute("INSERT INTO recovery_tokens(token_hash,mode,purpose,purchase_id,expires_at) VALUES(?,?,?,?,?)",
+                (token_hash(raw), mode, "video:" + video_id, purchase_id, now() + ttl))
+    return raw
+
+
+def video_link_valid(con, mode, raw, video) -> bool:
+    return con.execute("SELECT 1 FROM recovery_tokens t JOIN purchases p ON p.id=t.purchase_id "
+                       "WHERE t.token_hash=? AND t.mode=? AND t.purpose=? AND t.used_at IS NULL AND t.expires_at>? "
+                       "AND p.collection_id=? AND p.revoked_at IS NULL",
+                       (token_hash(raw), mode, "video:" + video["id"], now(), video["collection_id"])).fetchone() is not None
+
+
 def order_payload(order, catalog, pay_url=None):
     collection = catalog.get(order["collection_id"], order["version"])
     return {"id": order["id"], "reference": order["reference"], "status": order["status"],

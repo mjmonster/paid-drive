@@ -55,6 +55,18 @@
   </div>
 
   <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+  <dialog id="videoDialog" class="video-dialog" aria-labelledby="videoTitle">
+    <h2 id="videoTitle">上传视频</h2>
+    <p id="videoLimits"></p>
+    <p class="video-note">上传后服务器会转成 720p，需要几分钟。转换期间可以继续编辑和保存，完成后视频会自动出现在页面上。</p>
+    <progress id="videoProgress" max="100" value="0" hidden></progress>
+    <p id="videoMessage" role="status" aria-live="polite"></p>
+    <div class="video-actions">
+      <button class="btn btn-ghost" type="button" data-edit-video="cancel">取消</button>
+      <button class="btn btn-primary" type="button" data-edit-video="choose" id="videoChoose">选择视频</button>
+    </div>
+  </dialog>
+  <input type="file" id="videoInput" accept="video/mp4,video/quicktime,.mp4,.mov" hidden>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
