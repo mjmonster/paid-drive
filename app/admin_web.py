@@ -129,6 +129,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     def settlements_js():
         return static("settlements.js", "text/javascript")
 
+    @application.get(base + "/stats.js", include_in_schema=False)
+    def stats_js():
+        return static("stats.js", "text/javascript")
+
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
         return static("editor.css", "text/css")
@@ -226,13 +230,16 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             return {"creators": creators.listing(con, settings.app_mode)}
 
     @application.get(base + "/api/stats", include_in_schema=False)
-    def get_stats(request: Request, days: int = 7):
-        """Daily funnel for every account page, plus an all-pages total."""
+    def get_stats(request: Request, days: int = 7, page: str | None = None):
+        """Visitors, buyers and revenue for one page, or the whole site."""
         current_admin(request)
+        listed = catalog.all_current()
+        if page is not None and page not in {c["id"] for c in listed}:
+            raise HTTPException(404, "未找到这个主页。")
         with db.connection() as con:
             # Name each page by its persona (profile name) when it has one.
-            listed = [dict(c, title=pages.load(con, c)["profile"].get("name") or c["title"]) for c in catalog.all_current()]
-            return {"mode": settings.app_mode, **stats.report(con, settings.app_mode, listed, days)}
+            choices = [{"id": c["id"], "slug": c["slug"], "title": pages.load(con, c)["profile"].get("name") or c["title"]} for c in listed]
+            return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page)}
 
     @application.get(base + "/api/earnings", include_in_schema=False)
     def get_earnings(request: Request):

@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, bpage, creators, experiments, page as pages, stats
+from . import admin_web, auth, bpage, creators, experiments, page as pages, sources, stats
 from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -55,6 +55,9 @@ class OrderRequest(Payload):
 class StatsEvent(Payload):
     collection_id: str = Field(max_length=80)
     kind: Literal["view", "pay_tap"]
+    # Where the visitor came from (app/sources.py); anything unusable is ignored, never refused.
+    src: str | None = Field(default=None, max_length=500)
+    referrer: str | None = Field(default=None, max_length=500)
 
 
 class EmailRequest(Payload):
@@ -347,7 +350,8 @@ def create_app(settings: Settings | None = None):
         if not catalog.get(payload.collection_id):
             raise HTTPException(422, "未找到这个合集。")
         with db.transaction() as con:
-            stats.record(con, settings.app_mode, payload.collection_id, request.state.sid, payload.kind)
+            stats.record(con, settings.app_mode, payload.collection_id, request.state.sid, payload.kind,
+                         source=sources.classify(payload.src, payload.referrer, request.headers.get("user-agent", "")))
         return Response(status_code=204)
 
     @application.post("/api/orders")

@@ -141,6 +141,14 @@ CREATE TABLE IF NOT EXISTS page_visits (
     pay_taps INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, mode, collection_id, visitor)
 );
+-- The channel that first brought each browser to the site (app/sources.py). None for browsers seen before this existed.
+CREATE TABLE IF NOT EXISTS visitor_sources (
+    mode TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (mode, visitor)
+);
+CREATE INDEX IF NOT EXISTS idx_page_visits_visitor ON page_visits(mode, visitor, day, collection_id);
 -- Payment trail (app/payment_log.py): notify / status-check outcomes for known orders.
 CREATE TABLE IF NOT EXISTS payment_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
