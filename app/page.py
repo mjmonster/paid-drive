@@ -234,7 +234,10 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
         posts.append({"id": post_id, "time": _plain(post.get("time"), SHORT, "动态时间"),
                       "text": _rich(post.get("text"), RICH, "动态正文"), "locked": locked,
                       "hidden_text": _rich(post.get("hidden_text"), RICH, "付费正文"), "items": list(items),
-                      "note": _plain(post.get("note"), SHORT, "上锁动态小字")})
+                      "note": _plain(post.get("note"), SHORT, "上锁动态小字"), "pinned": post.get("pinned") is True})
+    # The pinned post keeps its place here; the page shows it in its own section on top (render.js).
+    if sum(post["pinned"] for post in posts) > 1:
+        raise ValueError("只能置顶一条动态。")
 
     return {
         "price_cents": price,

@@ -76,9 +76,9 @@ class EditorScriptTests(CreatorHarness):
         self.edit("alpha-collection", lambda c: c["posts"][post].update(items=items))
         return self.open(self.PICTURES + script)
 
-    def test_the_first_picture_of_a_locked_post_is_the_preview(self):
-        posts = self.pictures("await upload({edit: 'add-images', i: '1'}, 9, 9, 9); return saved();", [])
-        self.assertEqual(posts[1]["items"], [{"media": "new-1", "preview": True}, {"media": "new-2"}, {"media": "new-3"}])
+    def test_new_pictures_in_a_locked_post_are_all_locked(self):
+        posts = self.pictures("await upload({edit: 'add-images', i: '1'}, 9, 9); return saved();", [])
+        self.assertEqual(posts[1]["items"], [{"media": "new-1"}, {"media": "new-2"}])
 
     def test_pictures_added_later_stay_locked_even_when_the_preview_was_cancelled(self):
         posts = self.pictures("await upload({edit: 'add-images', i: '1'}, 9); return saved();", ["image-4"])
@@ -96,9 +96,24 @@ class EditorScriptTests(CreatorHarness):
         """, [{"item": "image-4", "preview": True}, "image-5"])
         self.assertEqual(posts[1]["items"], [{"media": "new-1", "preview": True}, {"media": "new-2"}])
 
-    def test_locking_a_free_post_leaves_its_first_picture_as_the_preview(self):
+    def test_locking_a_free_post_locks_every_picture(self):
         posts = self.pictures("await b.click('edit', {edit: 'toggle-lock', i: '0'}); return saved();", ["image-1", "image-2"], post=0)
-        self.assertEqual((posts[0]["locked"], posts[0]["items"]), (True, [{"item": "image-1", "preview": True}, "image-2"]))
+        self.assertEqual((posts[0]["locked"], posts[0]["items"]), (True, ["image-1", "image-2"]))
+
+    def test_pinning_a_post_unpins_the_other_and_a_second_click_unpins_it(self):
+        for clicks, expected in (("0", [True, False]), ("01", [False, True]), ("011", [False, False])):
+            with self.subTest(clicks=clicks):
+                self.assertEqual(self.open(self.PICTURES + """
+                  for (const i of data.clicks) await b.click('edit', {edit: 'toggle-pin', i});
+                  return (await saved()).map(p => p.pinned);
+                """, clicks=clicks), expected)
+
+    def test_reordering_steps_over_the_pinned_post(self):
+        page = self.admin_page()["content"]["posts"]
+        third = {**page[0], "id": "p-3", "items": []}
+        self.edit("alpha-collection", lambda c: (c["posts"][1].update(pinned=True), c["posts"].append(third)))
+        order = self.open(self.PICTURES + "await b.click('edit', {edit: 'down', i: '0'}); return (await saved()).map(p => p.id);")
+        self.assertEqual(order, ["p-3", "p-paid-1", "p-free"])
 
     def test_the_editor_sends_pictures_up_to_5_mb(self):
         result = self.pictures("""

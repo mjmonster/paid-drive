@@ -174,9 +174,14 @@
     if (!entry.preview) copy.preview = true;
     return copy;
   }
-  // By default the first picture of a locked post is its preview; the rest wait for payment.
-  // Only for a post without pictures yet: a preview the admin cancelled stays cancelled.
-  const needsPreview = post => post.locked && !post.items.some(entry => !entry.video);
+  // The post an arrow swaps with: the pinned one is shown apart, so the arrows step over it.
+  function neighbour(i, step) {
+    const posts = state.content.posts;
+    if (posts[i].pinned) return -1;
+    let j = i + step;
+    while (posts[j]?.pinned) j += step;
+    return posts[j] ? j : -1;
+  }
   function viewModel() {
     const c = state.content;
     const view = structuredClone(c);
@@ -327,10 +332,11 @@
       const bar = document.createElement('div');
       bar.className = 'post-tools';
       bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 公开'}</button>
+        <button type="button" data-edit="toggle-pin" data-i="${i}" class="${post.pinned ? 'on' : ''}">${post.pinned ? '取消置顶' : '置顶'}</button>
         <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.filter(entry => !entry.video).length} 张）</button>
         <button type="button" data-edit="add-video" data-i="${i}">+ 视频（${post.items.filter(entry => entry.video).length} 个）</button>
-        <button type="button" data-edit="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
-        <button type="button" data-edit="down" data-i="${i}" ${i === state.content.posts.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
+        <button type="button" data-edit="up" data-i="${i}" ${neighbour(i, -1) < 0 ? 'disabled' : ''} aria-label="上移">↑</button>
+        <button type="button" data-edit="down" data-i="${i}" ${neighbour(i, 1) < 0 ? 'disabled' : ''} aria-label="下移">↓</button>
         <button type="button" data-edit="delete" data-i="${i}" class="danger">删除</button>`;
       article.prepend(bar);
     }
@@ -495,10 +501,17 @@
       }
       if (post.locked) post.items = post.items.map(itemId);   // free posts have no preview marks
       post.locked = !post.locked;
-      if (post.locked && post.items.length) post.items[0] = togglePreview(post.items[0]);   // the first one stays visible
     }
-    else if (action === 'up' && i > 0) [posts[i - 1], posts[i]] = [posts[i], posts[i - 1]];
-    else if (action === 'down' && i < posts.length - 1) [posts[i + 1], posts[i]] = [posts[i], posts[i + 1]];
+    else if (action === 'toggle-pin') {   // one at most: pinning a post unpins the other
+      const pin = !posts[i].pinned;
+      for (const post of posts) post.pinned = false;
+      posts[i].pinned = pin;
+    }
+    else if (action === 'up' || action === 'down') {
+      const j = neighbour(i, action === 'up' ? -1 : 1);
+      if (j < 0) return;
+      [posts[i], posts[j]] = [posts[j], posts[i]];
+    }
     else if (action === 'delete') {
       if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = '确认删除'; return; }
       posts.splice(i, 1);
@@ -531,21 +544,19 @@
     if (slot.cover) { await replaceCover(slot.cover, files[0]); return; }
     const post = slot.post === undefined ? null : state.content.posts[slot.post];
     toast('正在上传…');
-    let done = 0, previews = 0;
+    let done = 0;
     try {
       for (const file of files) {
         const id = await uploadOne(file, slot.kind);
         if (!post) setPath(slot.path, id);
         else {
           const replacing = slot.tile !== undefined;
-          const preview = replacing ? isPreview(post.items[slot.tile]) : needsPreview(post);
+          const preview = replacing && isPreview(post.items[slot.tile]);
           post.items[replacing ? slot.tile : post.items.length] = preview ? {media: id, preview: true} : {media: id};
-          if (preview) previews += 1;
         }
         done += 1;
       }
-      if (previews) toast(`已上传。${done > 1 ? '第 1 张' : '这张'}是预览，所有人都能看到${done > 1 ? '；其余付款后可见' : ''}。保存后生效。`);
-      else toast(slot.kind === 'private' ? '已上传，买家付款后才能看到。保存后生效。' : '已上传，保存后生效。');
+      toast(slot.kind === 'private' ? '已上传，买家付款后才能看到。要给所有人看，请点「设为预览」。保存后生效。' : '已上传，保存后生效。');
     } catch (error) { toast(error.message, true); }
     if (done) { setDirty(true); draw(); }
   });

@@ -491,7 +491,7 @@
     else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); await buyOffer(button); }
     else if (action === 'contact') scrollToContact();
     else if (action === 'scroll-feed') {
-      $('#app [data-posts]')?.closest('.section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      $('#app :is([data-pinned], [data-posts])')?.closest('.section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
     else if (action === 'support') { event.preventDefault(); showSupport(); }
     else if (action === 'side-image') showSideImage();
