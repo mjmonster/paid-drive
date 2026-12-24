@@ -159,3 +159,17 @@ body.admin{padding-top:0;padding-bottom:60px}
 .ph.media-slot .media-bar{flex-wrap:wrap;justify-content:flex-end;left:4px}
 .ph.media-slot .media-bar a{height:20px;padding:0 7px;font-size:10px;line-height:20px}
 .editing .video-time{right:auto;left:6px}
+/* 「结算」 tab */
+.stats-table td.cr-tools{display:table-cell}
+.stats-table .st-detail td{text-align:left;white-space:normal;background:#fafbfc}
+.st-detail h3{font-size:13px;margin:14px 0 6px}
+.st-detail ul{list-style:none;margin:0;padding:0}
+.st-detail li{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}
+.st-detail li strong{margin-left:auto}
+.st-detail li.is-cancelled strong{text-decoration:line-through;color:var(--sub)}
+.st-orders{max-height:320px;overflow-y:auto}
+.st-detail input{height:36px;min-width:0;border:1px solid var(--line);border-radius:10px;padding:0 10px;font:inherit;font-size:14px;background:#fff}
+@media (max-width:640px){   /* a phone shows the name, what is owed and the button; the rest is in the tiles */
+  .st-table{display:table}
+  .st-table tr:not(.st-detail)>:nth-child(n+2):nth-child(-n+5){display:none}
+}

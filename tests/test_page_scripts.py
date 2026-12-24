@@ -20,6 +20,7 @@ def run(script, **data):
               % (json.dumps(str(ROOT / "tests/browser_stub.js")), script))
     files = {name: str(ROOT / "app" / path) for name, path in (
         ("render", "static/render.js"), ("app", "static/app.js"), ("creators", "admin_static/creators.js"),
+        ("settlements", "admin_static/settlements.js"),
         ("editor", "admin_static/editor.js"))}
     out = subprocess.run([NODE, "-e", source], input=json.dumps({"files": files, "base": ADMIN, **data}),
                          capture_output=True, text=True, timeout=30)
@@ -151,6 +152,87 @@ class EditorScriptTests(CreatorHarness):
           return {first, sent: b.calls.filter(c => c.key.startsWith('PATCH')).map(c => c.body)};
         """)
         self.assertEqual(result, {"first": 0, "sent": [{"status": "removed"}]})
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class SettlementScriptTests(CreatorHarness):
+    """The 「结算」 tab. `pay` submits the open creator's payout form."""
+    OPEN = EditorScriptTests.OPEN.replace("data.files.creators,", "data.files.creators, data.files.settlements,") + """
+      const history = {creators: data.earnings.creators, orders_limit: 200, orders: [], payouts: data.payouts || []};
+      const replies = {[`GET ${data.base}/api/earnings`]: data.earnings, [`GET ${data.base}/api/earnings/alpha`]: history,
+        [`POST ${data.base}/api/payouts`]: history, [`POST ${data.base}/api/payouts/p1/cancel`]: history};
+      b.serve(replies);
+      const posts = () => b.calls.filter(c => c.key.startsWith('POST'));
+      const pay = async (amount, note = '') => {
+        const form = {closest: s => s === '#payoutForm' ? form : null, elements: {amount: {value: amount}, note: {value: note}}};
+        await b.fire(document, 'submit', {target: form});
+      };
+      await b.click('view', {view: 'settlements'});
+    """
+
+    def open(self, script, **data):
+        self.order(self.other_client(), "alpha-collection", "alpha")   # 12.00
+        return run(self.OPEN + script, page=self.admin_page(), creators=self.client.get(ADMIN + "/api/creators").json(),
+                   earnings=self.client.get(ADMIN + "/api/earnings").json(), **data)
+
+    def test_the_tab_shows_what_each_creator_is_owed(self):
+        html = self.open("return b.find('#app').innerHTML;")
+        self.assertIn("待结算", html)
+        self.assertIn("¥12.00", html)
+
+    def test_a_payout_is_sent_in_cents_after_a_second_click(self):
+        result = self.open("""
+          await b.click('settle', {settle: 'open', id: 'alpha'});
+          await pay('4.35', '转账 1');
+          const first = posts().length;
+          await pay('4.35', '转账 1');
+          return {first, sent: posts().map(c => c.body)};
+        """)
+        self.assertEqual(result["first"], 0)
+        sent, = result["sent"]
+        self.assertRegex(sent.pop("id"), "^[0-9a-f]{32}$")
+        self.assertEqual(sent, {"creator_id": "alpha", "amount_cents": 435, "note": "转账 1"})
+
+    def test_changing_the_amount_asks_for_confirmation_again(self):
+        self.assertEqual(self.open("""
+          await b.click('settle', {settle: 'open', id: 'alpha'});
+          await pay('4'); await pay('5');
+          return posts().length;
+        """), 0)
+
+    def test_an_unclear_amount_is_never_sent(self):
+        self.assertEqual(self.open("""
+          await b.click('settle', {settle: 'open', id: 'alpha'});
+          for (const amount of ['', '0', '-1', '1.234', '1,000', 'abc']) { await pay(amount); await pay(amount); }
+          return posts().length;
+        """), 0)
+
+    def test_a_retry_after_a_failure_reuses_the_id_and_the_next_payout_gets_a_new_one(self):
+        ids = self.open("""
+          await b.click('settle', {settle: 'open', id: 'alpha'});
+          b.serve({});
+          await pay('4'); await pay('4');
+          b.serve(replies);
+          await pay('4'); await pay('4');
+          await pay('4'); await pay('4');
+          return posts().map(c => c.body.id);
+        """)
+        self.assertEqual(len(ids), 3)
+        self.assertEqual(ids[0], ids[1])
+        self.assertNotEqual(ids[1], ids[2])
+
+    def test_cancelling_takes_two_clicks_and_notes_are_escaped(self):
+        payout = {"id": "p1", "amount_cents": 400, "note": "<img src=x>", "created_by": "owner", "created_at": 1, "cancelled_at": None}
+        result = self.open("""
+          await b.click('settle', {settle: 'open', id: 'alpha'});
+          const html = b.find('#app').innerHTML;
+          await b.click('settle', {settle: 'cancel', id: 'p1'});
+          const first = posts().length;
+          await b.click('settle', {settle: 'cancel', id: 'p1'});
+          return {html, first, sent: posts().map(c => c.key)};
+        """, payouts=[payout])
+        self.assertNotIn("<img src=x>", result["html"])
+        self.assertEqual((result["first"], result["sent"]), (0, [f"POST {ADMIN}/api/payouts/p1/cancel"]))
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
