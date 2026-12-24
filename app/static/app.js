@@ -20,9 +20,17 @@
     toastTimer: null, pollTimer: null, pollCount: 0, previousFocus: null, returnRecovery: false,
     player: false, videoLink: '',
   };
+  const arrival = cameFrom();   // read now: the page tidies its address before it reports the visit
   const modal = $('#modal');
   const modalContent = $('#modalContent');
 
+  // What brought the visitor here: the link's ?src= tag and the site (host only) that linked to us.
+  function cameFrom() {
+    let referrer = null;
+    try { referrer = new URL(document.referrer).hostname; } catch { /* opened directly, or the app does not say */ }
+    if (location.pathname === '/payment/return' || (referrer && document.referrer.split('/')[2] === location.host)) referrer = null;
+    return {src: new URLSearchParams(location.search).get('src')?.slice(0, 100) ?? null, referrer};
+  }
   function getSlug() {
     const match = location.pathname.match(/^\/c\/([^/]+)/);
     if (!match) return null;
@@ -472,7 +480,7 @@
   // Our own page statistics (admin 「数据」): fire-and-forget, never in the way of the page.
   function track(kind) {
     if (!state.data?.collection?.id || state.returnRecovery) return;
-    request('/api/stats/event', {method: 'POST', body: {collection_id: state.data.collection.id, kind}}).catch(() => {});
+    request('/api/stats/event', {method: 'POST', body: {collection_id: state.data.collection.id, kind, ...arrival}}).catch(() => {});
   }
 
   // ---- events --------------------------------------------------------------

@@ -20,7 +20,7 @@ def run(script, **data):
               % (json.dumps(str(ROOT / "tests/browser_stub.js")), script))
     files = {name: str(ROOT / "app" / path) for name, path in (
         ("render", "static/render.js"), ("app", "static/app.js"), ("creators", "admin_static/creators.js"),
-        ("settlements", "admin_static/settlements.js"),
+        ("settlements", "admin_static/settlements.js"), ("stats", "admin_static/stats.js"),
         ("editor", "admin_static/editor.js"))}
     out = subprocess.run([NODE, "-e", source], input=json.dumps({"files": files, "base": ADMIN, **data}),
                          capture_output=True, text=True, timeout=30)
@@ -248,6 +248,52 @@ class SettlementScriptTests(CreatorHarness):
         """, payouts=[payout])
         self.assertNotIn("<img src=x>", result["html"])
         self.assertEqual((result["first"], result["sent"]), (0, [f"POST {ADMIN}/api/payouts/p1/cancel"]))
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class StatsScriptTests(CreatorHarness):
+    """The 「数据」 tab, and what the public page reports about where a visitor came from."""
+    OPEN = EditorScriptTests.OPEN.replace("data.files.creators,", "data.files.creators, data.files.stats,") + """
+      b.serve({[`GET ${data.base}/api/stats`]: data.stats});
+      await b.click('view', {view: 'stats'});
+    """
+
+    def open(self, script, **data):
+        return run(self.OPEN + script, page=self.admin_page(), creators=self.client.get(ADMIN + "/api/creators").json(), **data)
+
+    def stats(self):
+        self.post("/api/stats/event", {"collection_id": "alpha", "kind": "view", "src": "douyin"}, self.other_client())
+        return self.client.get(ADMIN + "/api/stats").json()
+
+    def test_the_tab_shows_visitors_and_their_sources(self):
+        html = self.open("return b.find('#app').innerHTML;", stats=self.stats())
+        for text in ("访客", "新访客", "转化率", "访客来源", "抖音"):
+            self.assertIn(text, html)
+        self.assertNotIn("style=", html)   # the site's security policy blocks inline styles
+
+    def test_source_names_from_links_are_escaped(self):
+        stats = self.stats()
+        stats["sources"][0]["label"] = "<img src=x>"
+        self.assertNotIn("<img src=x>", self.open("return b.find('#app').innerHTML;", stats=stats))
+
+    def report(self, search, referrer="", path="/c/beta-collection"):
+        return run("""
+          Object.assign(location, {pathname: data.path, search: data.search, host: 'shop.example'});
+          document.referrer = data.referrer;
+          b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
+          await b.load(data.files.render, data.files.app);
+          return b.calls.find(c => c.key === 'POST /api/stats/event').body;
+        """, page=self.visit("beta-collection").json(), search=search, referrer=referrer, path=path)
+
+    def test_the_page_reports_its_tag_and_the_linking_site_only(self):
+        self.assertEqual(self.report("?src=douyin&from=singlemessage", "https://www.baidu.com/s?wd=private+words"),
+                         {"collection_id": "beta", "kind": "view", "src": "douyin", "referrer": "www.baidu.com"})
+
+    def test_our_own_pages_and_the_cashier_are_not_sources(self):
+        plain = {"collection_id": "beta", "kind": "view", "src": None, "referrer": None}
+        self.assertEqual(self.report("", "https://shop.example/c/alpha-collection"), plain)
+        self.assertEqual(self.report("", ""), plain)
+        self.assertEqual(self.report("?out_trade_no=1", "https://zpayz.cn/pay", path="/payment/return"), plain)
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")

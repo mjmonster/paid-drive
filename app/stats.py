@@ -8,8 +8,10 @@ Days follow China time; demo and live are counted apart.
 """
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import math
 
+from . import sources
 from .access import now
 
 CHINA = timezone(timedelta(hours=8))
@@ -25,56 +27,100 @@ def visitor_id(session_id: str) -> str:
     return hashlib.sha256(("page-stats:" + session_id).encode()).hexdigest()[:32]
 
 
-def record(con, mode: str, collection_id: str, session_id: str, kind: str, timestamp: int | None = None):
-    column = KINDS[kind]
+def record(con, mode: str, collection_id: str, session_id: str, kind: str, timestamp: int | None = None,
+           source: str | None = None):
+    """``source`` is kept only on a browser's very first visit: it says what brought the visitor here."""
+    column, visitor = KINDS[kind], visitor_id(session_id)
+    if source:
+        con.execute("INSERT OR IGNORE INTO visitor_sources(mode,visitor,source) SELECT ?,?,? "
+                    "WHERE NOT EXISTS (SELECT 1 FROM page_visits WHERE mode=? AND visitor=?)", (mode, visitor, source, mode, visitor))
     con.execute(f"INSERT INTO page_visits(day,mode,collection_id,visitor,{column}) VALUES(?,?,?,?,1) "
                 f"ON CONFLICT(day,mode,collection_id,visitor) DO UPDATE SET {column}={column}+1",
-                (day_of(timestamp or now()), mode, collection_id, visitor_id(session_id)))
+                (day_of(timestamp or now()), mode, collection_id, visitor))
 
 
-def _empty():
-    return {"views": 0, "visitors": 0, "tapped": 0, "orders": 0, "paid": 0, "revenue_cents": 0}
+def _cell(**found):
+    return {**dict.fromkeys(("views", "visitors", "new_visitors", "tapped", "orders", "paid", "buyers", "converted", "revenue_cents"), 0), **found}
 
 
-def report(con, mode: str, collections, days: int, timestamp: int | None = None) -> dict:
-    """{"days": [...], "pages": [{collection_id, slug, title, days: [...], totals}], "total": {...}}"""
+def _rated(cell):
+    """Conversion: of the browsers that visited, how many bought. Orders without a reported visit
+    count as sales but not here, so it never passes 100%."""
+    cell["conversion"] = round(cell["converted"] / cell["visitors"], 4) if cell["visitors"] else None
+    return cell
+
+
+_VISITS = ("SUM(views) views,COUNT(DISTINCT visitor) visitors,COUNT(DISTINCT CASE WHEN pay_taps>0 THEN visitor END) tapped "
+           "FROM page_visits WHERE mode=? AND day BETWEEN ? AND ?")
+
+
+def report(con, mode: str, days: int, collection_id: str | None = None, timestamp: int | None = None) -> dict:
+    """The visitor funnel over the last ``days`` China days, for one page or (None) the whole site:
+    {"days": [{day, ...}], "totals": {...}, "sources": [{source, label, ...}]}. The sources add up to the totals.
+
+    ``totals`` counts each browser once over the whole period, so it is not the sum of the days.
+    A new visitor is a browser never seen before (on that page, when one is asked for).
+    """
     days = max(1, min(int(days), MAX_DAYS))
     today = datetime.fromtimestamp(timestamp or now(), CHINA).date()
     labels = [(today - timedelta(days=offset)).isoformat() for offset in range(days - 1, -1, -1)]
-    first = labels[0]
-    start = int(datetime.fromisoformat(first).replace(tzinfo=CHINA).timestamp())
-    table = {c["id"]: {d: _empty() for d in labels} for c in collections}
+    start = int(datetime.fromisoformat(labels[0]).replace(tzinfo=CHINA).timestamp())
+    scope, only = (" AND collection_id=?", (collection_id,)) if collection_id else ("", ())
+    window = (mode, labels[0], labels[-1], *only)
 
-    for row in con.execute("SELECT day,collection_id,SUM(views) v,COUNT(*) n,SUM(pay_taps>0) t FROM page_visits "
-                           "WHERE mode=? AND day>=? GROUP BY day,collection_id", (mode, first)):
-        cell = table.get(row["collection_id"], {}).get(row["day"])
-        if cell:
-            cell.update(views=row["v"], visitors=row["n"], tapped=row["t"])
-    for row in con.execute("SELECT collection_id,created_at,paid_at,status,amount_cents FROM orders "
-                           "WHERE mode=? AND (created_at>=? OR paid_at>=?)", (mode, start, start)):
-        pages = table.get(row["collection_id"])
-        if pages is None:
-            continue
-        created = pages.get(day_of(row["created_at"]))
+    found = con.execute(f"SELECT {_VISITS}{scope}", window).fetchone()
+    totals = _cell(views=found["views"] or 0, visitors=found["visitors"], tapped=found["tapped"])
+    table = {d: _cell() for d in labels}
+    for r in con.execute(f"SELECT day,{_VISITS}{scope} GROUP BY day", window):
+        table[r["day"]].update(views=r["views"], visitors=r["visitors"], tapped=r["tapped"])
+    for r in con.execute(f"SELECT first,COUNT(*) n FROM (SELECT MIN(day) first FROM page_visits WHERE mode=?{scope} GROUP BY visitor) "
+                         "WHERE first BETWEEN ? AND ? GROUP BY first", (mode, *only, labels[0], labels[-1])):
+        table[r["first"]]["new_visitors"] = r["n"]
+        totals["new_visitors"] += r["n"]
+
+    channels = {}
+    channel = lambda source: channels.setdefault(source or sources.UNRECORDED, _cell())
+    for r in con.execute(
+            "SELECT s.source,COUNT(*) visitors,SUM(v.tapped) tapped,SUM(v.first>=?) new_visitors FROM ("
+            "SELECT visitor,MAX(day>=? AND pay_taps>0) tapped,MIN(day) first,MAX(day) last FROM page_visits "
+            f"WHERE mode=? AND day<=?{scope} GROUP BY visitor) v LEFT JOIN visitor_sources s ON s.mode=? AND s.visitor=v.visitor "
+            "WHERE v.last>=? GROUP BY s.source", (labels[0], labels[0], mode, labels[-1], *only, mode, labels[0])):
+        channel(r["source"]).update(visitors=r["visitors"], tapped=r["tapped"], new_visitors=r["new_visitors"])
+
+    buyers, spent = {}, {}   # browser -> the days it paid on, and how much
+    for r in con.execute("SELECT session_id,created_at,paid_at,status,amount_cents FROM orders "
+                         f"WHERE mode=? AND (created_at>=? OR paid_at>=?){scope}", (mode, start, start, *only)):
+        created, paid = table.get(day_of(r["created_at"])), table.get(day_of(r["paid_at"])) if r["paid_at"] else None
         if created:
-            created["orders"] += 1
-        if row["status"] == "paid" and row["paid_at"]:
-            paid = pages.get(day_of(row["paid_at"]))
-            if paid:
-                paid["paid"] += 1
-                paid["revenue_cents"] += row["amount_cents"]
-
-    def summed(cells):
-        out = _empty()
-        for cell in cells:
-            for key in out:
-                out[key] += cell[key]
-        return out
-
-    pages = [{"collection_id": c["id"], "slug": c["slug"], "title": c["title"],
-              "days": [dict(day=d, **table[c["id"]][d]) for d in labels],
-              "totals": summed(table[c["id"]].values())} for c in collections]
-    return {"days": labels, "pages": pages, "total": summed(page["totals"] for page in pages)}
+            for cell in (created, totals):
+                cell["orders"] += 1
+        if r["status"] == "paid" and paid:
+            visitor = visitor_id(r["session_id"])
+            buyers.setdefault(visitor, set()).add(day_of(r["paid_at"]))
+            spent.setdefault(visitor, []).append(r["amount_cents"])
+            for cell in (paid, totals):
+                cell["paid"] += 1
+                cell["revenue_cents"] += r["amount_cents"]
+    names = json.dumps(list(buyers))
+    came_from = {r["visitor"]: r["source"] for r in con.execute(
+        "SELECT visitor,source FROM visitor_sources WHERE mode=? AND visitor IN (SELECT value FROM json_each(?))", (mode, names))}
+    visited = {}
+    for r in con.execute(f"SELECT DISTINCT visitor,day FROM page_visits WHERE mode=? AND day BETWEEN ? AND ?{scope} "
+                         "AND visitor IN (SELECT value FROM json_each(?))", (*window, names)):
+        visited.setdefault(r["visitor"], set()).add(r["day"])
+    totals.update(buyers=len(buyers), converted=len(visited))
+    for visitor, paid_days in buyers.items():
+        cell = channel(came_from.get(visitor))
+        cell["buyers"] += 1
+        cell["converted"] += visitor in visited
+        cell["paid"] += len(spent[visitor])
+        cell["revenue_cents"] += sum(spent[visitor])
+        for d in paid_days:
+            table[d]["buyers"] += 1
+            table[d]["converted"] += d in visited.get(visitor, ())
+    return {"days": [dict(day=d, **_rated(table[d])) for d in labels], "totals": _rated(totals),
+            "sources": [dict(source=key, label=sources.label(key), **_rated(cell))
+                        for key, cell in sorted(channels.items(), key=lambda c: (-c[1]["visitors"], -c[1]["revenue_cents"], c[0]))]}
 
 
 # --- A/B test report -------------------------------------------------------
