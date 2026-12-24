@@ -56,7 +56,7 @@ class NginxConfigurationTests(unittest.TestCase):
         block = re.search(r"location ~ /api/videos\$ \{(.*?)\n    \}", result, re.S).group(1)
         self.assertEqual(int(re.search(r"client_max_body_size (\d+)m;", block).group(1)) * 1024 * 1024, MAX_BYTES)
         self.assertIn("proxy_request_buffering off;", block)   # a stranger's upload is refused before it is received
-        self.assertEqual(re.findall(r"client_max_body_size (\w+);", result), ["4m", "200m"])
+        self.assertEqual(re.findall(r"client_max_body_size (\w+);", result), ["5m", "200m"])
 
     def test_https_keeps_one_video_from_taking_the_whole_line(self):
         import re

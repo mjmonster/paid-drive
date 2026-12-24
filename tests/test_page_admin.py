@@ -71,7 +71,7 @@ class PageModelTests(IsolatedProject):
     def test_free_post_may_not_show_a_paid_image(self):
         content = pages.seed(self.collection)
         content["posts"][0]["items"].append("image-5")
-        with self.assertRaisesRegex(ValueError, "免费"):
+        with self.assertRaisesRegex(ValueError, "公开动态"):
             pages.validate(content, self.collection, media_kinds={})
 
     def test_after_payment_button_side_icon_and_support_are_editable(self):
@@ -290,14 +290,15 @@ class AdminEditingTests(AdminHarness):
         content["posts"][0]["items"].append("image-5")
         response = self.save(content, csrf)
         self.assertEqual(response.status_code, 422)
-        self.assertIn("免费", response.json()["detail"])
+        self.assertIn("公开动态", response.json()["detail"])
 
     def test_uploads_accept_images_only_within_the_size_limit(self):
         csrf = self.login()
         self.assertEqual(self.upload(csrf).status_code, 200)
         self.assertEqual(self.upload(csrf, b"<svg onload=alert(1)>", content_type="image/svg+xml").status_code, 415)
         self.assertEqual(self.upload(csrf, b"<html>", content_type="image/png").status_code, 415)
-        self.assertEqual(self.upload(csrf, PNG + b"\x00" * (4 * 1024 * 1024)).status_code, 413)
+        self.assertEqual(self.upload(csrf, PNG.ljust(5 * 1024 * 1024, b"\x00")).status_code, 200)
+        self.assertEqual(self.upload(csrf, PNG.ljust(5 * 1024 * 1024 + 1, b"\x00")).status_code, 413)
 
     def test_private_contact_qr_is_only_served_to_buyers(self):
         csrf = self.login()
@@ -554,7 +555,7 @@ class PreviewValidationTests(PageModelTests.__base__):
         clean = pages.validate(content, self.collection, media_kinds={"pub": "public"})
         self.assertEqual(clean["posts"][0]["items"], ["image-1", {"media": "pub"}])
         content["posts"][0]["items"] = [{"item": "image-5", "preview": True}]
-        with self.assertRaisesRegex(ValueError, "免费"):
+        with self.assertRaisesRegex(ValueError, "公开动态"):
             pages.validate(content, self.collection, media_kinds={})
 
     def test_unknown_collection_pictures_are_refused_in_either_form(self):

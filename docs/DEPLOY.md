@@ -56,7 +56,7 @@ the database are kept. From then on it's just `scripts/deploy.sh update`.
 
 ### A3. Install the new nginx file
 
-The editor uploads images of up to 4 MB; the nginx file from the long runbook
+The editor uploads images of up to 5 MB; the nginx file from the long runbook
 rejects anything over 64 KB. Replace it:
 
 ```bash

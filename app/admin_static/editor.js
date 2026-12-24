@@ -174,6 +174,9 @@
     if (!entry.preview) copy.preview = true;
     return copy;
   }
+  // By default the first picture of a locked post is its preview; the rest wait for payment.
+  // Only for a post without pictures yet: a preview the admin cancelled stays cancelled.
+  const needsPreview = post => post.locked && !post.items.some(entry => !entry.video);
   function viewModel() {
     const c = state.content;
     const view = structuredClone(c);
@@ -317,7 +320,7 @@
       const post = state.content.posts[i];
       const bar = document.createElement('div');
       bar.className = 'post-tools';
-      bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 免费'}</button>
+      bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 公开'}</button>
         <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.filter(entry => !entry.video).length} 张）</button>
         <button type="button" data-edit="add-video" data-i="${i}">+ 视频（${post.items.filter(entry => entry.video).length} 个）</button>
         <button type="button" data-edit="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
@@ -481,11 +484,12 @@
         return;
       }
       if (post.locked && post.items.some(entry => !preview.has(itemId(entry)))) {
-        toast('这条动态里有付费图片。先移除它们，才能改成免费。', true);
+        toast('这条动态里有付费图片。先移除它们，才能改成公开。', true);
         return;
       }
       if (post.locked) post.items = post.items.map(itemId);   // free posts have no preview marks
       post.locked = !post.locked;
+      if (post.locked && post.items.length) post.items[0] = togglePreview(post.items[0]);   // the first one stays visible
     }
     else if (action === 'up' && i > 0) [posts[i - 1], posts[i]] = [posts[i], posts[i - 1]];
     else if (action === 'down' && i < posts.length - 1) [posts[i + 1], posts[i]] = [posts[i], posts[i + 1]];
@@ -510,7 +514,7 @@
     input.click();
   }
   async function uploadOne(file, kind) {
-    if (file.size > 4 * 1024 * 1024) throw new Error(`${file.name}：图片不能超过 4 MB。`);
+    if (file.size > 5 * 1024 * 1024) throw new Error(`${file.name}：图片不能超过 5 MB。`);
     const result = await api(`/api/uploads?slug=${encodeURIComponent(state.slug)}&kind=${kind}`, {method: 'POST', raw: file, contentType: file.type});
     return result.id;
   }
@@ -521,16 +525,21 @@
     if (slot.cover) { await replaceCover(slot.cover, files[0]); return; }
     const post = slot.post === undefined ? null : state.content.posts[slot.post];
     toast('正在上传…');
-    let done = 0;
+    let done = 0, previews = 0;
     try {
       for (const file of files) {
         const id = await uploadOne(file, slot.kind);
         if (!post) setPath(slot.path, id);
-        else if (slot.tile !== undefined) post.items[slot.tile] = {media: id};
-        else post.items.push({media: id});
+        else {
+          const replacing = slot.tile !== undefined;
+          const preview = replacing ? isPreview(post.items[slot.tile]) : needsPreview(post);
+          post.items[replacing ? slot.tile : post.items.length] = preview ? {media: id, preview: true} : {media: id};
+          if (preview) previews += 1;
+        }
         done += 1;
       }
-      toast(slot.kind === 'private' ? '已上传，买家付款后才能看到。保存后生效。' : '已上传，保存后生效。');
+      if (previews) toast(`已上传。${done > 1 ? '第 1 张' : '这张'}是预览，所有人都能看到${done > 1 ? '；其余付款后可见' : ''}。保存后生效。`);
+      else toast(slot.kind === 'private' ? '已上传，买家付款后才能看到。保存后生效。' : '已上传，保存后生效。');
     } catch (error) { toast(error.message, true); }
     if (done) { setDirty(true); draw(); }
   });
@@ -624,7 +633,7 @@
   // Unlike page edits this is live at once: a cover belongs to the video, not to the page's text.
   async function replaceCover(id, file) {
     try {
-      if (file.size > 4 * 1024 * 1024) throw new Error('图片不能超过 4 MB。');
+      if (file.size > 5 * 1024 * 1024) throw new Error('图片不能超过 5 MB。');
       toast('正在上传封面…');
       const {cover} = await api('/api/videos/' + encodeURIComponent(id) + '/poster', {method: 'POST', raw: file, contentType: file.type});
       state.data.videos[id].cover = cover;

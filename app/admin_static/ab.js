@@ -230,7 +230,7 @@
     input.addEventListener('change', async () => {
       const file = input.files[0];
       if (!file) return;
-      if (file.size > 4 * 1024 * 1024) { s.ctx.toast('图片不能超过 4 MB。', true); return; }
+      if (file.size > 5 * 1024 * 1024) { s.ctx.toast('图片不能超过 5 MB。', true); return; }
       s.ctx.toast('正在上传…');
       try {
         const result = await s.ctx.api(`/api/uploads?slug=${encodeURIComponent(s.ctx.slug)}&kind=public`, {method: 'POST', raw: file, contentType: file.type});

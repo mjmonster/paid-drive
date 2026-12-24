@@ -385,7 +385,7 @@ class VideoUploadTests(VideoHarness):
 
     def test_a_cover_must_be_a_picture_up_to_4_mb_from_the_admin(self):
         video = self.publish()
-        for body, code in ((b"nope", 415), (PNG, 415), (b"\xff\xd8\xff" + b"x" * 4 * 1024 * 1024, 413)):
+        for body, code in ((b"nope", 415), (PNG, 415), (b"\xff\xd8\xff" + b"x" * 5 * 1024 * 1024, 413)):
             self.assertEqual(self.cover(video, body).status_code, code)
         self.assertEqual(self.cover(video, photo(90, 90), csrf="wrong").status_code, 403)
         self.assertEqual(self.cover(video, photo(90, 90), client=self.other_client()).status_code, 401)
