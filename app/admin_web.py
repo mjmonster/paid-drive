@@ -287,7 +287,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         collection = collection_for(slug)
         data = await request.body()
         if len(data) > pages.MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "图片不能超过 4 MB。")
+            raise HTTPException(413, "图片不能超过 5 MB。")
         mime = pages.sniff_image(data)
         if not mime:
             raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
@@ -357,7 +357,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         converted_video(video_id)
         data = await request.body()
         if len(data) > pages.MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "图片不能超过 4 MB。")
+            raise HTTPException(413, "图片不能超过 5 MB。")
         try:
             return {"cover": await asyncio.to_thread(videos.set_poster, video_id, data)}
         except VideoError as error:

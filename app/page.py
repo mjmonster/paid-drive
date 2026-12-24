@@ -163,7 +163,7 @@ def _post_items(items, number, locked, index, preview_count, media_kinds, video_
             if not isinstance(item_id, str) or item_id not in index:
                 raise ValueError(f"第 {number} 条动态里有一张图片已不在合集中。")
             if not locked and index[item_id] >= preview_count:
-                raise ValueError(f"第 {number} 条是免费动态，只能放免费预览图片；付费图片请放进上锁的动态。")
+                raise ValueError(f"第 {number} 条是公开动态，只能放预览图片；付费图片请放进上锁的动态。")
             entry, key = ({"item": item_id, "preview": True} if preview else item_id), "item:" + item_id
         if key in seen:
             raise ValueError(f"第 {number} 条动态里有重复的图片或视频。")
@@ -353,7 +353,7 @@ def payer_count(con, collection_id, mode) -> int:
 
 IMAGE_SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
                     (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
-MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
 def sniff_image(data: bytes):
@@ -410,7 +410,7 @@ def _seed_image(pages_root, relative):
     data = path.read_bytes()
     mime = sniff_image(data) if len(data) <= MAX_UPLOAD_BYTES else None
     if not mime:
-        raise ValueError(f"page image must be JPG, PNG, WebP or GIF up to 4 MB: {relative}")
+        raise ValueError(f"page image must be JPG, PNG, WebP or GIF up to 5 MB: {relative}")
     return mime, data
 
 
