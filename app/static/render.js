@@ -213,26 +213,29 @@ window.PDPage = (() => {
     return sells(v, ctx) ? `<button class="ph has-img" type="button" ${at} aria-label="解锁后观看视频" data-action="purchase" data-tier="${contentTier(v)}">${inside}</button>`
       : `<div class="ph has-img" ${at}>${inside}</div>`;
   }
+  const columns = n => n === 1 ? 1 : (n === 2 || n === 4) ? 2 : 3;
   function grid(entries, ctx, postIndex, v) {
-    if (!entries.length) return '';
-    const cols = entries.length === 1 ? 1 : (entries.length === 2 || entries.length === 4) ? 2 : 3;
-    return `<div class="grid grid-${cols}">${entries.map((entry, j) => {
+    return entries.length ? `<div class="grid grid-${columns(entries.length)}">${tiles(entries, ctx, postIndex, v)}</div>` : '';
+  }
+  function tiles(entries, ctx, postIndex, v) {
+    return entries.map((entry, j) => {
       if (entry && entry.video) return videoTile(entry, ctx, v, postIndex, j);
       const {url, title} = tile(entry, ctx);
-      const badge = ctx.editing && entry && typeof entry === 'object' && entry.preview ? '<span class="preview-badge">预览</span>' : '';
+      // Buyers see every picture, so the tag means nothing to them.
+      const badge = (ctx.editing || !ctx.unlocked) && entry && typeof entry === 'object' && entry.preview ? '<span class="preview-tag">预览</span>' : '';
       return url ? `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="${esc(title)}" data-post="${postIndex}" data-tile="${j}" aria-label="查看图片${title ? '：' + esc(title) : ''}"><img src="${esc(sized(url, 'thumb'))}" alt="${esc(title)}" loading="lazy" decoding="async">${badge}</${btn(ctx)}>` : '';
-    }).join('')}</div>`;
+    }).join('');
   }
 
-  // At most 9 lock tiles; the last one says how many more are hidden.
-  function lockedTiles(n, videos = []) {
-    const shown = Math.min(n, 9);
-    const tiles = Array.from({length: shown}, (_, i) => {
+  // The previews, then a lock tile for each hidden picture, in one grid. Lock tiles stop
+  // at 9 tiles in all; the last one says how many more are hidden.
+  function lockedGrid(previews, n, videos = [], ctx, postIndex, v) {
+    const shown = Math.min(n, Math.max(9 - previews.length, 1));
+    const locks = Array.from({length: shown}, (_, i) => {
       const more = i === shown - 1 && n > shown ? `<span class="ph-more">+${n - shown + 1}</span>` : lock;
       return `<div class="ph ph-${'abcdef'[i % 6]}" aria-hidden="true">${more}${videos.includes(i) ? videoTag : ''}</div>`;
     }).join('');
-    const cols = n === 1 ? 1 : (n === 2 || n === 4) ? 2 : 3;
-    return n ? `<div class="grid grid-${cols} grid-locked">${tiles}</div>` : '';
+    return `<div class="grid grid-${columns(previews.length + shown)} grid-locked">${tiles(previews, ctx, postIndex, v)}${locks}</div>`;
   }
 
   function post(v, ctx, p, i) {
@@ -246,7 +249,10 @@ window.PDPage = (() => {
       if (p.locked && ctx.editing) paid += `<p class="lock-note-edit">锁上时按钮下的小字：${text('span', 'inline-edit', `posts.${i}.note`, p.note, {placeholder: '可留空'})}</p>`;
     } else {
       // Previews the admin marked are shown; the rest stay behind the lock.
-      paid = grid(p.items || [], ctx, i, v) + `<div class="locked">${lockedTiles(p.locked_count || 0, p.locked_videos)}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
+      // With no picture hidden there is still text to sell: the button then sits below the previews.
+      const previews = p.items || [];
+      const [above, behind] = p.locked_count ? ['', lockedGrid(previews, p.locked_count, p.locked_videos, ctx, i, v)] : [grid(previews, ctx, i, v), ''];
+      paid = above + `<div class="locked">${behind}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
     return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
   }

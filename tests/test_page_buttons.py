@@ -86,6 +86,40 @@ class PurchaseButtonTests(TierHarness):
     def test_the_creator_row_links_to_the_other_pages(self):
         self.assertEqual(re.findall(r'href="([^"]+)"', self.render()["peers"]), ["/c/beta-collection"])
 
+    def test_visitors_see_which_picture_is_the_preview_and_buyers_do_not(self):
+        content = self.admin_page()["content"]
+        content["posts"][1]["items"] = [{"item": "image-4", "preview": True}, "image-5"]
+        self.assertEqual(self.save(content, self.csrf).status_code, 200)
+        posts = self.render()["posts"]
+        self.assertEqual(re.findall(r'<img src="([^"?]+)[^>]*><span class="preview-tag">预览</span>', posts), ["/media/alpha/v1/image-4"])
+        self.order("content")
+        self.assertNotIn("预览</span>", self.render()["posts"])
+
+    def locked_post(self, previews, hidden):
+        """The locked post's picture grids for a visitor: [(columns, tiles)], a tile being 'preview', 'locked' or '+N'."""
+        data = self.view()
+        data["page"]["posts"] = [{**data["page"]["posts"][1], "items": [{"media": f"m{i}", "preview": True} for i in range(previews)],
+                                  "locked_count": hidden, "locked_videos": []}]
+        out = subprocess.run([NODE, "-e", RUNNER, str(RENDER_JS)], input=json.dumps(data), capture_output=True, text=True, check=True)
+        posts = part(json.loads(out.stdout)["page"], "data-posts", "</section>")
+        self.assertEqual(tiers(posts), ["content"], "the unlock button is there once")
+        grids = []
+        for piece in posts.split('<div class="grid grid-')[1:]:
+            tiles = re.findall(r'class="ph (has-img|ph-[a-f])".*?(\+\d+</span>|(?=class="ph )|$)', piece, re.S)
+            grids.append((int(piece[0]), ["preview" if kind == "has-img" else more[:-7] or "locked" for kind, more in tiles]))
+        return grids
+
+    def test_previews_and_locked_pictures_share_one_grid(self):
+        self.assertEqual(self.locked_post(1, 8), [(3, ["preview"] + ["locked"] * 8)])
+        self.assertEqual(self.locked_post(1, 1), [(2, ["preview", "locked"])])
+        self.assertEqual(self.locked_post(0, 9), [(3, ["locked"] * 9)])
+
+    def test_the_shared_grid_stops_at_nine_and_counts_the_rest(self):
+        self.assertEqual(self.locked_post(1, 20), [(3, ["preview"] + ["locked"] * 7 + ["+13"])])
+
+    def test_a_post_showing_every_picture_still_offers_its_locked_text(self):
+        self.assertEqual(self.locked_post(2, 0), [(2, ["preview", "preview"])])
+
     def test_with_one_price_every_button_sells_wechat(self):
         content = self.admin_page()["content"]
         content["content_price_cents"] = None
