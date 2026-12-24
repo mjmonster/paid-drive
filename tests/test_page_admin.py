@@ -68,6 +68,15 @@ class PageModelTests(IsolatedProject):
         clean["offer"]["count_text"] = "{n} 个好友已过"
         self.assertEqual(pages.for_viewer(clean, self.collection, unlocked=False, payer_count=1284)["offer"]["count_text"], "1,284 个好友已过")
 
+    def test_one_post_may_be_pinned_and_keeps_its_place_in_the_list(self):
+        content = pages.seed(self.collection)
+        content["posts"][1]["pinned"] = True
+        clean = pages.validate(content, self.collection, media_kinds={})
+        self.assertEqual([(p["id"], p["pinned"]) for p in clean["posts"]], [("p-free", False), ("p-paid-1", True)])
+        content["posts"][0]["pinned"] = True
+        with self.assertRaisesRegex(ValueError, "置顶"):
+            pages.validate(content, self.collection, media_kinds={})
+
     def test_free_post_may_not_show_a_paid_image(self):
         content = pages.seed(self.collection)
         content["posts"][0]["items"].append("image-5")

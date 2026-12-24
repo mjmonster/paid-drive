@@ -171,6 +171,18 @@ CREATE TABLE IF NOT EXISTS b_pages (
     content_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- Money the admin has paid a creator outside the site (app/earnings.py). A mistake is cancelled, never edited or deleted.
+CREATE TABLE IF NOT EXISTS payouts (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    note TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    cancelled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_purchase_email ON purchases(verified_email);

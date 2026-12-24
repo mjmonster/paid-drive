@@ -62,6 +62,31 @@ class PurchaseButtonTests(TierHarness):
         self.assertEqual(set(tiers(r["posts"])), {"content"})
         self.assertNotIn("整套 ZIP", r["page"])
 
+    def pin(self, *keep):
+        """Pin the locked post; with ``keep`` only the posts at those positions stay on the page."""
+        content = self.client.get(ADMIN + "/api/page", params={"slug": "alpha-collection"}).json()["content"]
+        content["posts"][1]["pinned"] = True
+        content["posts"] = [content["posts"][i] for i in keep] if keep else content["posts"]
+        saved = self.save(content, self.login())
+        self.assertEqual(saved.status_code, 200, saved.text)
+
+    def test_a_pinned_post_has_its_own_section_above_the_latest_posts(self):
+        self.assertNotIn("置顶", self.render()["page"])
+        self.pin()
+        page = self.render()["page"]
+        pinned, latest = part(page, "data-pinned", "</section>"), part(page, "data-posts", "</section>")
+        self.assertLess(page.index("置顶"), page.index("最新动态"))
+        self.assertIn('data-post-index="1"', pinned)
+        self.assertEqual(set(tiers(pinned)), {"content"})   # still locked, still sells
+        self.assertIn('data-post-index="0"', latest)
+        self.assertNotIn('data-post-index="1"', latest)     # moved, not shown twice
+
+    def test_no_empty_latest_section_when_the_only_post_is_pinned(self):
+        self.pin(1)
+        page = self.render()["page"]
+        self.assertIn("data-pinned", page)
+        self.assertNotIn("最新动态", page)
+
     def test_content_buyers_are_offered_wechat_only_at_the_top(self):
         self.order("content")
         r = self.render()

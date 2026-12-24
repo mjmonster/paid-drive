@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, bpage, creators, experiments, page as pages, stats, videos as video_rules
+from . import auth, bpage, creators, earnings, experiments, page as pages, stats, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -57,6 +57,14 @@ class CreatorChange(BaseModel):
 class CoverSwitch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     show: bool
+
+
+class PayoutRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    creator_id: str = Field(max_length=100)
+    amount_cents: int = Field(strict=True, gt=0, le=10**11)
+    note: str = Field(default="", max_length=200)
 
 
 class CreatorOrder(BaseModel):
@@ -116,6 +124,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/creators.js", include_in_schema=False)
     def creators_js():
         return static("creators.js", "text/javascript")
+
+    @application.get(base + "/settlements.js", include_in_schema=False)
+    def settlements_js():
+        return static("settlements.js", "text/javascript")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -221,6 +233,53 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             # Name each page by its persona (profile name) when it has one.
             listed = [dict(c, title=pages.load(con, c)["profile"].get("name") or c["title"]) for c in catalog.all_current()]
             return {"mode": settings.app_mode, **stats.report(con, settings.app_mode, listed, days)}
+
+    @application.get(base + "/api/earnings", include_in_schema=False)
+    def get_earnings(request: Request):
+        """What every creator has earned, been paid, and is still owed."""
+        current_admin(request)
+        with db.connection() as con:
+            return {"creators": earnings.report(con, settings.app_mode)}
+
+    def settlement(con, creator_id):
+        """One creator's history with everyone's balances: the answer to every change."""
+        return {"creators": earnings.report(con, settings.app_mode), **earnings.history(con, settings.app_mode, creator_id)}
+
+    @application.get(base + "/api/earnings/{creator_id}", include_in_schema=False)
+    def get_settlement(creator_id: str, request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            if creators.status(con, creator_id) is None:
+                raise HTTPException(404, "未找到这位UP主。")
+            return settlement(con, creator_id)
+
+    @application.post(base + "/api/payouts", include_in_schema=False)
+    def record_payout(payload: PayoutRequest, request: Request):
+        """Records money already paid outside the site; nothing is transferred here."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            if creators.status(con, payload.creator_id) is None:
+                raise HTTPException(404, "未找到这位UP主。")
+            try:
+                added = earnings.pay(con, settings.app_mode, payload.id, payload.creator_id, payload.amount_cents,
+                                     payload.note, session["username"])
+            except earnings.Conflict as error:
+                raise HTTPException(409, str(error)) from None
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            if added:
+                audit(con, "payout_recorded", f"{payload.id} {payload.creator_id} {payload.amount_cents} by {session['username']}")
+            return settlement(con, payload.creator_id)
+
+    @application.post(base + "/api/payouts/{payout_id}/cancel", include_in_schema=False)
+    def cancel_payout(payout_id: str, request: Request):
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            creator_id = earnings.cancel(con, settings.app_mode, payout_id)
+            if creator_id is None:
+                raise HTTPException(404, "未找到这笔打款。")
+            audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
+            return settlement(con, creator_id)
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):

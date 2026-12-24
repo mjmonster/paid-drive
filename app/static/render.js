@@ -258,7 +258,9 @@ window.PDPage = (() => {
   }
 
   function render(v, ctx) {
-    const posts = v.posts || [];
+    // Drawn with their place in v.posts, which is how fields and buttons address a post.
+    const drawn = pinned => (v.posts || []).map((p, i) => Boolean(p.pinned) === pinned ? post(v, ctx, p, i) : '').join('');
+    const pinned = drawn(true), latest = drawn(false);
     return `<div class="phone">
       ${cover(v, ctx)}
       ${hero(v, ctx)}
@@ -269,10 +271,14 @@ window.PDPage = (() => {
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
       ${ctx.editing ? checkoutContentCard(v, ctx) : ''}
       ${ctx.wechat || ctx.editing ? contact(v, ctx) : ''}
-      <section class="section">
+      ${pinned ? `<section class="section">
+        <div class="section-head"><h2>置顶</h2></div>
+        <div class="timeline" data-pinned>${pinned}</div>
+      </section>` : ''}
+      ${latest || !pinned || ctx.editing ? `<section class="section">
         <div class="section-head">${text('h2', '', 'feed.title', v.feed.title, {placeholder: '动态标题'})}${text('span', '', 'feed.note', v.feed.note, {placeholder: '备注'})}</div>
-        <div class="timeline" data-posts>${posts.length ? posts.map((p, i) => post(v, ctx, p, i)).join('') : '<p class="empty-feed">还没有动态。</p>'}</div>
-      </section>
+        <div class="timeline" data-posts>${latest || '<p class="empty-feed">还没有动态。</p>'}</div>
+      </section>` : ''}
       ${ctx.editing ? supportCard(v, ctx) : ''}
       <footer class="foot">
         <div class="foot-actions"><${btn(ctx)} class="kf-btn" type="button" data-action="support">${chat}${text('span', '', 'support.label', (v.support || {}).label || '联系客服', {placeholder: '联系客服'})}</${btn(ctx)}></div>
