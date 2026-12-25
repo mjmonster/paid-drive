@@ -2,10 +2,10 @@
 from dataclasses import asdict
 from typing import Annotated, Literal
 
-from fastapi import HTTPException, Request
+from fastapi import BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, create_model
 
-from . import companion, companion_chat as chat, companion_fans as fans, companion_ratings as ratings, page as pages
+from . import companion, companion_chat as chat, companion_fans as fans, companion_memory as memory, companion_ratings as ratings, companion_rules as rules, page as pages
 from .access import audit
 from .chat_model import ModelError
 
@@ -28,9 +28,17 @@ class ChatRequest(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.MAX_MESSAGE)]
 
 
+class CorrectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=memory.LONGEST_SUMMARY)]
+
+
 class RatingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     vote: Literal["up", "down"]
+
+
+REFUSED = "这里面有不能记住的内容（健康、证件、住址、性、钱、联系方式或付费内容）。"
 
 
 def register(application, *, base, db, catalog, model, current_admin, collection_for, limit):
@@ -50,7 +58,17 @@ def register(application, *, base, db, catalog, model, current_admin, collection
 
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
-        return {"fan": {key: fan[key] for key in ("id", "name", "underage")}, "messages": fans.messages(con, fan_id)}
+        return {"fan": {key: fan[key] for key in ("id", "name", "underage")}, "summary": fan["summary"],
+                "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
+
+    def page_of(con, fan):
+        return pages.load(con, catalog.get(fan["creator_id"]))
+
+    def memory_for(con, memory_id):
+        found = fans.memory(con, memory_id)
+        if not found:
+            raise HTTPException(404, "未找到这条记忆。")
+        return found
 
     async def talk(request, fan_id, step):
         """Run one step of a conversation that costs money and may fail."""
@@ -60,7 +78,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.connection() as con:
             fan = fan_for(con, fan_id)
             persona, version = companion.load(con, fan["creator_id"])
-            page = pages.load(con, catalog.get(fan["creator_id"]))
+            page = page_of(con, fan)
         if not persona:
             raise HTTPException(409, "请先保存人设，再开始聊天。")
         limit("companion:" + session["username"], 300, 3600)
@@ -110,8 +128,13 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             return fan_state(con, fan_id)
 
     @application.post(base + "/fans/{fan_id}/chat", include_in_schema=False)
-    async def try_chat(fan_id: str, payload: ChatRequest, request: Request):
-        return await talk(request, fan_id, lambda fan, speaker: chat.answer(db, model, speaker, fan, payload.text))
+    async def try_chat(fan_id: str, payload: ChatRequest, request: Request, later: BackgroundTasks):
+        async def step(fan, speaker):
+            result = await chat.answer(db, model, speaker, fan, payload.text)
+            if not result["guard"]:
+                later.add_task(memory.learn, db, model, speaker.page, fan_id)
+            return result
+        return await talk(request, fan_id, step)
 
     @application.post(base + "/fans/{fan_id}/retry", include_in_schema=False)
     async def try_another(fan_id: str, request: Request):
@@ -119,6 +142,54 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         if not result:
             raise HTTPException(409, "还没有可以更换的回复。")
         return result
+
+    @application.put(base + "/fans/{fan_id}/summary", include_in_schema=False)
+    def correct_summary(fan_id: str, payload: CorrectionRequest, request: Request):
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            text = " ".join(payload.text.split())
+            if memory.clean_summary(text, page_of(con, fan_for(con, fan_id))) != text:
+                raise HTTPException(422, REFUSED)
+            fans.correct_summary(con, fan_id, text)
+            return fan_state(con, fan_id)
+
+    @application.put(base + "/memories/{memory_id}", include_in_schema=False)
+    def correct_memory(memory_id: int, payload: CorrectionRequest, request: Request):
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            found, text = memory_for(con, memory_id), " ".join(payload.text.split())
+            if not 0 < len(text) <= memory.LONGEST:
+                raise HTTPException(422, f"一条记忆需要 1 到 {memory.LONGEST} 个字。")
+            if not rules.may_remember(text, page_of(con, fan_for(con, found["fan_id"]))):
+                raise HTTPException(422, REFUSED)
+            fans.correct_memory(con, memory_id, text)
+            return fan_state(con, found["fan_id"])
+
+    @application.delete(base + "/memories/{memory_id}", include_in_schema=False)
+    def delete_memory(memory_id: int, request: Request):
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            found = memory_for(con, memory_id)
+            fans.delete_memory(con, memory_id)
+            return fan_state(con, found["fan_id"])
+
+    @application.delete(base + "/fans/{fan_id}/messages", include_in_schema=False)
+    def clear_messages(fan_id: str, request: Request):
+        """Only the conversation: what was learnt from it stays."""
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            fan_for(con, fan_id)
+            fans.clear_messages(con, fan_id)
+            return fan_state(con, fan_id)
+
+    @application.delete(base + "/fans/{fan_id}", include_in_schema=False)
+    def erase_fan(fan_id: str, request: Request):
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            fan = fan_for(con, fan_id)
+            fans.erase(con, fan_id)
+            audit(con, "companion_fan_erased", f"{fan['creator_id']} by {session['username']}")
+        return {"ok": True}
 
     @application.put(base + "/messages/{message_id}/rating", include_in_schema=False)
     def rate(message_id: int, payload: RatingRequest, request: Request):

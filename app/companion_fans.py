@@ -9,6 +9,7 @@ import uuid
 from .access import now
 
 MAX_NAME = 20
+MAX_MEMORIES = 60   # of each kind
 
 
 def add(con, creator_id, name) -> str:
@@ -37,10 +38,10 @@ def mark_underage(con, fan_id):
 
 # ---- what was said -----------------------------------------------------------
 
-def messages(con, fan_id, limit=200) -> list:
+def messages(con, fan_id, limit=200, after=0) -> list:
     """The latest messages, oldest first, each reply with its rating."""
     rows = con.execute("SELECT m.id,m.role,m.content,m.created_at,r.vote FROM companion_messages m "
-                       "LEFT JOIN companion_ratings r ON r.message_id=m.id WHERE m.fan_id=? ORDER BY m.id DESC LIMIT ?", (fan_id, limit))
+                       "LEFT JOIN companion_ratings r ON r.message_id=m.id WHERE m.fan_id=? AND m.id>? ORDER BY m.id DESC LIMIT ?", (fan_id, after, limit))
     return [dict(r) for r in rows][::-1]
 
 
@@ -51,3 +52,71 @@ def say(con, fan_id, role, content, model=None, persona_version=None) -> int:
 
 def unsay(con, message_id) -> bool:
     return con.execute("DELETE FROM companion_messages WHERE id=?", (message_id,)).rowcount > 0
+
+
+def clear_messages(con, fan_id):
+    con.execute("DELETE FROM companion_messages WHERE fan_id=?", (fan_id,))
+    _outdate(con, fan_id)
+
+
+# ---- what is remembered ----------------------------------------------------------
+
+def memories(con, fan_id) -> list:
+    return [dict(r) for r in con.execute("SELECT id,kind,text,due,created_at FROM companion_memories WHERE fan_id=? ORDER BY id", (fan_id,))]
+
+
+def memory(con, memory_id) -> dict | None:
+    row = con.execute("SELECT * FROM companion_memories WHERE id=?", (memory_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def remember(con, fan_id, kind, text, due=None):
+    """Kept once; the oldest facts make room when there are too many."""
+    if con.execute("SELECT 1 FROM companion_memories WHERE fan_id=? AND kind=? AND text=? AND due IS ?", (fan_id, kind, text, due)).fetchone():
+        return
+    con.execute("INSERT INTO companion_memories(fan_id,kind,text,due,created_at) VALUES(?,?,?,?,?)", (fan_id, kind, text, due, now()))
+    con.execute("DELETE FROM companion_memories WHERE fan_id=? AND kind=? AND id NOT IN "
+                "(SELECT id FROM companion_memories WHERE fan_id=? AND kind=? ORDER BY id DESC LIMIT ?)", (fan_id, kind, fan_id, kind, MAX_MEMORIES))
+
+
+def learned(con, fan_id, up_to):
+    con.execute("UPDATE companion_fans SET learned_to=? WHERE id=?", (up_to, fan_id))
+
+
+def summarise(con, fan_id, text, up_to):
+    """The summary now stands for every message up to ``up_to``."""
+    con.execute("UPDATE companion_fans SET summary=?,settled_to=? WHERE id=?", (text, up_to, fan_id))
+
+
+# ---- correcting and forgetting ------------------------------------------------------
+
+def _outdate(con, fan_id):
+    con.execute("UPDATE companion_fans SET revision=revision+1 WHERE id=?", (fan_id,))
+
+
+def _forget_wording(con, fan_id, summary=""):
+    """A detail can also stand in the summary and in the messages themselves. So whenever something is corrected
+    or deleted, the model stops getting both; the other facts stay, and the fan can still read the conversation."""
+    latest = con.execute("SELECT COALESCE(MAX(id),0) FROM companion_messages WHERE fan_id=?", (fan_id,)).fetchone()[0]
+    con.execute("UPDATE companion_fans SET summary=?,settled_to=?,learned_to=? WHERE id=?", (summary, latest, latest, fan_id))
+    _outdate(con, fan_id)
+
+
+def correct_summary(con, fan_id, text):
+    _forget_wording(con, fan_id, text)
+
+
+def correct_memory(con, memory_id, text):
+    con.execute("UPDATE companion_memories SET text=? WHERE id=?", (text, memory_id))
+    _forget_wording(con, memory(con, memory_id)["fan_id"])
+
+
+def delete_memory(con, memory_id):
+    fan_id = memory(con, memory_id)["fan_id"]
+    con.execute("DELETE FROM companion_memories WHERE id=?", (memory_id,))
+    _forget_wording(con, fan_id)
+
+
+def erase(con, fan_id):
+    """The fan and everything about them: messages, memories and ratings go with the row."""
+    con.execute("DELETE FROM companion_fans WHERE id=?", (fan_id,))

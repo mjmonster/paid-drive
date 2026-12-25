@@ -28,8 +28,8 @@ class ChatModel:
     def name(self) -> str | None:
         return self.settings.companion_model or None
 
-    async def answer(self, messages: list) -> str:
-        body = {"model": self.name, "messages": messages, "max_tokens": 400, "stream": False}
+    async def answer(self, messages: list, max_tokens: int = 400) -> str:
+        body = {"model": self.name, "messages": messages, "max_tokens": max_tokens, "stream": False}
         if urlsplit(self.settings.companion_api_url).hostname == "api.deepseek.com":
             # On by default there; it would spend the token limit on thinking before a one-line chat reply.
             body["thinking"] = {"type": "disabled"}

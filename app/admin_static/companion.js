@@ -9,10 +9,10 @@ window.PDCompanion = (() => {
   const UNSAVED = '有未保存的修改。';
   const s = {};
   const EMPTY = {root: null, ctx: null, saved: false, version: 0, model: null, persona: null, fields: [], opening: '', fans: [],
-    fan: null, talk: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
+    fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
   const chosen = new Map();   // slug -> the pretend fan last talked as
-  const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(fans|messages|ratings)\/./.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
+  const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(fans|messages|memories|ratings)\/./.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
     method && {method, body});
 
   async function open(root, ctx) {
@@ -33,7 +33,7 @@ window.PDCompanion = (() => {
   }
   function learnPersona(got) { Object.assign(s, got, {persona: {...got.persona, ...drafts.get(s.ctx.slug)}}); }
   function show(state) {
-    Object.assign(s, {fan: state.fan, talk: state.messages});
+    Object.assign(s, {fan: state.fan, talk: state.messages, summary: state.summary || '', memories: state.memories || []});
     chosen.set(s.ctx.slug, state.fan.id);
   }
 
@@ -43,9 +43,10 @@ window.PDCompanion = (() => {
     if (!s.ctx.active()) return;
     s.root.innerHTML = `<div class="stats cp">
       <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
-      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpChatBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
+      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
     drawChat();
+    drawMemory();
     drawRatings();
   }
   const box = (id, html) => { const part = s.ctx.active() && s.root.querySelector(id); if (part) part.innerHTML = html; };
@@ -87,6 +88,19 @@ window.PDCompanion = (() => {
       ${m.role === 'assistant' && m.id ? `<div class="cp-rate">${vote('up', '👍', '像她')}${vote('down', '👎', '不像她')}${last && s.talk.at(-2)?.role === 'user' ? button('retry', '换一个') : ''}</div>` : ''}</div>`;
   }
 
+  function drawMemory() {
+    if (!s.fan) return box('#cpMemoryBox', '');
+    const list = (kind, title, none) => `<h3>${title}</h3><ul class="cp-list">${s.memories.filter(m => m.kind === kind).map(m => `<li>
+      ${m.due ? `<small>${esc(m.due)}</small>` : ''}<input data-memory="${m.id}" value="${esc(m.text)}" maxlength="80" aria-label="${title}">
+      ${button('correct', '保存', {id: m.id})}${button('forget', '删除', {id: m.id})}</li>`).join('') || `<li class="stats-note">${none}</li>`}</ul>`;
+    box('#cpMemoryBox', `<h2 class="stats-title">AI 记得的「${esc(s.fan.name)}」 ${button('refresh', '刷新')}</h2>
+      ${list('fact', '关于这位粉丝', '还没有。聊到爱好、宠物、近况时会自动记下。')}${list('followup', '到时候问一句', '还没有。粉丝提到面试、旅行这类有日期的事时会记下。')}
+      <h3>以前聊过</h3><textarea id="cpSummary" rows="3" maxlength="500" aria-label="以前聊过" placeholder="聊得久了，较早的内容会自动写成摘要。">${esc(s.summary)}</textarea>
+      <p>${button('summary', '保存摘要')}</p>
+      <p class="stats-note">修改或删除任何一条后，AI 也不再看到摘要和之前的聊天原话，只留下上面其余的记忆。健康、证件、住址、性、钱和联系方式不会记下。</p>
+      <p class="cp-erase">${button('clear', '清空聊天，保留记忆')}${button('erase', '清除这位粉丝的一切')}</p>`);
+  }
+
   function drawRatings() {
     const versions = [...new Set(s.ratings.map(r => r.persona_version))].sort((a, b) => b - a);
     const count = (version, vote) => s.ratings.filter(r => r.persona_version === version && r.vote === vote).length;
@@ -100,7 +114,7 @@ window.PDCompanion = (() => {
   /** One thing at a time. Every box shows it, because each has buttons that must wait. */
   async function run(kind, task) {
     if (s.busy) return;
-    const {ctx} = s, redraw = () => { if (kind === 'save') drawPersona(); drawChat(); drawRatings(); };
+    const {ctx} = s, redraw = () => { if (kind === 'save') drawPersona(); drawChat(); drawMemory(); drawRatings(); };
     s.busy = kind;
     redraw();
     let failure = null;
@@ -126,12 +140,28 @@ window.PDCompanion = (() => {
       try {
         const {reply, guard, id} = await api(`/fans/${s.fan.id}/chat`, 'POST', {text});
         if (current()) s.talk = [...s.talk, {role: 'assistant', content: reply, guard, id}];
+        if (!guard) lookAgain(4000);
       } catch (error) {
         if (current()) Object.assign(s, {talk: before, text});   // nothing was answered: give the words back
         throw error;
       }
     });
   };
+  /** The site writes down what it learnt only after replying; look again shortly after. */
+  function lookAgain(delay) {
+    const {ctx, fan} = s;
+    setTimeout(async () => {
+      try {
+        const state = await api('/fans/' + fan.id);
+        const typing = document.activeElement?.closest?.('#cpMemoryBox');
+        if (s.ctx !== ctx || s.fan?.id !== fan.id || s.busy || typing || !ctx.active()) return;
+        Object.assign(s, {summary: state.summary, memories: state.memories});
+        drawMemory();
+      } catch { /* the 刷新 button is still there */ }
+    }, delay);
+  }
+  const change = (tail, method, body) => run('memory', async current => { const state = await api(tail, method, body); if (current()) show(state); });
+  const typed = selector => ({text: s.root.querySelector(selector).value});
   const addFan = name => run('fan', async current => {
     const state = await api('/fans', 'POST', {name});
     if (current()) { s.fans = [...s.fans, state.fan]; show(state); }
@@ -151,6 +181,22 @@ window.PDCompanion = (() => {
       if (!current()) return;
       if (guard) s.ctx.toast(`新的回复没有通过规则，保留原来的。${GUARDS[guard] || ''}`, true);
       else s.talk = [...s.talk.slice(0, -1), {role: 'assistant', content: reply, id}];
+    }),
+    correct: id => change('/memories/' + id, 'PUT', typed(`[data-memory="${id}"]`)),
+    forget: id => change('/memories/' + id, 'DELETE'),
+    summary: () => change(`/fans/${s.fan.id}/summary`, 'PUT', typed('#cpSummary')),
+    refresh: () => pickFan(s.fan.id),
+    clear: () => window.confirm('清空和这位粉丝的聊天记录？AI 记得的事会保留。') && change(`/fans/${s.fan.id}/messages`, 'DELETE'),
+    erase: () => window.confirm(`清除「${s.fan.name}」的一切？聊天、记忆和评分都会删除，不能恢复。`) && run('memory', async current => {
+      const {id} = s.fan;
+      await api('/fans/' + id, 'DELETE');
+      if (!current()) return;
+      Object.assign(s, {fans: s.fans.filter(f => f.id !== id), fan: null, talk: [], summary: '', memories: []});
+      const [next] = s.fans;
+      const {ratings} = await api('/ratings');
+      if (current()) s.ratings = ratings;
+      const state = next && await api('/fans/' + next.id);
+      if (state && current()) show(state);
     }),
     unrate: id => run('rate', async current => {
       await api('/ratings/' + id, 'DELETE');

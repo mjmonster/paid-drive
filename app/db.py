@@ -204,6 +204,12 @@ CREATE TABLE IF NOT EXISTS companion_fans (
     creator_id TEXT NOT NULL REFERENCES creators(id),
     name TEXT NOT NULL,
     underage INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    -- Messages up to these ids are no longer sent to the model / have been searched for facts.
+    settled_to INTEGER NOT NULL DEFAULT 0,
+    learned_to INTEGER NOT NULL DEFAULT 0,
+    -- Goes up when anything is corrected or deleted: an answer based on the older memory is then thrown away.
+    revision INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     UNIQUE (creator_id, name)
 );
@@ -217,6 +223,16 @@ CREATE TABLE IF NOT EXISTS companion_messages (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_companion_messages_fan ON companion_messages(fan_id, id);
+-- What an AI version remembers about a fan: a fact, or a follow-up to ask about on or after a date (Beijing).
+CREATE TABLE IF NOT EXISTS companion_memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fan_id TEXT NOT NULL REFERENCES companion_fans(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('fact','followup')),
+    text TEXT NOT NULL,
+    due TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_companion_memories_fan ON companion_memories(fan_id, id);
 -- A copy of the reply and what it answered: the message itself may be replaced by another reply.
 CREATE TABLE IF NOT EXISTS companion_ratings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

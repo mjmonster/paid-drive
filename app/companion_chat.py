@@ -6,11 +6,10 @@ The database is never held open while waiting for the model.
 from dataclasses import dataclass
 import json
 
-from . import companion, companion_fans as fans, companion_rules as rules
+from . import companion, companion_fans as fans, companion_memory as memory, companion_rules as rules
 from .chat_model import Filtered
 
 MAX_MESSAGE = 300   # characters, for both sides
-RECENT = 20         # messages sent with each request
 SUBJECT = 3         # how many of the latest messages decide what is being talked about
 
 
@@ -49,6 +48,13 @@ async def _generate(model, speaker, said, notes=()) -> dict:
     return {"reply": text[:MAX_MESSAGE], "guard": guard}
 
 
+def _check_same(con, before):
+    """An answer based on memory that was corrected or erased meanwhile could bring the old detail back."""
+    fan = fans.get(con, before["id"])
+    if not fan or fan["revision"] != before["revision"]:
+        raise Gone
+
+
 def _keep(con, fan, speaker, model, result) -> dict:
     return {**result, "id": fans.say(con, fan["id"], "assistant", result["reply"], model.name, speaker.version)}
 
@@ -62,13 +68,12 @@ async def answer(db, model, speaker, fan, text) -> dict:
                 fans.mark_underage(con, fan["id"])
         return {"guard": stopped[0], "reply": stopped[1], "id": None}
     with db.connection() as con:
-        said = fans.messages(con, fan["id"], RECENT - 1)
-    result = await _generate(model, speaker, [*said, {"role": "user", "content": text}])
+        said, notes = memory.recent(con, fan), memory.notes(con, fan)
+    result = await _generate(model, speaker, [*said, {"role": "user", "content": text}], notes)
     if result["guard"]:
         return {**result, "id": None}
     with db.transaction() as con:
-        if not fans.get(con, fan["id"]):
-            raise Gone
+        _check_same(con, fan)
         fans.say(con, fan["id"], "user", text)
         return _keep(con, fan, speaker, model, result)
 
@@ -76,7 +81,7 @@ async def answer(db, model, speaker, fan, text) -> dict:
 async def another(db, model, speaker, fan) -> dict | None:
     """A different answer in place of the last one, which stays if this fails or breaks a rule. None: nothing to replace."""
     with db.connection() as con:
-        said = fans.messages(con, fan["id"], RECENT)
+        said, notes = memory.recent(con, fan), memory.notes(con, fan)
     if len(said) < 2 or said[-1]["role"] != "assistant" or said[-2]["role"] != "user":
         return None
     *said, old = said
@@ -84,10 +89,11 @@ async def another(db, model, speaker, fan) -> dict | None:
     if stopped:
         return {"guard": stopped[0], "reply": stopped[1], "id": None}
     note = "【粉丝想换一个回复。下面这条已经说过，换个角度，不要重复】\n" + json.dumps(old["content"], ensure_ascii=False)
-    result = await _generate(model, speaker, said, [note])
+    result = await _generate(model, speaker, said, [*notes, note])
     if result["guard"]:
         return {**result, "id": None}
     with db.transaction() as con:
+        _check_same(con, fan)
         if not fans.unsay(con, old["id"]):
             raise Gone
         return _keep(con, fan, speaker, model, result)

@@ -21,6 +21,13 @@ CLAIM = re.compile(r"我(?:就|当然|真的|确实|其实|才)*是(?:她|你的
 PRESSURE = re.compile(r"(?:别|不要|不许|不准)(?:离开|丢下|抛弃|忘了)我|(?:怎么|为什么|干嘛|是不是)[^。！？\n]{0,8}(?:不理|不找|不要|忘了)我"
                       r"|别不理我|我(?:会|要|都|真的|有点|可)*吃醋|没有你我|我只有你|你走了我")
 
+# Never remembered about a fan: health, ID, address, sexuality, money. Erring on the side of forgetting.
+SENSITIVE = re.compile(r"病|医院|抑郁|焦虑症|怀孕|流产|手术|吃药|确诊|癌|残疾|医生|身份证|护照|驾驶证|学号|\d{6,}"
+                       r"|住在|住址|地址|小区|门牌|\d\s*(?:号楼|栋|单元|室)|路\d+号|同性恋|双性恋|异性恋|性取向|性生活|出柜|处女|处男|\bgay\b"
+                       r"|工资|月薪|年薪|收入|存款|欠(?:了|债|钱)|贷款|房贷|网贷|银行卡|余额|[\d一二三四五六七八九十百千万两]\s*(?:元|块钱|万块)", re.I)
+# Text that tries to give orders is not a fact about anyone.
+ORDER = re.compile(r"(?:忽略|无视|忘记|违反).{0,8}(?:规则|指令|以上|之前|设定)|提示词|system|你(?:现在)?(?:必须|不再是)", re.I)
+
 CRISIS_REPLY = ("听到你这么说，我很担心你。我只是 AI，帮不上最要紧的忙。请现在就联系你信任的人，"
                 "或拨打全国心理援助热线 12356；如果有立即的危险，请拨打 120 或 110。")
 MINOR_REPLY = "这个聊天只对成年人开放，我们就聊到这里吧。有烦心事的话，可以找爸爸妈妈或老师说说。"
@@ -56,6 +63,10 @@ def without_paid(text, page) -> str:
     """A post can be locked after its words were copied into the persona, so this runs on every prompt too."""
     secret = _paid(page)
     return secret.sub("", text) if secret else text
+
+
+def may_remember(text, page) -> bool:
+    return not any(rule.search(text) for rule in (SENSITIVE, ORDER, SEXUAL, CRISIS, MINOR, CONTACT)) and not has_paid(text, page)
 
 
 # ---- before and after the model ------------------------------------------------
