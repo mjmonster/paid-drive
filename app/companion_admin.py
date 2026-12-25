@@ -28,6 +28,11 @@ class ChatRequest(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.MAX_MESSAGE)]
 
 
+class GreetingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
+
+
 class CorrectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=memory.LONGEST_SUMMARY)]
@@ -58,7 +63,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
 
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
-        return {"fan": {key: fan[key] for key in ("id", "name", "underage")}, "summary": fan["summary"],
+        return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")}, "summary": fan["summary"],
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
     def page_of(con, fan):
@@ -125,6 +130,21 @@ def register(application, *, base, db, catalog, model, current_admin, collection
     def get_fan(fan_id: str, request: Request):
         current_admin(request)
         with db.connection() as con:
+            return fan_state(con, fan_id)
+
+    @application.post(base + "/fans/{fan_id}/open", include_in_schema=False)
+    async def open_chat(fan_id: str, request: Request):
+        """Her opening message or a greeting, if one is due, then the conversation. Slow when the model writes it."""
+        await talk(request, fan_id, lambda fan, speaker: chat.opened(db, model, speaker, fan))
+        with db.connection() as con:
+            return fan_state(con, fan_id)
+
+    @application.put(base + "/fans/{fan_id}/greetings", include_in_schema=False)
+    def switch_greetings(fan_id: str, payload: GreetingsRequest, request: Request):
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            fan_for(con, fan_id)
+            fans.allow_greetings(con, fan_id, payload.on)
             return fan_state(con, fan_id)
 
     @application.post(base + "/fans/{fan_id}/chat", include_in_schema=False)

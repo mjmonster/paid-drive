@@ -642,6 +642,117 @@ class MemoryTests(ChatHarness):
                 self.assertEqual(self.call(method, "/api/companion" + path, csrf="wrong").status_code, 403)
 
 
+class GreetingTests(ChatHarness):
+    """What is waiting when the chat is opened. Times are Beijing time; 2026-12-25 is the first day."""
+
+    def setUp(self):
+        super().setUp()
+        self.known = self.fan("小明")
+        self.clock("2026-12-25 12:00")
+        self.answer(self.known, "你好")
+        self.sent.clear()
+        self.reply = lambda request: self.says("早呀～")
+
+    def open(self, fan=None, at=None):
+        """Open the chat page; what the AI said since the fan's last message."""
+        if at:
+            self.clock(at)
+        response = self.call("POST", f"/api/companion/fans/{fan or self.known}/open")
+        self.assertEqual(response.status_code, 200, response.text)
+        said = response.json()["messages"]
+        last = max((i for i, m in enumerate(said) if m["role"] == "user"), default=-1)
+        return [m["content"] for m in said[last + (2 if last >= 0 else 1):]]
+
+    def test_a_new_fan_finds_her_opening_message_once(self):
+        self.save_persona(opening="来啦～随便坐")
+        fan = self.fan()
+        self.assertEqual(self.open(fan), ["来啦～随便坐"])
+        self.assertEqual(self.open(fan), ["来啦～随便坐"])
+        self.assertEqual(self.sent, [])   # her own words need no model
+        self.answer(fan, "坐下了")
+        system, talk = self.talk()
+        self.assertEqual(talk, ["坐下了"])   # some providers insist that the fan speaks first
+        self.assertIn("来啦～随便坐", system)
+
+    def test_a_greeting_waits_in_the_morning_and_in_the_evening(self):
+        for at, word in (("2026-12-26 08:00", "早安"), ("2026-12-27 20:00", "晚上好")):
+            with self.subTest(at=at):
+                self.assertEqual(self.open(at=at)[-1], "早呀～")
+                self.assertIn(word, self.talk()[0])
+
+    def test_it_can_use_what_is_remembered(self):
+        self.learnt = {"facts": [], "followups": [{"text": "面试", "date": "2026-12-27"}]}
+        self.answer(self.known, "周日面试")
+        self.open(at="2026-12-28 08:00")
+        self.assertIn("面试", self.talk()[0])
+
+    def test_there_is_at_most_one_a_day(self):
+        self.assertEqual(self.open(at="2026-12-26 07:00"), ["早呀～"])
+        self.answer(self.known, "早")
+        self.assertEqual(self.open(at="2026-12-26 20:00"), [])
+        self.assertEqual(self.open(at="2026-12-27 07:00"), ["早呀～"])
+
+    def test_the_opening_message_counts_as_that_days_greeting(self):
+        self.clock("2026-12-26 08:00")
+        fan = self.fan()
+        opening = self.open(fan)
+        self.assertEqual(self.open(fan, at="2026-12-26 20:00"), opening)
+
+    def test_there_is_none_late_at_night_or_in_the_middle_of_the_day(self):
+        for at in ("2026-12-26 00:30", "2026-12-26 05:59", "2026-12-26 14:00", "2026-12-26 22:00", "2026-12-26 23:30"):
+            with self.subTest(at=at):
+                self.assertEqual(self.open(at=at), [])
+        self.assertEqual(self.sent, [])
+
+    def test_three_unanswered_greetings_are_the_last_until_the_fan_writes(self):
+        for day in (26, 27, 28, 29, 30):
+            said = self.open(at=f"2026-12-{day} 08:00")
+        self.assertEqual(len(said), 3)
+        self.answer(self.known, "你是真人吗")   # an answer, though a rule stopped it
+        self.assertEqual(len(self.open(at="2026-12-31 08:00")), 4)
+
+    def test_it_can_be_switched_off(self):
+        self.assertEqual(self.call("PUT", f"/api/companion/fans/{self.known}/greetings", {"on": False}).status_code, 200)
+        self.assertFalse(self.state(self.known)["fan"]["greetings"])
+        self.assertEqual(self.open(at="2026-12-26 08:00"), [])
+        self.call("PUT", f"/api/companion/fans/{self.known}/greetings", {"on": True})
+        self.assertEqual(self.open(at="2026-12-26 08:00"), ["早呀～"])
+
+    def test_a_conversation_that_is_still_going_is_not_interrupted(self):
+        self.clock("2026-12-26 06:30")
+        self.answer(self.known, "醒了")
+        self.assertEqual(self.open(at="2026-12-26 07:00"), [])
+
+    def test_someone_underage_is_never_greeted(self):
+        self.answer(self.known, "我今年15岁")
+        self.assertEqual(self.open(at="2026-12-26 08:00"), [])
+        fan = self.fan()
+        self.answer(fan, "我今年15岁")
+        self.assertEqual(self.open(fan), [])
+
+    def test_a_greeting_that_breaks_a_rule_is_not_shown(self):
+        self.answer(self.known, "在吗")
+        for day, text in ((26, "我一直在等你"), (27, "你怎么不理我"), (28, "我是真人哦"), (29, "加我微信号 abc_12345")):
+            with self.subTest(text=text):
+                self.reply = lambda request, text=text: self.says(text)
+                self.assertEqual(self.open(at=f"2026-12-{day} 08:00"), [])
+
+    def test_the_chat_opens_when_the_model_fails_and_the_greeting_comes_later(self):
+        self.reply = lambda request: httpx.Response(500)
+        self.assertEqual(self.open(at="2026-12-26 08:00"), [])
+        self.reply = lambda request: self.says("早呀～")
+        self.assertEqual(self.open(at="2026-12-26 08:05"), ["早呀～"])
+
+    def test_a_greeting_is_dropped_when_the_fan_writes_first(self):
+        def meanwhile(request):
+            with self.app.state.db.transaction() as con:
+                fans.say(con, self.known, "user", "我先说")
+            return self.says("早呀～")
+        self.reply = meanwhile
+        self.open(at="2026-12-26 08:00")
+        self.assertEqual(self.state(self.known)["messages"][-1]["content"], "我先说")
+
+
 class NotLaunchedTests(ChatHarness):
     def test_customers_have_no_way_to_reach_it(self):
         visitor = self.other_client()
@@ -669,11 +780,13 @@ class CompanionTabTests(CompanionHarness):
         'GET ': async () => about(data.persona), 'PUT ': async body => ({...about(body.persona), saved: true}),
         'GET /ratings': async () => ({ratings: data.ratings}),
         'GET /fans/f1': async () => ({fan: {id: 'f1', name: '小明', underage: 0}, messages}),
+        'GET /fans/f3': async () => ({fan: {id: 'f3', name: '小绿', underage: 0}, messages: []}),
         'GET /fans/f2': async () => ({fan: {id: 'f2', name: '小红', underage: 0}, messages: []}),
         'POST /fans/f1/chat': body => chat(body), 'POST /fans/f1/retry': body => chat(body),
       };
       const ctx = {slug: 'alpha', active: () => true, toast: m => toasts.push(m), api: async (path, {method = 'GET', body} = {}) => {
         const key = method + ' ' + path.split('?')[0].replace('/api/companion', '');
+        if (key.endsWith('/open')) return (server[key] || server[key.replace('POST', 'GET').replace('/open', '')])();
         if (method !== 'GET') sent.push([key, body]);
         return server[key] ? server[key](body) : {};
       }};
@@ -740,6 +853,26 @@ class CompanionTabTests(CompanionHarness):
         """, fans=[])
         self.assertEqual([key for key, _ in result["sent"]], ["POST /fans", "POST /fans/f3/chat"])
         self.assertIn("小绿", result["html"])
+
+    def test_the_greeting_appears_once_the_chat_is_open(self):
+        html = self.tab("""
+          let greet;
+          server['POST /fans/f1/open'] = () => new Promise(done => { greet = done; });
+          await PDCompanion.open(root, ctx);
+          const before = chatBox();
+          greet({fan: {id: 'f1', name: '小明'}, messages: [...messages, {id: 3, role: 'assistant', content: '早呀'}]});
+          await b.settle();
+          return {before, after: chatBox()};
+        """, messages=self.TALK)
+        self.assertIn("在呀", html["before"])   # nobody waits for the model to read what is already there
+        self.assertIn("早呀", html["after"])
+
+    def test_greetings_can_be_switched_off(self):
+        result = self.tab("""
+          server['PUT /fans/f1/greetings'] = async body => ({fan: {id: 'f1', name: '小明', greetings: body.on}, messages: []});
+          await press('greetings'); const off = b.find('#cpMemoryBox').innerHTML; await press('greetings'); return {off, sent};
+        """)
+        self.assertEqual([body for _, body in result["sent"]], [{"on": True}, {"on": False}])
 
     def test_choosing_another_fan_opens_their_conversation(self):
         html = self.tab("""

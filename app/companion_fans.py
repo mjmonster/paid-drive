@@ -50,6 +50,28 @@ def say(con, fan_id, role, content, model=None, persona_version=None) -> int:
                        (fan_id, role, content, model, persona_version, now())).lastrowid
 
 
+def heard(con, fan_id):
+    """The fan wrote something, even if a rule stopped it: greetings are welcome again."""
+    con.execute("UPDATE companion_fans SET unanswered=0 WHERE id=?", (fan_id,))
+
+
+def allow_greetings(con, fan_id, on):
+    con.execute("UPDATE companion_fans SET greetings=? WHERE id=?", (on, fan_id))
+
+
+def claim_greeting(con, fan_id, day) -> bool:
+    """Take the one greeting of this day, so two open pages cannot both send it."""
+    return con.execute("UPDATE companion_fans SET greeted_on=? WHERE id=? AND greeted_on IS NOT ?", (day, fan_id, day)).rowcount > 0
+
+
+def release_greeting(con, fan_id):
+    con.execute("UPDATE companion_fans SET greeted_on=NULL WHERE id=?", (fan_id,))
+
+
+def greeted(con, fan_id):
+    con.execute("UPDATE companion_fans SET unanswered=unanswered+1 WHERE id=?", (fan_id,))
+
+
 def unsay(con, message_id) -> bool:
     return con.execute("DELETE FROM companion_messages WHERE id=?", (message_id,)).rowcount > 0
 

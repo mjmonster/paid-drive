@@ -29,12 +29,27 @@ window.PDCompanion = (() => {
       s.ratings = ratings;
       if (state) show(state);
       draw();
+      greet();
     } catch (error) { if (ctx.active() && s.ctx === ctx) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; }
   }
   function learnPersona(got) { Object.assign(s, got, {persona: {...got.persona, ...drafts.get(s.ctx.slug)}}); }
   function show(state) {
     Object.assign(s, {fan: state.fan, talk: state.messages, summary: state.summary || '', memories: state.memories || []});
     chosen.set(s.ctx.slug, state.fan.id);
+  }
+
+  /** Her opening message or a greeting may be waiting. The model writes it, so what is already there is shown first. */
+  async function greet() {
+    const {ctx, fan} = s;
+    if (!fan || !s.saved || !s.model) return;
+    try {
+      const state = await api(`/fans/${fan.id}/open`, 'POST');
+      if (s.ctx !== ctx || s.fan?.id !== fan.id || s.busy) return;
+      const shown = new Set(s.talk.map(m => m.id)), waiting = state.messages.filter(m => !shown.has(m.id));
+      if (!waiting.length) return;
+      s.talk = [...s.talk, ...waiting];
+      drawChat();
+    } catch { /* the chat works without a greeting */ }
   }
 
   // ---- drawing ----
@@ -98,6 +113,7 @@ window.PDCompanion = (() => {
       <h3>以前聊过</h3><textarea id="cpSummary" rows="3" maxlength="500" aria-label="以前聊过" placeholder="聊得久了，较早的内容会自动写成摘要。">${esc(s.summary)}</textarea>
       <p>${button('summary', '保存摘要')}</p>
       <p class="stats-note">修改或删除任何一条后，AI 也不再看到摘要和之前的聊天原话，只留下上面其余的记忆。健康、证件、住址、性、钱和联系方式不会记下。</p>
+      <p class="stats-note">主动问候：${s.fan.greetings ? '开' : '关'}。早上或晚上打开聊天时先问候一句，一天最多一次，连续三次没回就停。 ${button('greetings', s.fan.greetings ? '关闭' : '打开')}</p>
       <p class="cp-erase">${button('clear', '清空聊天，保留记忆')}${button('erase', '清除这位粉丝的一切')}</p>`);
   }
 
@@ -107,7 +123,7 @@ window.PDCompanion = (() => {
     box('#cpRatingsBox', `<h2 class="stats-title">回复评分</h2>
       ${versions.map(v => `<p class="stats-note">人设第 ${v} 版：👍 ${count(v, 'up')} · 👎 ${count(v, 'down')}</p>`).join('') || '<p class="stats-note">给回复点 👍 或 👎，会记在这里，方便她本人查看、修改人设。</p>'}
       <ul class="cp-list">${s.ratings.map(r => `<li><div><p>${r.vote === 'up' ? '👍' : '👎'} ${r.said ? `粉丝：${esc(r.said)}<br>` : ''}AI：${esc(r.reply)}</p>
-        <small>${esc(r.fan)} · ${esc(r.model)} · 第 ${r.persona_version} 版</small></div>${button('unrate', '删除', {id: r.id})}</li>`).join('')}</ul>`);
+        <small>${esc(r.fan)} · ${esc(r.model || '她写的开场白')} · 第 ${r.persona_version} 版</small></div>${button('unrate', '删除', {id: r.id})}</li>`).join('')}</ul>`);
   }
 
   // ---- doing ----
@@ -165,8 +181,8 @@ window.PDCompanion = (() => {
   const addFan = name => run('fan', async current => {
     const state = await api('/fans', 'POST', {name});
     if (current()) { s.fans = [...s.fans, state.fan]; show(state); }
-  });
-  const pickFan = id => run('fan', async current => { const state = await api('/fans/' + id); if (current()) show(state); });
+  }).then(greet);
+  const pickFan = id => run('fan', async current => { const state = await api('/fans/' + id); if (current()) show(state); }).then(greet);
   const vote = value => id => run('rate', async current => {
     await api(`/messages/${id}/rating`, 'PUT', {vote: value});
     if (!current()) return;
@@ -186,7 +202,8 @@ window.PDCompanion = (() => {
     forget: id => change('/memories/' + id, 'DELETE'),
     summary: () => change(`/fans/${s.fan.id}/summary`, 'PUT', typed('#cpSummary')),
     refresh: () => pickFan(s.fan.id),
-    clear: () => window.confirm('清空和这位粉丝的聊天记录？AI 记得的事会保留。') && change(`/fans/${s.fan.id}/messages`, 'DELETE'),
+    greetings: () => change(`/fans/${s.fan.id}/greetings`, 'PUT', {on: !s.fan.greetings}),
+    clear: () => window.confirm('清空和这位粉丝的聊天记录？AI 记得的事会保留。') && change(`/fans/${s.fan.id}/messages`, 'DELETE').then(greet),
     erase: () => window.confirm(`清除「${s.fan.name}」的一切？聊天、记忆和评分都会删除，不能恢复。`) && run('memory', async current => {
       const {id} = s.fan;
       await api('/fans/' + id, 'DELETE');
@@ -197,7 +214,7 @@ window.PDCompanion = (() => {
       if (current()) s.ratings = ratings;
       const state = next && await api('/fans/' + next.id);
       if (state && current()) show(state);
-    }),
+    }).then(greet),
     unrate: id => run('rate', async current => {
       await api('/ratings/' + id, 'DELETE');
       if (current()) s.ratings = s.ratings.filter(r => r.id !== id);

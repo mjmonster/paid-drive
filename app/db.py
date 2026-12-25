@@ -208,6 +208,10 @@ CREATE TABLE IF NOT EXISTS companion_fans (
     -- Messages up to these ids are no longer sent to the model / have been searched for facts.
     settled_to INTEGER NOT NULL DEFAULT 0,
     learned_to INTEGER NOT NULL DEFAULT 0,
+    -- Greetings (app/companion_greeting.py): the off switch, the Beijing day of the latest, and how many went unanswered.
+    greetings INTEGER NOT NULL DEFAULT 1,
+    greeted_on TEXT,
+    unanswered INTEGER NOT NULL DEFAULT 0,
     -- Goes up when anything is corrected or deleted: an answer based on the older memory is then thrown away.
     revision INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
