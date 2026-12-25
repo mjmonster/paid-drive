@@ -47,3 +47,8 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 
 **Money, if it is ever sold**
 - [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.
+
+## Test personas
+
+The idol-style test persona is for private testing on a local database only. The owner decided on 2026-12-25 that it will
+**never be released**, because it is modelled on an existing character. It is not in this repository. Do not enter it for a real uploader's launch.
