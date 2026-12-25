@@ -1,0 +1,137 @@
+"""「AI 分身」 conversation: what happens when a fan opens the chat, writes, or asks for another reply.
+
+Template: every path goes rules -> model -> rules (`_generate`), and only what passed is kept.
+The database is never held open while waiting for the model.
+"""
+from dataclasses import dataclass
+import json
+
+from . import companion, companion_fans as fans, companion_greeting as greeting, companion_memory as memory, companion_rules as rules
+from .chat_model import Filtered, ModelError
+
+MAX_MESSAGE = 300   # characters, for both sides
+SUBJECT = 3         # how many of the latest messages decide what is being talked about
+
+
+class Gone(Exception):
+    """What this reply belonged to was changed or erased while the model was answering."""
+
+
+@dataclass(frozen=True)
+class Speaker:
+    """Whose AI version is talking: her saved persona and her page."""
+    persona: dict
+    version: int
+    page: dict
+
+
+def _turns(said) -> list:
+    """The conversation as providers accept it: the sides alternate."""
+    turns = []
+    for message in said:
+        if turns and turns[-1]["role"] == message["role"]:
+            turns[-1]["content"] += "\n" + message["content"]
+        else:
+            turns.append({"role": message["role"], "content": message["content"]})
+    return turns
+
+
+async def _generate(model, speaker, said, notes=()) -> dict:
+    """The model's next message after ``said``, checked. ``guard`` names the rule that replaced it, or None."""
+    said, opened_with = list(said), []
+    while said and said[0]["role"] == "assistant":   # some providers insist that the fan speaks first
+        opened_with.append(said.pop(0)["content"])
+    if opened_with:
+        notes = [*notes, "【你在这段聊天的开头先说过】\n" + json.dumps(opened_with, ensure_ascii=False)]
+    talk = "\n".join(m["content"] for m in said[-SUBJECT:])
+    system = companion.prompt(speaker.persona, speaker.page, talk, notes)
+    try:
+        text = await model.answer([{"role": "system", "content": system}, *_turns(said)])
+    except Filtered:
+        return {"reply": rules.SEXUAL_REPLY, "guard": "provider"}
+    guard, text = rules.after(text, speaker.page) or (None, text)
+    return {"reply": text[:MAX_MESSAGE], "guard": guard}
+
+
+def _check_same(con, before):
+    """An answer based on memory that was corrected or erased meanwhile could bring the old detail back."""
+    fan = fans.get(con, before["id"])
+    if not fan or fan["revision"] != before["revision"]:
+        raise Gone
+
+
+def _keep(con, fan, speaker, model, result) -> dict:
+    return {**result, "id": fans.say(con, fan["id"], "assistant", result["reply"], model.name, speaker.version)}
+
+
+async def opened(db, model, speaker, fan):
+    """The fan opened the chat: her opening message if nothing was said yet, or a greeting when one is due."""
+    moment = memory.beijing()
+    today = moment.date().isoformat()
+    with db.transaction() as con:
+        fan = fans.get(con, fan["id"]) or fan
+        said, notes = fans.messages(con, fan["id"]), memory.notes(con, fan)
+        if not said:
+            if not fan["underage"]:
+                fans.say(con, fan["id"], "assistant", companion.opening(speaker.persona, speaker.page), None, speaker.version)
+                fans.claim_greeting(con, fan["id"], today)
+            return
+        word = greeting.due(fan, said[-1], moment)
+        if not word or not fans.claim_greeting(con, fan["id"], today):
+            return
+    recent = [m for m in said if m["id"] > fan["settled_to"]]
+    knock = {"role": "user", "content": greeting.knock(word, said[-1], moment)}
+    try:
+        result = await _generate(model, speaker, [*recent, knock], notes)
+    except ModelError:   # the chat still opens; the next visit today may try again
+        with db.transaction() as con:
+            fans.release_greeting(con, fan["id"])
+        return
+    if result["guard"]:
+        return
+    with db.transaction() as con:
+        now = fans.get(con, fan["id"])
+        if now and now["revision"] == fan["revision"] and fans.messages(con, fan["id"], 1)[-1]["id"] == said[-1]["id"]:
+            fans.greeted(con, fan["id"])
+            _keep(con, fan, speaker, model, result)
+
+
+async def answer(db, model, speaker, fan, text) -> dict:
+    """{reply, guard, id}. An exchange a rule stopped is not kept, so it has no id."""
+    stopped = rules.before(text, rules.name_of(speaker.page), fan["underage"])
+    with db.transaction() as con:
+        fans.heard(con, fan["id"])
+        if stopped and stopped[0] == "minor":
+            fans.mark_underage(con, fan["id"])
+    if stopped:
+        return {"guard": stopped[0], "reply": stopped[1], "id": None}
+    with db.connection() as con:
+        said, notes = memory.recent(con, fan), memory.notes(con, fan)
+    result = await _generate(model, speaker, [*said, {"role": "user", "content": text}], notes)
+    if result["guard"]:
+        return {**result, "id": None}
+    with db.transaction() as con:
+        _check_same(con, fan)
+        fans.say(con, fan["id"], "user", text)
+        return _keep(con, fan, speaker, model, result)
+
+
+async def another(db, model, speaker, fan) -> dict | None:
+    """A different answer in place of the last one, which stays if this fails or breaks a rule. None: nothing to replace."""
+    with db.connection() as con:
+        said, notes = memory.recent(con, fan), memory.notes(con, fan)
+    if len(said) < 2 or said[-1]["role"] != "assistant" or said[-2]["role"] != "user":
+        return None
+    *said, old = said
+    stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"])
+    if stopped:
+        return {"guard": stopped[0], "reply": stopped[1], "id": None}
+    note = "【给粉丝最后那句话换一个回复。直接说新的内容，角度和句式都不同，不要提到你在换说法或刚才说过什么。原来的回复是】\n" + json.dumps(old["content"], ensure_ascii=False)
+    result = await _generate(model, speaker, said, [*notes, note])
+    if result["guard"]:
+        return {**result, "id": None}
+    with db.transaction() as con:
+        _check_same(con, fan)
+        if not fans.unsay(con, old["id"]):
+            raise Gone
+        return _keep(con, fan, speaker, model, result)

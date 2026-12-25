@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, bpage, creators, earnings, experiments, page as pages, stats, videos as video_rules
+from . import auth, bpage, companion_admin, creators, earnings, experiments, page as pages, stats, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -72,7 +72,7 @@ class CreatorOrder(BaseModel):
     ids: list[str]
 
 
-def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
+def register(application, *, settings, db, catalog, variants, videos, companion_model, converted_video, poster_response,
              limit, check_origin):
     base = settings.admin_path
     if not base:
@@ -132,6 +132,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/stats.js", include_in_schema=False)
     def stats_js():
         return static("stats.js", "text/javascript")
+
+    @application.get(base + "/companion.js", include_in_schema=False)
+    def companion_js():
+        return static("companion.js", "text/javascript")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -287,6 +291,9 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
                 raise HTTPException(404, "未找到这笔打款。")
             audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
             return settlement(con, creator_id)
+
+    companion_admin.register(application, base=base, db=db, catalog=catalog, model=companion_model, current_admin=current_admin,
+                             collection_for=collection_for, limit=limit)
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):

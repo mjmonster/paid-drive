@@ -211,7 +211,7 @@
   function draw() {
     // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
     // (style, not the hidden attribute: .btn sets display, which wins over [hidden])
-    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators', 'settlements', 'stats'].includes(state.view) ? 'none' : '';
+    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators', 'settlements', 'stats', 'companion'].includes(state.view) ? 'none' : '';
     if (state.view === 'ab') {
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
@@ -235,6 +235,12 @@
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
       window.PDStats.open($('#app'), {api, toast, active: () => state.view === 'stats'});
+      return;
+    }
+    if (state.view === 'companion') {
+      $('#hint').hidden = true;
+      $('#app').classList.remove('editing');
+      window.PDCompanion.open($('#app'), {api, toast, slug: state.slug, active: () => state.view === 'companion'});
       return;
     }
     const map = items();
