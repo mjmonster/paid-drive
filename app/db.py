@@ -211,6 +211,8 @@ ADDED_COLUMNS = (
     ("videos", "cover", "INTEGER NOT NULL DEFAULT 0"),
     # The admin's thumbnail switch. NULL = never touched: only a cover the admin chose is shown.
     ("videos", "show_cover", "INTEGER"),
+    # Seconds the page was in use on this visit. NULL = visited before this was measured.
+    ("page_visits", "seconds", "INTEGER"),
 )
 
 

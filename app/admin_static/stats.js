@@ -7,13 +7,18 @@ window.PDStats = (() => {
   const s = {root: null, ctx: null, data: null, days: 7, page: '', asked: 0, channel: ''};
   const METRICS = [
     ['visitors', '访客', '来过的浏览器，整段时间内每个只算一次'], ['new_visitors', '新访客', '第一次来的访客'],
-    ['views', '访问次数', '页面被打开的次数'], ['tapped', '点了付款', '点过付款按钮的访客'],
+    ['views', '访问次数', '页面被打开的次数'],
+    ['stay_seconds', '停留时长', '一位访客一天内实际使用页面的时间，取中位数：一半的人比它长，一半比它短'],
+    ['quick_leave', '很快离开', '不到 10 秒就离开的访问占比，越低越好'],
+    ['tapped', '点了付款', '点过付款按钮的访客'],
     ['orders', '下单', '创建的订单'], ['buyers', '付款人数', '付过款的浏览器，买几次都算一个'], ['conversion', '转化率', '访客中付了款的比例'],
     ['revenue_cents', '收入', '付款成功的金额'],
   ];
   const SOURCES = METRICS.filter(([key]) => !['views', 'orders'].includes(key));
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
-  const show = (key, value) => key === 'conversion' ? percent(value) : key === 'revenue_cents' ? '¥' + yuan(value) : Number(value).toLocaleString('en-US');
+  const duration = value => value == null ? '—' : [Math.floor(value / 60) && Math.floor(value / 60) + ' 分', (value % 60 || value < 60) && value % 60 + ' 秒'].filter(Boolean).join(' ');
+  const FORMATS = {conversion: percent, quick_leave: percent, stay_seconds: duration, revenue_cents: value => '¥' + yuan(value)};
+  const show = (key, value) => (FORMATS[key] || (n => Number(n).toLocaleString('en-US')))(value);
   const heads = columns => columns.map(([, label, help]) => `<th scope="col" title="${esc(help)}">${label}</th>`).join('');
   const cells = (columns, row) => columns.map(([key]) => `<td>${show(key, row[key])}</td>`).join('');
 
@@ -49,7 +54,7 @@ window.PDStats = (() => {
       <h2 class="stats-title">每日明细</h2>
       <table class="stats-table"><thead><tr><th scope="col">日期</th>${heads(METRICS)}</tr></thead>
         <tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(METRICS, d)}</tr>`).join('')}</tbody></table>
-      <p class="stats-note">日期按北京时间。访客按浏览器计算：换浏览器或清除缓存会算成新访客。同一访客隔天再来，每天各算一次，但总数只算一次，所以每日相加会大于总数。来源以访客第一次来时为准。收入来自订单记录，不扣除客服处理的退款。</p>
+      <p class="stats-note">日期按北京时间。访客按浏览器计算：换浏览器或清除缓存会算成新访客。同一访客隔天再来，每天各算一次，但总数只算一次，所以每日相加会大于总数。停留时长只算页面在屏幕上且有人操作的时间，切到后台或两分钟没有操作就停止计时；本功能上线前的访问没有记录，显示为 —。来源以访客第一次来时为准。收入来自订单记录，不扣除客服处理的退款。</p>
     </div>`;
   }
   function source(row) {

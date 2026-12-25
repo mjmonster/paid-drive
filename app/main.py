@@ -60,6 +60,11 @@ class StatsEvent(Payload):
     referrer: str | None = Field(default=None, max_length=500)
 
 
+class StayReport(Payload):
+    collection_id: str = Field(max_length=80)
+    seconds: int = Field(ge=1, le=60)   # since the last report; the page sends one every 30
+
+
 class EmailRequest(Payload):
     email: str = Field(max_length=254)
 
@@ -352,6 +357,16 @@ def create_app(settings: Settings | None = None):
         with db.transaction() as con:
             stats.record(con, settings.app_mode, payload.collection_id, request.state.sid, payload.kind,
                          source=sources.classify(payload.src, payload.referrer, request.headers.get("user-agent", "")))
+        return Response(status_code=204)
+
+    @application.post("/api/stats/stay", status_code=204)
+    def stats_stay(payload: StayReport, request: Request):
+        """The public page reports how long it has been in use since its last report."""
+        check_csrf(request)
+        # Its own limit: these repeat, and must never use up the allowance for views and pay taps.
+        limit("stay:" + (request.client.host if request.client else "unknown"), 600, 60)
+        with db.transaction() as con:
+            stats.add_stay(con, settings.app_mode, payload.collection_id, request.state.sid, payload.seconds)
         return Response(status_code=204)
 
     @application.post("/api/orders")

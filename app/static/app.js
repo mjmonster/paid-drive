@@ -68,7 +68,7 @@
     }
     let response;
     try {
-      response = await fetch(path, {method, headers, credentials: 'same-origin', cache: 'no-store',
+      response = await fetch(path, {method, headers, credentials: 'same-origin', cache: 'no-store', keepalive: Boolean(options.keepalive),
         ...(method !== 'GET' ? {body: JSON.stringify(options.body || {})} : {})});
     } catch { throw new Error('网络连接暂时不可用，请检查网络后重试。'); }
     let result;
@@ -483,6 +483,30 @@
     request('/api/stats/event', {method: 'POST', body: {collection_id: state.data.collection.id, kind, ...arrival}}).catch(() => {});
   }
 
+  // Time on the page, for the same statistics: seconds it is on screen and in use. Reported every 30 s
+  // and on leaving, because apps such as WeChat may close a page without telling it.
+  const STAY_REPORT = 30, STAY_IDLE_MS = 120000;
+  let stayed = 0, lastTouch = 0;
+  function measureStay() {
+    const touched = () => { lastTouch = Date.now(); };
+    touched();
+    for (const type of ['pointerdown', 'touchmove', 'scroll', 'keydown']) document.addEventListener(type, touched, {passive: true, capture: true});
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastTouch > STAY_IDLE_MS) return;
+      stayed += 1;
+      if (stayed >= STAY_REPORT) reportStay();
+    }, 1000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') reportStay(); else touched(); });
+    window.addEventListener('pagehide', reportStay);
+  }
+  function reportStay() {
+    if (!stayed) return;
+    const seconds = stayed;
+    stayed = 0;
+    // keepalive: the browser still sends it while the page closes.
+    request('/api/stats/stay', {method: 'POST', keepalive: true, body: {collection_id: state.data.collection.id, seconds}}).catch(() => {});
+  }
+
   // ---- events --------------------------------------------------------------
   document.addEventListener('click', async event => {
     const button = event.target.closest('[data-action]');
@@ -584,6 +608,7 @@
       await loadCollection();
       if (state.returnRecovery) return;
       track('view');
+      measureStay();
       if (state.recoveryPurpose) showRedeem();
       else if (location.pathname === '/payment/return') {
         history.replaceState(null, '', '/c/' + encodeURIComponent(state.slug));

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
+from statistics import median
 
 from . import sources
 from .access import now
@@ -17,6 +18,7 @@ from .access import now
 CHINA = timezone(timedelta(hours=8))
 KINDS = {"view": "views", "pay_tap": "pay_taps"}
 MAX_DAYS = 90
+QUICK_LEAVE_SECONDS = 10  # gone before this: the visitor saw little more than the first screen
 
 
 def day_of(timestamp: int) -> str:
@@ -37,6 +39,35 @@ def record(con, mode: str, collection_id: str, session_id: str, kind: str, times
     con.execute(f"INSERT INTO page_visits(day,mode,collection_id,visitor,{column}) VALUES(?,?,?,?,1) "
                 f"ON CONFLICT(day,mode,collection_id,visitor) DO UPDATE SET {column}={column}+1",
                 (day_of(timestamp or now()), mode, collection_id, visitor))
+    if kind == "view":   # measured from here on: a visit that never reports time lasted 0 seconds
+        con.execute("UPDATE page_visits SET seconds=COALESCE(seconds,0) WHERE day=? AND mode=? AND collection_id=? AND visitor=?",
+                    (day_of(timestamp or now()), mode, collection_id, visitor))
+
+
+def add_stay(con, mode: str, collection_id: str, session_id: str, seconds: int):
+    """Add time to this browser's latest visit to the page, so a stay past midnight belongs to the day it
+    began. Without a reported visit there is nothing to add to: time alone never makes a visitor."""
+    visitor = visitor_id(session_id)
+    con.execute("UPDATE page_visits SET seconds=COALESCE(seconds,0)+? WHERE mode=? AND collection_id=? AND visitor=? "
+                "AND day=(SELECT MAX(day) FROM page_visits WHERE mode=? AND collection_id=? AND visitor=?)",
+                (seconds, *(mode, collection_id, visitor) * 2))
+
+
+def _stays(con, scope: str, window) -> list:
+    """Each browser's seconds per day, over every page in scope: [{day, source, seconds}]."""
+    return con.execute("SELECT v.day,s.source,v.seconds FROM (SELECT day,visitor,SUM(seconds) seconds FROM page_visits "
+                       f"WHERE mode=? AND day BETWEEN ? AND ?{scope} AND seconds IS NOT NULL GROUP BY day,visitor) v "
+                       "LEFT JOIN visitor_sources s ON s.mode=? AND s.visitor=v.visitor", (*window, window[0])).fetchall()
+
+
+def _stay(stays) -> dict:
+    """The median, not the average: one tab left open for an hour would pull an average up.
+    None when no visit was measured."""
+    seconds = [r["seconds"] for r in stays]
+    if not seconds:
+        return {"stay_seconds": None, "quick_leave": None}
+    return {"stay_seconds": round(median(seconds)),
+            "quick_leave": round(sum(s < QUICK_LEAVE_SECONDS for s in seconds) / len(seconds), 4)}
 
 
 def _cell(**found):
@@ -118,6 +149,12 @@ def report(con, mode: str, days: int, collection_id: str | None = None, timestam
         for d in paid_days:
             table[d]["buyers"] += 1
             table[d]["converted"] += d in visited.get(visitor, ())
+    stays = _stays(con, scope, window)
+    totals.update(_stay(stays))
+    for d in labels:
+        table[d].update(_stay([r for r in stays if r["day"] == d]))
+    for key, cell in channels.items():
+        cell.update(_stay([r for r in stays if (r["source"] or sources.UNRECORDED) == key]))
     return {"days": [dict(day=d, **_rated(table[d])) for d in labels], "totals": _rated(totals),
             "sources": [dict(source=key, label=sources.label(key), **_rated(cell))
                         for key, cell in sorted(channels.items(), key=lambda c: (-c[1]["visitors"], -c[1]["revenue_cents"], c[0]))]}
