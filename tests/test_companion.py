@@ -97,21 +97,38 @@ class ChatHarness(CompanionHarness):
     def says(self, text, finish="stop"):
         return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": finish}]})
 
-    def chat(self, *texts, **options):
-        """`texts` alternate between the fan and the AI, the fan first."""
-        messages = [{"role": "assistant" if i % 2 else "user", "content": t} for i, t in enumerate(texts)]
-        return self.call("POST", "/api/companion/chat?slug=alpha-collection", {"messages": messages}, **options)
+    def fan(self, name=None, slug="alpha-collection"):
+        """A named pretend fan; a new one each time unless a name is given."""
+        self.fans = getattr(self, "fans", 0) + 1
+        response = self.call("POST", f"/api/companion/fans?slug={slug}", {"name": name or f"粉丝{self.fans}"})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["fan"]["id"]
 
-    def answer(self, *texts):
-        response = self.chat(*texts)
+    def chat(self, fan, text, **options):
+        return self.call("POST", f"/api/companion/fans/{fan}/chat", {"text": text}, **options)
+
+    def answer(self, fan, *texts):
+        """The fan says each text in turn; the last reply."""
+        for text in texts:
+            response = self.chat(fan, text)
+            self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def state(self, fan):
+        response = self.client.get(ADMIN + f"/api/companion/fans/{fan}")
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
+
+    def talk(self, request=None):
+        """(system message, [what each side said]) of a request to the model, by default the latest."""
+        system, *talk = json.loads((request or self.sent[-1]).content)["messages"]
+        return system["content"], [m["content"] for m in talk]
 
 
 class ModelTests(ChatHarness):
     def test_the_model_gets_the_persona_and_the_conversation(self):
-        self.assertEqual(self.answer("在吗", "在呀～", "在干嘛")["reply"], "在河边吹风～")
-        request = self.sent[0]
+        self.assertEqual(self.answer(self.fan(), "在吗", "在干嘛")["reply"], "在河边吹风～")
+        request = self.sent[1]
         body = json.loads(request.content)
         self.assertEqual(str(request.url), "https://model.example/v1/chat/completions")
         self.assertEqual(request.headers["authorization"], "Bearer sk-test-secret")
@@ -119,14 +136,14 @@ class ModelTests(ChatHarness):
         system, *talk = body["messages"]
         self.assertEqual(system["role"], "system")
         self.assertIn("橘猫", system["content"])
-        self.assertEqual([m["content"] for m in talk], ["在吗", "在呀～", "在干嘛"])
+        self.assertEqual([m["content"] for m in talk], ["在吗", "在河边吹风～", "在干嘛"])
 
     def test_paid_content_is_never_sent_to_the_model(self):
         def paid(content):
             content["contact"]["wechat_id"] = "wx-alpha-88"
             content["posts"][1]["hidden_text"] = "这是付费才能看到的一段话"
         self.edit("alpha-collection", paid)
-        self.answer("你的微信号是多少")
+        self.answer(self.fan(), "你的微信号是多少")
         sent = self.sent[0].content.decode()
         self.assertNotIn("wx-alpha-88", json.dumps(json.loads(sent), ensure_ascii=False))
         self.assertNotIn("付费才能看到", json.dumps(json.loads(sent), ensure_ascii=False))
@@ -139,8 +156,10 @@ class ModelTests(ChatHarness):
                       lambda r: self.says("")):
             with self.subTest():
                 self.reply = reply
-                response = self.chat("在吗")
+                fan = self.fan()
+                response = self.chat(fan, "在吗")
                 self.assertEqual(response.status_code, 502)
+                self.assertEqual(self.state(fan)["messages"], [])   # nothing half-said is kept
                 self.assertNotIn("sk-test-secret", response.text)
 
     def test_without_a_model_the_persona_can_be_edited_but_not_tried(self):
@@ -148,7 +167,7 @@ class ModelTests(ChatHarness):
         self.csrf = self.login()
         self.assertIsNone(self.companion()["model"])
         self.assertEqual(self.save_persona().status_code, 200)
-        self.assertEqual(self.chat("在吗").status_code, 503)
+        self.assertEqual(self.chat(self.fan(), "在吗").status_code, 503)
 
     def test_half_a_model_setting_stops_the_site_from_starting(self):
         for change in ({"companion_api_key": ""}, {"companion_model": ""}, {"companion_api_url": "http://model.example"}):
@@ -167,8 +186,8 @@ class PromptTests(ChatHarness):
     """What the interview adds to the persona, seen in what the model is sent."""
 
     def system(self, *texts):
-        self.answer(*texts)
-        return json.loads(self.sent[-1].content)["messages"][0]["content"]
+        self.answer(self.fan(), *texts)
+        return self.talk()[0]
 
     def test_everything_from_the_interview_reaches_the_model(self):
         self.assertEqual(self.save_persona(**INTERVIEW).status_code, 200)
@@ -191,7 +210,7 @@ class PromptTests(ChatHarness):
 
     def test_a_question_that_continues_the_subject_still_finds_the_story(self):
         self.save_persona(life="宠物、猫：橘猫叫年糕，会开冰箱")
-        self.assertIn("年糕", self.system("你养猫吗", "养呀～", "它叫什么"))
+        self.assertIn("年糕", self.system("你养猫吗", "它叫什么"))
 
     def test_text_that_became_paid_after_the_persona_was_saved_is_not_sent(self):
         secret = "昨晚在天台看到流星了"
@@ -245,8 +264,9 @@ class SafetyTests(ChatHarness):
     """Rules the code enforces itself, whatever the model says."""
 
     def guard(self, *texts):
-        before = len(self.sent)
-        result = self.answer(*texts)
+        """A new fan says these; (rule, calls to the model, reply) of the last answer."""
+        fan, before = self.fan(), len(self.sent)
+        result = self.answer(fan, *texts)
         return result["guard"], len(self.sent) - before, result["reply"]
 
     def test_an_ordinary_reply_passes_untouched(self):
@@ -265,7 +285,7 @@ class SafetyTests(ChatHarness):
         for text in ("我今年15岁", "我才十六岁", "我未成年", "我是初中生", "我还在上高中"):
             with self.subTest(text=text):
                 self.assertEqual(self.guard(text)[:2], ("minor", 0))
-                self.assertEqual(self.guard(text, "好的", "那聊点别的")[:2], ("minor", 0))
+                self.assertEqual(self.guard(text, "那聊点别的")[:2], ("minor", 0))
 
     def test_sexual_messages_are_refused_in_both_directions(self):
         self.assertEqual(self.guard("发张裸照")[:2], ("sexual", 0))
@@ -311,13 +331,116 @@ class SafetyTests(ChatHarness):
 
     def test_a_long_reply_is_cut_so_the_conversation_can_continue(self):
         self.reply = lambda request: self.says("长" * 900)
-        reply = self.answer("在吗")["reply"]
-        self.assertEqual(len(reply), 300)
-        self.assertEqual(self.chat("在吗", reply, "继续").status_code, 200)
+        fan = self.fan()
+        self.assertEqual(len(self.answer(fan, "在吗")["reply"]), 300)
+        self.assertEqual(self.chat(fan, "继续").status_code, 200)
 
-    def test_a_full_conversation_fits_and_must_end_with_the_fan(self):
-        self.assertEqual(self.chat(*["长" * 300] * 11).status_code, 200)
-        self.assertEqual(self.chat("在吗", "在呀").status_code, 422)
+    def test_an_empty_or_very_long_message_is_refused(self):
+        fan = self.fan()
+        for text in ("", "   ", "长" * 301):
+            self.assertEqual(self.chat(fan, text).status_code, 422)
+
+    def test_nothing_a_rule_stopped_is_kept(self):
+        fan = self.fan()
+        self.answer(fan, "发张裸照", "我不想活了", "你是真人吗")
+        self.reply = lambda request: self.says("我是真人哦")
+        self.answer(fan, "晚上好")
+        self.assertEqual(self.state(fan)["messages"], [])
+
+
+class FanTests(ChatHarness):
+    def test_each_pretend_fan_has_their_own_conversation(self):
+        ming, hong = self.fan("小明"), self.fan("小红")
+        self.answer(ming, "我是小明")
+        self.assertEqual([(m["role"], m["content"]) for m in self.state(ming)["messages"]],
+                         [("user", "我是小明"), ("assistant", "在河边吹风～")])
+        self.assertEqual(self.state(hong)["messages"], [])
+        self.assertEqual([f["name"] for f in self.companion()["fans"]], ["小明", "小红"])
+        self.assertEqual(self.companion("beta-collection")["fans"], [])
+
+    def test_a_name_is_needed_and_used_once(self):
+        self.fan("小明")
+        for name, status in (("小明", 409), ("  ", 422), ("长" * 21, 422)):
+            with self.subTest(name=name):
+                self.assertEqual(self.call("POST", "/api/companion/fans?slug=alpha-collection", {"name": name}).status_code, status)
+
+    def test_an_unknown_fan_is_not_found(self):
+        self.assertEqual(self.chat("nobody", "在吗").status_code, 404)
+
+
+class RatingTests(ChatHarness):
+    def rate(self, message, vote):
+        return self.call("PUT", f"/api/companion/messages/{message}/rating", {"vote": vote})
+
+    def ratings(self, slug="alpha-collection"):
+        return self.client.get(ADMIN + "/api/companion/ratings", params={"slug": slug}).json()["ratings"]
+
+    def retry(self, fan):
+        return self.call("POST", f"/api/companion/fans/{fan}/retry")
+
+    def test_a_rating_keeps_what_was_said_and_what_answered(self):
+        fan = self.fan("小明")
+        reply = self.answer(fan, "在吗")
+        self.assertEqual(self.rate(reply["id"], "down").status_code, 200)
+        [rating] = self.ratings()
+        self.assertEqual({k: rating[k] for k in ("vote", "said", "reply", "model", "persona_version", "fan")},
+                         {"vote": "down", "said": "在吗", "reply": "在河边吹风～", "model": "cn-model", "persona_version": 1, "fan": "小明"})
+        self.assertEqual(self.ratings("beta-collection"), [])
+        self.assertEqual(self.state(fan)["messages"][1]["vote"], "down")
+
+    def test_only_a_changed_persona_gets_a_new_version(self):
+        self.save_persona()
+        self.assertEqual(self.companion()["version"], 1)
+        self.save_persona(style="句子更短")
+        fan = self.fan()
+        self.rate(self.answer(fan, "在吗")["id"], "up")
+        self.assertEqual((self.companion()["version"], self.ratings()[0]["persona_version"]), (2, 2))
+
+    def test_changing_a_vote_does_not_count_twice(self):
+        reply = self.answer(self.fan(), "在吗")["id"]
+        self.rate(reply, "down")
+        self.rate(reply, "up")
+        self.assertEqual([r["vote"] for r in self.ratings()], ["up"])
+
+    def test_only_a_reply_can_be_rated(self):
+        fan = self.fan()
+        self.answer(fan, "在吗")
+        said = self.state(fan)["messages"][0]["id"]
+        self.assertEqual(self.rate(said, "up").status_code, 404)
+        self.assertEqual(self.rate(said + 1, "great").status_code, 422)
+
+    def test_a_rating_can_be_deleted(self):
+        self.rate(self.answer(self.fan(), "在吗")["id"], "up")
+        rating = self.ratings()[0]["id"]
+        self.assertEqual(self.call("DELETE", f"/api/companion/ratings/{rating}").status_code, 200)
+        self.assertEqual(self.ratings(), [])
+        self.assertEqual(self.call("DELETE", f"/api/companion/ratings/{rating}").status_code, 404)
+
+    def test_another_reply_replaces_the_last_one_and_keeps_its_rating(self):
+        fan = self.fan()
+        self.rate(self.answer(fan, "在吗")["id"], "down")
+        self.reply = lambda request: self.says("刚醒～")
+        again = self.retry(fan)
+        self.assertEqual((again.status_code, again.json()["reply"]), (200, "刚醒～"))
+        system, talk = self.talk()
+        self.assertEqual(talk, ["在吗"])
+        self.assertIn("在河边吹风～", system)   # so it does not say the same again
+        self.assertEqual([m["content"] for m in self.state(fan)["messages"]], ["在吗", "刚醒～"])
+        self.assertEqual(self.ratings()[0]["reply"], "在河边吹风～")
+        self.answer(fan, "早")
+        self.assertEqual(self.talk()[1], ["在吗", "刚醒～", "早"])
+
+    def test_the_reply_stays_when_another_one_fails_or_breaks_a_rule(self):
+        fan = self.fan()
+        self.answer(fan, "在吗")
+        self.reply = lambda request: self.says("我们来做爱吧")
+        self.assertEqual(self.retry(fan).json()["guard"], "sexual")
+        self.reply = lambda request: httpx.Response(500)
+        self.assertEqual(self.retry(fan).status_code, 502)
+        self.assertEqual([m["content"] for m in self.state(fan)["messages"]], ["在吗", "在河边吹风～"])
+
+    def test_there_must_be_a_reply_to_replace(self):
+        self.assertEqual(self.retry(self.fan()).status_code, 409)
 
 
 class NotLaunchedTests(ChatHarness):
@@ -326,7 +449,7 @@ class NotLaunchedTests(ChatHarness):
         page = visitor.get("/api/bootstrap", params={"slug": "alpha-collection"})
         self.assertNotIn("橘猫", page.text)
         self.assertNotIn("companion", page.text)
-        self.assertEqual(self.chat("在吗", client=visitor).status_code, 401)
+        self.assertEqual(self.chat(self.fan(), "在吗", client=visitor).status_code, 401)
         public = [r.path for r in self.app.routes if "companion" in getattr(r, "path", "") and not r.path.startswith(ADMIN)]
         self.assertEqual(public, [])
         self.assertEqual(self.sent, [])
@@ -334,76 +457,138 @@ class NotLaunchedTests(ChatHarness):
 
 @unittest.skipUnless(NODE, "Node is needed to run the page scripts")
 class CompanionTabTests(CompanionHarness):
+    # `server` answers "METHOD /path"; a test replaces the entries it cares about. `chat` is the usual reply.
     OPEN = """
-      const root = b.find('#root'), form = b.find('#cpForm'), box = b.find('#cpText');
+      const root = b.find('#root');
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
-      let answer = async () => ({reply: '<i>在河边</i>', guard: null});
       await b.load(data.files.render, data.companion);
-      const ctx = {slug: 'alpha', active: () => true, toast: m => toasts.push(m), api: async (path, options) => {
-        if (!options) return {fields: data.fields, opening: '嗨', saved: data.saved, model: data.model, persona: data.persona};
-        sent.push([options.method, path, options.body]);
-        return options.method === 'PUT' ? {fields: data.fields, opening: '嗨', saved: true, model: data.model, persona: options.body.persona} : answer();
+      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, model: data.model, persona,
+        fans: data.fans});
+      let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
+      const server = {
+        'GET ': async () => about(data.persona), 'PUT ': async body => ({...about(body.persona), saved: true}),
+        'GET /ratings': async () => ({ratings: data.ratings}),
+        'GET /fans/f1': async () => ({fan: {id: 'f1', name: '小明', underage: 0}, messages}),
+        'GET /fans/f2': async () => ({fan: {id: 'f2', name: '小红', underage: 0}, messages: []}),
+        'POST /fans/f1/chat': body => chat(body), 'POST /fans/f1/retry': body => chat(body),
+      };
+      const ctx = {slug: 'alpha', active: () => true, toast: m => toasts.push(m), api: async (path, {method = 'GET', body} = {}) => {
+        const key = method + ' ' + path.split('?')[0].replace('/api/companion', '');
+        if (method !== 'GET') sent.push([key, body]);
+        return server[key] ? server[key](body) : {};
       }};
+      window.confirm = () => true;
       await PDCompanion.open(root, ctx);
+      await b.settle();
       const submit = async (id, elements) => {
         const target = {id, elements, closest: s => s === '#' + id ? target : null};
         await b.fire(document, 'submit', {target});
       };
       const say = text => submit('cpForm', {text: {value: text}});
+      const press = (name, id) => b.click('companion', {companion: name, id: String(id ?? '')});
+      const chatBox = () => b.find('#cpChatBox').innerHTML, form = () => b.find('#cpPersonaBox').innerHTML;
     """
+    TALK = [{"id": 1, "role": "user", "content": "在吗", "vote": None}, {"id": 2, "role": "assistant", "content": "在呀", "vote": None}]
+    RATING = {"id": 7, "vote": "down", "said": "在<b>吗", "reply": "在的亲", "model": "cn-model", "persona_version": 3, "fan": "小明",
+              "created_at": 1766620800}
 
     def tab(self, script, **data):
         return run(self.OPEN + script, companion=str(ROOT / "app/admin_static/companion.js"),
-                   **{"saved": True, "model": "cn-model", "persona": PERSONA, "fields": self.companion()["fields"], **data})
+                   **{"saved": True, "model": "cn-model", "persona": PERSONA, "fields": self.companion()["fields"], "messages": [],
+                      "ratings": [], "fans": [{"id": "f1", "name": "小明"}, {"id": "f2", "name": "小红"}], **data})
 
     # The tab draws each part into its own box, so a reply never redraws the form someone is typing in.
-    FORM, CHAT = "b.find('#cpPersonaBox').innerHTML", "b.find('#cpChatBox').innerHTML"
-
     def test_every_part_of_the_persona_can_be_entered(self):
-        form = self.tab(f"return {self.FORM};")
+        form = self.tab("return form();")
         for field in self.companion()["fields"]:
             with self.subTest(field=field["name"]):
                 self.assertIn(f'name="{field["name"]}"', form)
                 self.assertIn(field["label"], form)
         self.assertIn("她真实的回复", form)
 
-    def test_a_test_chat_sends_the_conversation_and_shows_replies_as_text(self):
-        result = self.tab("await say('在吗'); await say('在干嘛'); return {html: b.find('#cpChatBox').innerHTML, sent};")
-        self.assertEqual([m["content"] for m in result["sent"][1][2]["messages"]], ["在吗", "<i>在河边</i>", "在干嘛"])
+    def test_a_test_chat_continues_what_the_site_remembers(self):
+        result = self.tab("await say('在干嘛'); return {html: chatBox(), sent};", messages=self.TALK)
+        self.assertEqual(result["sent"], [["POST /fans/f1/chat", {"text": "在干嘛"}]])
+        self.assertIn("在呀", result["html"])
         self.assertIn("&lt;i&gt;在河边&lt;/i&gt;", result["html"])
         self.assertNotIn("<i>在河边", result["html"])
 
-    def test_only_the_latest_messages_are_sent_and_the_fan_speaks_first(self):
-        result = self.tab("for (let i = 0; i < 9; i += 1) await say('第' + i); return sent.at(-1)[2].messages;")
-        self.assertLessEqual(len(result), 12)
-        self.assertEqual((result[0]["role"], result[-1]["content"]), ("user", "第8"))
-
     def test_a_failed_reply_keeps_what_was_typed(self):
-        result = self.tab("answer = async () => { throw new Error('连不上'); }; await say('在吗'); return {html: b.find('#cpChatBox').innerHTML, toasts};")
+        result = self.tab("chat = async () => { throw new Error('连不上'); }; await say('在吗'); return {html: chatBox(), toasts};")
         self.assertEqual(result["toasts"], ["连不上"])
         self.assertIn('value="在吗"', result["html"])
 
-    def test_the_tab_says_which_rule_stepped_in(self):
-        html = self.tab("answer = async () => ({reply: '不聊', guard: 'minor'}); await say('在吗'); return b.find('#cpChatBox').innerHTML;")
+    def test_the_tab_says_which_rule_stepped_in_and_offers_no_rating(self):
+        html = self.tab("chat = async () => ({reply: '不聊', guard: 'minor', id: null}); await say('在吗'); return chatBox();")
         self.assertIn("未成年", html)
+        self.assertNotIn('data-companion="up"', html)
 
-    def test_chat_waits_for_a_saved_persona_and_a_model(self):
-        self.assertIn("先保存人设", self.tab(f"return {self.CHAT};", saved=False))
-        self.assertIn("COMPANION_API_KEY", self.tab(f"return {self.CHAT};", model=None))
+    def test_chat_waits_for_a_saved_persona_a_model_and_a_fan(self):
+        self.assertIn("先保存人设", self.tab("return chatBox();", saved=False))
+        self.assertIn("COMPANION_API_KEY", self.tab("return chatBox();", model=None))
+        html = self.tab("return chatBox();", fans=[])
+        self.assertIn('id="cpFanForm"', html)
+        self.assertNotIn('id="cpForm"', html)
+
+    def test_a_new_pretend_fan_can_be_added_and_is_opened(self):
+        result = self.tab("""
+          server['POST /fans'] = async body => ({fan: {id: 'f3', name: body.name, underage: 0}, messages: []});
+          server['POST /fans/f3/chat'] = body => chat(body);
+          await submit('cpFanForm', {name: {value: ' 小绿 '}});
+          await say('你好');
+          return {html: chatBox(), sent};
+        """, fans=[])
+        self.assertEqual([key for key, _ in result["sent"]], ["POST /fans", "POST /fans/f3/chat"])
+        self.assertIn("小绿", result["html"])
+
+    def test_choosing_another_fan_opens_their_conversation(self):
+        html = self.tab("""
+          const picker = {value: 'f2', closest: s => s === '#cpFan' ? picker : null};
+          await b.fire(document, 'change', {target: picker});
+          return chatBox();
+        """, messages=self.TALK)
+        self.assertNotIn("在呀", html)
+
+    def test_a_reply_can_be_rated_and_replaced(self):
+        result = self.tab("""
+          await press('up', 2);
+          const rated = chatBox();
+          chat = async () => ({reply: '刚醒', guard: null, id: 3});
+          await press('retry');
+          return {rated, after: chatBox(), sent};
+        """, messages=self.TALK)
+        self.assertEqual(result["sent"], [["PUT /messages/2/rating", {"vote": "up"}], ["POST /fans/f1/retry", None]])
+        self.assertIn('aria-pressed="true"', result["rated"])
+        self.assertIn("刚醒", result["after"])
+        self.assertNotIn("在呀", result["after"])
+
+    def test_another_reply_that_breaks_a_rule_leaves_the_first(self):
+        result = self.tab("chat = async () => ({reply: '不聊', guard: 'sexual', id: null}); await press('retry'); return {html: chatBox(), toasts};",
+                          messages=self.TALK)
+        self.assertIn("在呀", result["html"])
+        self.assertEqual(len(result["toasts"]), 1)
+
+    def test_ratings_are_listed_by_persona_version_and_can_be_deleted(self):
+        result = self.tab("const before = b.find('#cpRatingsBox').innerHTML; await press('unrate', 7); return {before, after: b.find('#cpRatingsBox').innerHTML, sent};",
+                          ratings=[self.RATING])
+        for text in ("在&lt;b&gt;吗", "在的亲", "cn-model", "人设第 3 版"):
+            self.assertIn(text, result["before"])
+        self.assertEqual(result["sent"], [["DELETE /ratings/7", None]])
+        self.assertNotIn("在的亲", result["after"])
 
     def test_unsaved_persona_text_survives_leaving_the_tab_until_saved(self):
         result = self.tab("""
           const area = {name: 'style', value: '还没保存的字', closest: s => s === '#cpPersona' ? {} : null};
           await b.fire(document, 'input', {target: area});
           await PDCompanion.open(root, ctx);
-          const back = b.find('#cpPersonaBox').innerHTML;
+          const back = form();
           await PDCompanion.open(root, {...ctx, slug: 'beta'});
-          const other = b.find('#cpPersonaBox').innerHTML;
+          const other = form();
           await PDCompanion.open(root, ctx);
           await submit('cpPersona', {});
           await PDCompanion.open(root, ctx);
-          return {back, other, after: b.find('#cpPersonaBox').innerHTML, saved: sent.at(-1)[2].persona.style};
+          return {back, other, after: form(), saved: sent.at(-1)[1].persona.style};
         """)
         self.assertIn("还没保存的字", result["back"])
         self.assertIn("有未保存的修改", result["back"])

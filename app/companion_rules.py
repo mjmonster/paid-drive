@@ -64,16 +64,15 @@ def identity_reply(name) -> str:
     return f"我是{name}的 AI 分身，不是她本人哦。她看不到我们的聊天。"
 
 
-def before(messages, name) -> tuple | None:
-    """(guard, answer) when what the fan wrote must not reach the model."""
-    said = [m["content"] for m in messages if m["role"] == "user"]
-    if CRISIS.search(said[-1]):
+def before(text, name, underage=False) -> tuple | None:
+    """(guard, answer) when what the fan wrote must not reach the model. ``underage``: they said so earlier."""
+    if CRISIS.search(text):
         return "crisis", CRISIS_REPLY
-    if any(MINOR.search(text) for text in said):   # stays true for the whole conversation
+    if underage or MINOR.search(text):
         return "minor", MINOR_REPLY
-    if SEXUAL.search(said[-1]):
+    if SEXUAL.search(text):
         return "sexual", SEXUAL_REPLY
-    if IDENTITY.search(said[-1]):
+    if IDENTITY.search(text):
         return "identity", identity_reply(name)
     return None
 

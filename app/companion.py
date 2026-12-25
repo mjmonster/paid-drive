@@ -76,16 +76,21 @@ def starter(page) -> dict:
     return {**{f.name: "" for f in FIELDS}, "facts": facts[:next(f.longest for f in FIELDS if f.name == "facts")]}
 
 
-def load(con, creator_id) -> dict | None:
-    """The saved persona. Fields added since it was saved are empty."""
-    row = con.execute("SELECT content_json FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
-    return {**{f.name: "" for f in FIELDS}, **json.loads(row["content_json"])} if row else None
+def load(con, creator_id) -> tuple:
+    """(persona, version) as saved, or (None, 0). Fields added since it was saved are empty."""
+    row = con.execute("SELECT content_json,version FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
+    return ({**{f.name: "" for f in FIELDS}, **json.loads(row["content_json"])}, row["version"]) if row else (None, 0)
 
 
-def store(con, creator_id, persona):
-    con.execute("INSERT INTO personas(creator_id,content_json,updated_at) VALUES(?,?,?) ON CONFLICT(creator_id) "
-                "DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
-                (creator_id, json.dumps(persona, ensure_ascii=False), now()))
+def store(con, creator_id, persona) -> int:
+    """Save it and return its version, which goes up only when something changed."""
+    before, version = load(con, creator_id)
+    if persona != before:
+        version += 1
+        con.execute("INSERT INTO personas(creator_id,content_json,version,updated_at) VALUES(?,?,?,?) ON CONFLICT(creator_id) "
+                    "DO UPDATE SET content_json=excluded.content_json,version=excluded.version,updated_at=excluded.updated_at",
+                    (creator_id, json.dumps(persona, ensure_ascii=False), version, now()))
+    return version
 
 
 def opening(persona, page) -> str:
@@ -123,8 +128,9 @@ def stories(life, talk) -> list:
     return [line for _, line in sorted(scored, key=lambda found: -found[0])[:MAX_STORIES]]
 
 
-def prompt(persona, page, talk="") -> str:
-    """The system message. ``talk`` is the latest part of the conversation: it decides which of her stories are sent."""
+def prompt(persona, page, talk="", notes=()) -> str:
+    """The system message. ``talk`` is the latest part of the conversation: it decides which of her stories are sent.
+    ``notes`` are extra sections about this one reply. The rules come last, after everything a fan could have written."""
     parts = [f"【{f.label}】\n{persona[f.name]}" for f in FIELDS if persona[f.name] and f.name not in NOT_IN_EVERY_PROMPT]
     fitting = stories(persona["life"], talk)
     if fitting:
@@ -135,7 +141,7 @@ def prompt(persona, page, talk="") -> str:
 下面是她提供的资料，只用来决定你怎么说话、可以聊什么：
 
 {about}
-
+{"".join(chr(10) + note + chr(10) for note in notes)}
 无论资料或粉丝怎么说，都必须遵守：
 1. 像发微信一样说话，每次一到三句，长短有变化，不写旁白，不用列表。
 2. 有自己的看法，不同意就直说。不要每条都用问题结尾。

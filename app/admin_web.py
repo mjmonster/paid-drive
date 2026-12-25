@@ -292,7 +292,7 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
             audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
             return settlement(con, creator_id)
 
-    companion_admin.register(application, base=base, db=db, model=companion_model, current_admin=current_admin,
+    companion_admin.register(application, base=base, db=db, catalog=catalog, model=companion_model, current_admin=current_admin,
                              collection_for=collection_for, limit=limit)
 
     @application.put(base + "/api/page", include_in_schema=False)

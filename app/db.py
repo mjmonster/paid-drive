@@ -190,11 +190,44 @@ CREATE TABLE IF NOT EXISTS payouts (
     created_at INTEGER NOT NULL,
     cancelled_at INTEGER
 );
--- The AI version of a creator (app/companion.py): how it talks and what it may know. Test chats are not stored.
+-- The AI version of a creator (app/companion.py): how it talks and what it may know.
+-- The version goes up when the text changes, so a rating says which persona it was for.
 CREATE TABLE IF NOT EXISTS personas (
     creator_id TEXT PRIMARY KEY REFERENCES creators(id),
     content_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
+);
+-- Who talks to an AI version (app/companion_fans.py): for now only pretend fans the admin names. Never keyed by the
+-- browser session, which `redeem` in app/main.py replaces. Deleting a fan deletes everything below about them.
+CREATE TABLE IF NOT EXISTS companion_fans (
+    id TEXT PRIMARY KEY,
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    name TEXT NOT NULL,
+    underage INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (creator_id, name)
+);
+CREATE TABLE IF NOT EXISTS companion_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fan_id TEXT NOT NULL REFERENCES companion_fans(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+    content TEXT NOT NULL,
+    model TEXT,
+    persona_version INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_companion_messages_fan ON companion_messages(fan_id, id);
+-- A copy of the reply and what it answered: the message itself may be replaced by another reply.
+CREATE TABLE IF NOT EXISTS companion_ratings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fan_id TEXT NOT NULL REFERENCES companion_fans(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL UNIQUE,
+    vote TEXT NOT NULL CHECK(vote IN ('up','down')),
+    said TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    model TEXT,
+    persona_version INTEGER,
+    created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
@@ -219,6 +252,7 @@ ADDED_COLUMNS = (
     ("videos", "show_cover", "INTEGER"),
     # Seconds the page was in use on this visit. NULL = visited before this was measured.
     ("page_visits", "seconds", "INTEGER"),
+    ("personas", "version", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 

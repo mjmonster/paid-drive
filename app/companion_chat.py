@@ -1,21 +1,93 @@
-"""「AI 分身」 conversation: one message in, one safe reply out."""
-from . import companion, companion_rules as rules
+"""「AI 分身」 conversation: what happens when a fan writes, or asks for another reply.
+
+Template: every path goes rules -> model -> rules (`_generate`), and only what passed is kept.
+The database is never held open while waiting for the model.
+"""
+from dataclasses import dataclass
+import json
+
+from . import companion, companion_fans as fans, companion_rules as rules
 from .chat_model import Filtered
 
-MAX_MESSAGE = 300   # characters; with MAX_TURNS it keeps a request under the site's 16 KB limit
-MAX_TURNS = 12
-SUBJECT = 3   # how many of the latest messages decide what is being talked about
+MAX_MESSAGE = 300   # characters, for both sides
+RECENT = 20         # messages sent with each request
+SUBJECT = 3         # how many of the latest messages decide what is being talked about
 
 
-async def reply(model, persona, page, messages) -> dict:
-    """The AI's next message. ``guard`` names the rule that replaced it, or None."""
-    stopped = rules.before(messages, rules.name_of(page))
-    if not stopped:
-        try:
-            talk = "\n".join(m["content"] for m in messages[-SUBJECT:])
-            text = await model.answer([{"role": "system", "content": companion.prompt(persona, page, talk)}, *messages])
-        except Filtered:
-            text, stopped = "", ("provider", rules.SEXUAL_REPLY)
-        stopped = stopped or rules.after(text, page)
-    guard, text = stopped or (None, text)
+class Gone(Exception):
+    """What this reply belonged to was changed or erased while the model was answering."""
+
+
+@dataclass(frozen=True)
+class Speaker:
+    """Whose AI version is talking: her saved persona and her page."""
+    persona: dict
+    version: int
+    page: dict
+
+
+def _turns(said) -> list:
+    """The conversation as providers accept it: the sides alternate."""
+    turns = []
+    for message in said:
+        if turns and turns[-1]["role"] == message["role"]:
+            turns[-1]["content"] += "\n" + message["content"]
+        else:
+            turns.append({"role": message["role"], "content": message["content"]})
+    return turns
+
+
+async def _generate(model, speaker, said, notes=()) -> dict:
+    """The model's next message after ``said``, checked. ``guard`` names the rule that replaced it, or None."""
+    talk = "\n".join(m["content"] for m in said[-SUBJECT:])
+    system = companion.prompt(speaker.persona, speaker.page, talk, notes)
+    try:
+        text = await model.answer([{"role": "system", "content": system}, *_turns(said)])
+    except Filtered:
+        return {"reply": rules.SEXUAL_REPLY, "guard": "provider"}
+    guard, text = rules.after(text, speaker.page) or (None, text)
     return {"reply": text[:MAX_MESSAGE], "guard": guard}
+
+
+def _keep(con, fan, speaker, model, result) -> dict:
+    return {**result, "id": fans.say(con, fan["id"], "assistant", result["reply"], model.name, speaker.version)}
+
+
+async def answer(db, model, speaker, fan, text) -> dict:
+    """{reply, guard, id}. An exchange a rule stopped is not kept, so it has no id."""
+    stopped = rules.before(text, rules.name_of(speaker.page), fan["underage"])
+    if stopped:
+        if stopped[0] == "minor":
+            with db.transaction() as con:
+                fans.mark_underage(con, fan["id"])
+        return {"guard": stopped[0], "reply": stopped[1], "id": None}
+    with db.connection() as con:
+        said = fans.messages(con, fan["id"], RECENT - 1)
+    result = await _generate(model, speaker, [*said, {"role": "user", "content": text}])
+    if result["guard"]:
+        return {**result, "id": None}
+    with db.transaction() as con:
+        if not fans.get(con, fan["id"]):
+            raise Gone
+        fans.say(con, fan["id"], "user", text)
+        return _keep(con, fan, speaker, model, result)
+
+
+async def another(db, model, speaker, fan) -> dict | None:
+    """A different answer in place of the last one, which stays if this fails or breaks a rule. None: nothing to replace."""
+    with db.connection() as con:
+        said = fans.messages(con, fan["id"], RECENT)
+    if len(said) < 2 or said[-1]["role"] != "assistant" or said[-2]["role"] != "user":
+        return None
+    *said, old = said
+    stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"])
+    if stopped:
+        return {"guard": stopped[0], "reply": stopped[1], "id": None}
+    note = "【粉丝想换一个回复。下面这条已经说过，换个角度，不要重复】\n" + json.dumps(old["content"], ensure_ascii=False)
+    result = await _generate(model, speaker, said, [note])
+    if result["guard"]:
+        return {**result, "id": None}
+    with db.transaction() as con:
+        if not fans.unsay(con, old["id"]):
+            raise Gone
+        return _keep(con, fan, speaker, model, result)
