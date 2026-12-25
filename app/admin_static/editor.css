@@ -221,3 +221,4 @@ body.admin{padding-top:0;padding-bottom:60px}
 .cp-erase{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px}
 .cp .tool-link:disabled{opacity:.45}
 @media (min-width:900px){.cp-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (max-width:899px){.cp.is-saved .cp-side{order:-1}}   /* a phone shows the chat before the long form */

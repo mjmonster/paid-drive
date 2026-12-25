@@ -952,7 +952,7 @@ class CompanionTabTests(CompanionHarness):
           await press('clear'); await press('erase');
           const asked = sent.length;
           agree = true;
-          server['DELETE /fans/f1/messages'] = async () => ({fan: {id: 'f1', name: '小明'}, messages: [], ...data.memory});
+          server['DELETE /fans/f1/messages'] = async () => { messages = []; return {fan: {id: 'f1', name: '小明'}, messages, ...data.memory}; };
           await press('clear');
           const cleared = {chat: chatBox(), memory: b.find('#cpMemoryBox').innerHTML};
           await press('erase');

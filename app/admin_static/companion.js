@@ -56,7 +56,7 @@ window.PDCompanion = (() => {
   /** Each part has its own box, so a reply never redraws the form someone is typing in. */
   function draw() {
     if (!s.ctx.active()) return;
-    s.root.innerHTML = `<div class="stats cp">
+    s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
       <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();

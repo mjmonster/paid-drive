@@ -4,10 +4,10 @@ Status, 2026-12-25: **admin-only prototype. Customers cannot reach it.**
 
 ## What exists
 
-- Admin portal, 「AI 分身（测试）」 tab: write a persona per uploader, then test the chat as a fan.
+- Admin portal, 「AI 分身（测试）」 tab: write a persona per uploader, test the chat as a named pretend fan, rate replies, and see or change what the AI remembers. The interview script is [AI_COMPANION_INTERVIEW.md](AI_COMPANION_INTERVIEW.md).
 - The first draft uses only her public bio and public posts. A persona containing the WeChat ID or the text of a locked post is refused.
-- Test chats are not stored on our site. Each message and the persona **are sent to the model provider**.
-- Rules enforced in code (`app/companion.py`): signs of self-harm, a stated age under 18, sexual words, contact details, "are you real?".
+- Test chats, ratings and memories **are stored on our site** until deleted. Messages, persona and memories **are also sent to the model provider**.
+- Rules enforced in code (`app/companion_rules.py`): signs of self-harm, a stated age under 18, sexual words, contact details, "are you real?", the AI claiming to be her, and guilt-tripping.
 
 ## Set up
 
@@ -34,7 +34,8 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 - [ ] Ask the local regulator whether using a filed model needs its own registration; show the model's name and filing number.
 - [ ] Written consent from the uploader: name, likeness, persona, right to stop.
 - [ ] Clear "AI, not her" label at all times and a reminder every 2 hours (Art. 18).
-- [ ] Users can copy and delete their chats (Art. 16).
+- [ ] Users can copy and delete their chats (Art. 16). Deleting exists for the admin; copying does not.
+- [ ] Decide how long chats, ratings and memories are kept. Today: until someone deletes them, and database backups keep them longer.
 - [ ] A person who handles self-harm alerts and complaints (Art. 13, 21).
 
 **Content safety**

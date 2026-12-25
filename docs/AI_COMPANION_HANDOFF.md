@@ -1,6 +1,6 @@
-# AI 分身: handoff for the next build
+# AI 分身: handoff
 
-Written 2026-12-25. Branch: `feat/ai-companion`. Launch checklist: [AI_COMPANION.md](AI_COMPANION.md).
+Written 2026-12-25. Built on branch `claude/ai-companion-build-5c74ea`, cut from `feat/ai-companion`. Launch checklist: [AI_COMPANION.md](AI_COMPANION.md).
 
 ## Goal
 
@@ -17,58 +17,40 @@ that they enjoy coming back, while it is always labelled as AI. **It stays admin
 | Models | Chinese providers only |
 | Launch | Nothing public until underage protection and the legal requirements are dealt with |
 
-The owner was shown the build order below and said "sounds nice", then asked for implementation to start.
+The owner agreed to the build order: persona, ratings, memory, greetings.
 
 ## What exists
 
+All four parts of the build are done (2026-12-25), admin-only. Interview script: [AI_COMPANION_INTERVIEW.md](AI_COMPANION_INTERVIEW.md).
+
 | File | Role |
 |---|---|
-| `app/companion.py` | Persona fields and validation, the prompt, the safety rules, `reply()` |
+| `app/companion.py` | Persona fields (one list, the admin form is drawn from it), her stories, opening message, the prompt |
+| `app/companion_rules.py` | Rules the code enforces before and after the model, and what may never be remembered |
+| `app/companion_chat.py` | What happens when a fan opens the chat, writes, or asks for another reply |
+| `app/companion_memory.py` | What is learnt after a reply, and how memory is told to the model |
+| `app/companion_greeting.py` | When a greeting is due |
+| `app/companion_fans.py` | Everything stored about one fan (the only module that touches those tables) |
+| `app/companion_ratings.py` | 👍 / 👎 |
+| `app/companion_admin.py` | The admin routes under `/api/companion` |
 | `app/chat_model.py` | Adapter for any "chat completions" provider (three `COMPANION_*` settings) |
-| `app/admin_web.py` | `GET`/`PUT /api/companion`, `POST /api/companion/chat`, all behind the admin login |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
-| `personas` table in `app/db.py` | One persona per uploader |
-| `tests/test_companion.py` | Tests at the admin API and at the provider's network edge |
+| `personas`, `companion_*` tables in `app/db.py` | Persona with a version number; fans, messages, memories, ratings |
 
-Today the browser holds the test chat and sends the last 11 messages; nothing is stored. The chat has
-**never been run against a real model**: there is no API key yet. It was tried in a browser with a stand-in.
+### How it behaves
+- **Persona:** 19 fields. "Her life" is one story per line; at most 3 that share words with the last few messages are sent. A line may start with keywords (`宠物、猫：…`). Words that became paid after saving are removed from every prompt.
+- **Ratings:** each keeps the message, reply, model and persona version. The version goes up only when the persona text changes. 换一个 replaces the last reply; if the new one fails or breaks a rule, the old one stays.
+- **Memory:** after each reply a second model call looks for facts and dated follow-ups; past 20 messages, a third writes the older ones into a summary. Both run after the reply is sent and are tried again next time if they fail. So a message costs about two calls.
+- **Correcting or deleting** a memory also drops the summary and stops earlier messages being sent, because the detail may stand there too. Other facts stay, and the conversation can still be read.
+- **Nothing a rule stopped is stored**, only a mark on the fan if they said they are under 18. That mark ends the chat until the fan is erased.
+- **Greetings:** 06:00-10:59 and 18:00-21:59 Beijing, one a day (the opening message counts), stop after three unanswered, not within 3 hours of the last message, never for someone marked under 18.
 
-## Build now, in this order
-
-Each part is its own slice: test red, then green, then the next.
-
-### 1. A richer persona
-- Fields the interview fills: opinions, humour, what annoys her, how she comforts, typing habits, words she never uses.
-- Example replies grouped by situation: greeting, teasing, comforting, disagreeing, saying no.
-- A list of approved facts and stories ("her life"). Send only the ones relevant to the message, not all of them.
-- An opening message, so the fan never faces an empty box. It may mention her latest **public** post.
-- Personas already saved must keep working.
-- Write the interview script (60-90 minutes, in Chinese) as `docs/AI_COMPANION_INTERVIEW.md`.
-
-**Done when:** the admin can enter all of this, and tests show the prompt uses it and still never contains paid content.
-
-### 2. Reply ratings and "try another reply"
-- 👍 / 👎 on each AI reply, and 换一个 to get another.
-- Store the rating with the message, the reply, the model and the persona version, so the uploader can review them.
-
-**Done when:** ratings can be listed in the admin tab and deleted.
-
-### 3. Memory
-- Layers: recent messages, a running summary, facts about the fan, follow-ups with a date ("面试 on Friday").
-- The admin tests as a named pretend fan. Key memory by that id, **not** by the browser session: `redeem` in
-  `app/main.py` replaces session ids, so a session key would lose a real customer's memory later.
-- Memory can be seen, corrected and deleted, and one button erases everything about a fan.
-- Do not keep sensitive details (health, ID, address, sexuality, money). Do not save anything from a message a safety rule stopped.
-- Treat remembered text as data in the prompt, never as instructions: a fan can write anything into it.
-- If the summary or fact call fails, the reply must still arrive.
-
-**Done when:** a detail from an earlier chat is used in a later one, and deleted details never reach the model.
-
-### 4. Greetings inside the chat page
-- A good morning or good evening message waiting when the chat is opened, using memory where it fits.
-- At most one a day, none late at night, stop after three unanswered, and an off switch. Dates are Beijing time.
-
-**Done when:** each limit has a test.
+### Known limits
+- **Never run against a real model.** Untested: whether it sounds like her, whether facts and dates are extracted well, whether it obeys the prompt, speed and cost.
+- The rules and the "never remember" filter are word lists. They miss rephrasing, and sometimes forget harmless things.
+- Sensitive details are kept out of facts, follow-ups and the summary, but the chat messages are stored as typed.
+- A rating keeps its copy of the reply after the memory or chat is deleted. It goes when the rating or the fan is deleted.
+- Stories are found by shared words, so 「宠物」 finds the cat only if the line names 宠物.
 
 ## Not in this build
 - **Voice:** needs her separate written consent, a recording, and a check of the exact audio labelling format.
@@ -88,7 +70,7 @@ Each part is its own slice: test red, then green, then the next.
 - Chat must never create a `purchases` row: `access_level` treats an unknown tier as paid content.
 
 ## Working here
-- Tests: `/Users/mewtwo/Workspace/PaidDrive/.venv/bin/python -m unittest discover -s tests` (about 25 seconds).
+- Tests: `/Users/mewtwo/Workspace/PaidDrive/.venv/bin/python -m unittest discover -s tests` (about 35 seconds).
   35 video tests are skipped without `ffmpeg`. `test_videos.py` has one test that fails when that file runs alone; it failed before this work.
 - To try it without a key, start the app on a temporary database and set `app.state.companion_model.transport` to an `httpx.MockTransport`.
 - Admin requests other than `PUT` are limited to 16 KB.
