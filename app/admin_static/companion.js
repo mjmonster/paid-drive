@@ -9,10 +9,10 @@ window.PDCompanion = (() => {
   const UNSAVED = '有未保存的修改。';
   const s = {};
   const EMPTY = {root: null, ctx: null, saved: false, version: 0, model: null, persona: null, fields: [], opening: '', fans: [],
-    fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
+    settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
   const chosen = new Map();   // slug -> the pretend fan last talked as
-  const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(fans|messages|memories|ratings)\/./.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
+  const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(settings|(fans|messages|memories|ratings)\/.)/.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
     method && {method, body});
 
   async function open(root, ctx) {
@@ -22,11 +22,11 @@ window.PDCompanion = (() => {
       const got = await api();
       if (s.ctx !== ctx) return;   // another uploader was opened meanwhile
       learnPersona(got);
-      const {ratings} = await api('/ratings');
+      const [{ratings}, settings] = await Promise.all([api('/ratings'), api('/settings')]);
       const fan = s.fans.find(f => f.id === chosen.get(ctx.slug)) || s.fans[0];
       const state = fan && await api('/fans/' + fan.id);
       if (s.ctx !== ctx) return;
-      s.ratings = ratings;
+      Object.assign(s, {ratings, settings});
       if (state) show(state);
       draw();
       greet();
@@ -58,15 +58,16 @@ window.PDCompanion = (() => {
     if (!s.ctx.active()) return;
     s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
-      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
+      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
+    drawSettings();
     drawChat();
     drawMemory();
     drawRatings();
   }
   const box = (id, html) => { const part = s.ctx.active() && s.root.querySelector(id); if (part) part.innerHTML = html; };
   const off = () => s.busy ? 'disabled' : '';
-  const button = (name, label, {id = '', extra = ''} = {}) => `<button type="button" class="tool-link" data-companion="${name}" data-id="${id}" ${extra} ${off()}>${label}</button>`;
+  const button = (name, label, {id = '', extra = '', wait = off()} = {}) => `<button type="button" class="tool-link" data-companion="${name}" data-id="${id}" ${extra} ${wait}>${label}</button>`;
 
   function drawPersona() {
     const groups = [...new Set(s.fields.map(f => f.group))];
@@ -79,13 +80,28 @@ window.PDCompanion = (() => {
         <p class="stats-note" id="cpState">${note}</p></div></form>`);
   }
 
+  /** Not redrawn when something ends, since a key that was just typed must survive a refusal. So its buttons are
+   * never greyed out; a press while something runs does nothing. */
+  function drawSettings() {
+    const {provider, model, key_hint, ready, providers} = s.settings, current = providers.find(p => p.id === provider);
+    if (ready && !s.changing) return box('#cpSettingsBox', `<h2 class="stats-title">模型设置</h2>
+      <p class="stats-note">${esc(current?.name)} · ${esc(model)} · 密钥 ••••${esc(key_hint)}</p>
+      <p class="cp-erase">${button('settings', '更换', {wait: ''})}${button('try', '测试连接', {wait: ''})}${button('disconnect', '移除密钥', {wait: ''})}</p>`);
+    box('#cpSettingsBox', `<form id="cpSettings" class="cp-settings"><h2 class="stats-title">模型设置</h2>
+      <label>模型服务商<select name="provider">${providers.map(p => `<option value="${esc(p.id)}" ${p.id === provider ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>模型名称<input name="model" value="${esc(model)}" maxlength="100" autocomplete="off" required placeholder="例如 ${esc(providers[0].example)}"></label>
+      <label>API 密钥<input name="key" type="password" maxlength="500" autocomplete="new-password" ${ready ? '' : 'required'} placeholder="${ready ? `留空则继续用 ••••${esc(key_hint)}` : '从服务商后台复制'}"></label>
+      <p class="stats-note">${provider && !ready ? '保存过的密钥已经打不开了（加密文件丢失或换了服务器），请重新填写。' : ''}密钥加密后保存，之后只显示最后四位。所有UP主共用这一个设置。</p>
+      <p><button class="btn btn-primary" type="submit">保存并测试</button> ${ready ? button('keep', '取消', {wait: ''}) : ''}</p></form>`);
+  }
+
   function drawChat() {
     box('#cpChatBox', `<div class="cp-chat"><h2 class="stats-title">试聊 <small>AI 分身，非本人</small></h2>${chat()}</div>`);
     const log = s.root.querySelector('.cp-log');
     if (log) log.scrollTop = log.scrollHeight;
   }
   function chat() {
-    if (!s.model) return '<p class="stats-note">还没有配置 AI 模型。请在 .env 里填写 COMPANION_API_URL、COMPANION_API_KEY 和 COMPANION_MODEL，然后重启。人设可以先写。</p>';
+    if (!s.model) return '<p class="stats-note">还没有设置 AI 模型，请先填写上面的「模型设置」。人设可以先写。</p>';
     if (!s.saved) return '<p class="stats-note">先保存人设，再开始试聊。</p>';
     const picker = `<div class="cp-fans">${s.fans.length ? `<select id="cpFan" aria-label="以哪位测试粉丝的身份聊天" ${off()}>${s.fans.map(f => `<option value="${esc(f.id)}" ${f.id === s.fan?.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>` : ''}
       <form id="cpFanForm"><input name="name" maxlength="20" autocomplete="off" aria-label="新测试粉丝的名字" placeholder="新测试粉丝的名字" required><button class="btn btn-ghost" type="submit" ${off()}>添加</button></form></div>`;
@@ -142,6 +158,21 @@ window.PDCompanion = (() => {
     if (kind === 'chat') s.root.querySelector('#cpText')?.focus();
   }
 
+  function connected(settings) {
+    Object.assign(s, {settings, changing: false, model: settings.ready ? settings.model : null});
+    drawSettings();
+  }
+  const connect = body => run('settings', async current => {
+    const settings = await api('/settings', 'PUT', body);
+    if (!current()) return;
+    connected(settings);
+    await tryIt('已保存，但连接失败：');
+  }).then(greet);
+  async function tryIt(prefix = '连接失败：') {
+    const {ctx} = s;
+    try { await api('/settings/test', 'POST'); } catch (error) { throw new Error(prefix + error.message); }
+    if (s.ctx === ctx) ctx.toast('连接成功，可以开始试聊。');
+  }
   const save = () => run('save', async current => {
     const {slug} = s.ctx, body = {persona: {...s.persona}};
     const got = await api('', 'PUT', body);
@@ -202,6 +233,13 @@ window.PDCompanion = (() => {
     forget: id => change('/memories/' + id, 'DELETE'),
     summary: () => change(`/fans/${s.fan.id}/summary`, 'PUT', typed('#cpSummary')),
     refresh: () => pickFan(s.fan.id),
+    settings: () => { s.changing = true; drawSettings(); },
+    keep: () => { s.changing = false; drawSettings(); },
+    try: () => run('settings', () => tryIt()),
+    disconnect: () => window.confirm('移除 API 密钥？移除后不能试聊，人设和聊天记录会保留。') && run('settings', async current => {
+      const settings = await api('/settings', 'DELETE');
+      if (current()) connected(settings);
+    }),
     greetings: () => change(`/fans/${s.fan.id}/greetings`, 'PUT', {on: !s.fan.greetings}),
     clear: () => window.confirm('清空和这位粉丝的聊天记录？AI 记得的事会保留。') && change(`/fans/${s.fan.id}/messages`, 'DELETE').then(greet),
     erase: () => window.confirm(`清除「${s.fan.name}」的一切？聊天、记忆和评分都会删除，不能恢复。`) && run('memory', async current => {
@@ -230,11 +268,16 @@ window.PDCompanion = (() => {
     s.root.querySelector('#cpState').textContent = UNSAVED;
   });
   document.addEventListener('submit', async event => {
-    const form = ['#cpPersona', '#cpForm', '#cpFanForm'].map(id => event.target.closest(id)).find(Boolean);
+    const form = ['#cpPersona', '#cpSettings', '#cpForm', '#cpFanForm'].map(id => event.target.closest(id)).find(Boolean);
     if (!form) return;
     event.preventDefault();
     if (s.busy) return;
     if (form.id === 'cpPersona') { await save(); return; }
+    if (form.id === 'cpSettings') {
+      const {provider, model, key} = form.elements;
+      await connect({provider: provider.value, model: model.value.trim(), key: key.value.trim()});
+      return;
+    }
     const text = (form.elements.text || form.elements.name).value.trim();
     if (text) await (form.id === 'cpForm' ? say(text) : addFan(text));
   });

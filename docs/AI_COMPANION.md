@@ -11,13 +11,15 @@ Status, 2026-12-25: **admin-only prototype. Customers cannot reach it.**
 
 ## Set up
 
-Add these to `.env`, then restart. All three or none.
+Nothing goes in `.env`. In the 「AI 分身（测试）」 tab, under 模型设置, choose the provider, type the model's name, paste the
+API key and press 保存并测试. It works at once, without a restart. All uploaders share this one setting.
 
-| Setting | DeepSeek example |
-|---|---|
-| `COMPANION_API_URL` | `https://api.deepseek.com` |
-| `COMPANION_API_KEY` | your key |
-| `COMPANION_MODEL` | `deepseek-flash` |
+- The key is stored encrypted and opened only to call the provider. The portal shows its last four characters.
+- What opens it is `secret.key` (made automatically, 0600) in the data folder, beside the database. Our backups do **not**
+  contain it, so a leaked backup does not give the key away. After restoring to a new server, enter the key again.
+- This does not protect against someone who has broken into the server itself. Set a spending limit at the provider.
+- Only the providers listed in `app/companion_settings.py` can be chosen, so a stolen admin login cannot send the key elsewhere.
+  Changing provider always needs a new key.
 
 ## Before any customer can use it
 

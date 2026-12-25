@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, create_model
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model
 
 from . import companion, companion_chat as chat, companion_fans as fans, companion_memory as memory, companion_ratings as ratings, companion_rules as rules, page as pages
 from .access import audit
@@ -26,6 +26,13 @@ class FanRequest(BaseModel):
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.MAX_MESSAGE)]
+
+
+class SettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: str = Field(max_length=40)
+    model: str = Field(max_length=200)
+    key: SecretStr = Field(default=SecretStr(""), max_length=1000)   # never echoed in an error
 
 
 class GreetingsRequest(BaseModel):
@@ -79,7 +86,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         """Run one step of a conversation that costs money and may fail."""
         session = current_admin(request, write=True)
         if not model.name:
-            raise HTTPException(503, "还没有配置 AI 模型（COMPANION_API_URL、COMPANION_API_KEY、COMPANION_MODEL）。")
+            raise HTTPException(503, "还没有配置 AI 模型，请先填写「模型设置」。")
         with db.connection() as con:
             fan = fan_for(con, fan_id)
             persona, version = companion.load(con, fan["creator_id"])
@@ -113,6 +120,41 @@ def register(application, *, base, db, catalog, model, current_admin, collection
                 raise HTTPException(422, str(error)) from None
             audit(con, "persona_edited", f"{collection['id']} by {session['username']}")
             return described(con, collection["id"], page)
+
+    @application.get(base + "/settings", include_in_schema=False)
+    def get_settings(request: Request):
+        current_admin(request)
+        return model.settings.described()
+
+    @application.put(base + "/settings", include_in_schema=False)
+    def put_settings(payload: SettingsRequest, request: Request):
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                model.settings.save(con, payload.provider, payload.model.strip(), payload.key.get_secret_value().strip())
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, "companion_model_changed", f"{payload.provider} {payload.model.strip()} by {session['username']}")
+        return model.settings.described()
+
+    @application.delete(base + "/settings", include_in_schema=False)
+    def remove_settings(request: Request):
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            model.settings.remove(con)
+            audit(con, "companion_model_removed", f"by {session['username']}")
+        return model.settings.described()
+
+    @application.post(base + "/settings/test", include_in_schema=False)
+    async def test_settings(request: Request):
+        """One tiny question to the saved provider: is the key accepted and does the model exist?"""
+        session = current_admin(request, write=True)
+        limit("companion:" + session["username"], 300, 3600)
+        try:
+            await model.answer([{"role": "user", "content": "你好"}])
+        except ModelError as error:
+            raise HTTPException(502, str(error)) from None
+        return {"ok": True}
 
     @application.post(base + "/fans", include_in_schema=False)
     def add_fan(payload: FanRequest, request: Request, slug: str | None = None):

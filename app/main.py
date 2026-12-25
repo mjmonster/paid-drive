@@ -24,11 +24,13 @@ from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
 from .chat_model import ChatModel
+from .companion_settings import ModelSettings
 from .config import BASE_DIR, Settings
 from .db import Database
 from .mail import process_mail_jobs
 from .payment_log import PaymentLog
 from .payments import PaymentError, ZPay, money_text
+from .secret_box import SecretBox
 from .variants import ImageVariants, Size
 from .videos import Videos, cover_number
 
@@ -99,7 +101,8 @@ def create_app(settings: Settings | None = None):
         except ValueError as error:
             raise ValueError(f"content/pages/{collection['id']}.json: {error}") from None
     gateway = ZPay(settings)
-    companion_model = ChatModel(settings)
+    companion_settings = ModelSettings(db, SecretBox(settings.database_path.parent / "secret.key"))
+    companion_model = ChatModel(companion_settings)
     payment_log = PaymentLog(db)
     cookie_name = "paiddrive_live" if settings.app_mode == "live" else "paiddrive_demo"
 

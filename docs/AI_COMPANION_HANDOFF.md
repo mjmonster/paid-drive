@@ -33,7 +33,9 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/companion_fans.py` | Everything stored about one fan (the only module that touches those tables) |
 | `app/companion_ratings.py` | 👍 / 👎 |
 | `app/companion_admin.py` | The admin routes under `/api/companion` |
-| `app/chat_model.py` | Adapter for any "chat completions" provider (three `COMPANION_*` settings) |
+| `app/chat_model.py` | Adapter for any "chat completions" provider |
+| `app/companion_settings.py` | Provider, model and encrypted API key, entered in the portal; the fixed list of providers |
+| `app/secret_box.py` | Encrypts what the database keeps; its secret is a file outside the database |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
 | `personas`, `companion_*` tables in `app/db.py` | Persona with a version number; fans, messages, memories, ratings |
 
@@ -46,7 +48,7 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 - **Greetings:** 06:00-10:59 and 18:00-21:59 Beijing, one a day (the opening message counts), stop after three unanswered, not within 3 hours of the last message, never for someone marked under 18.
 
 ### Known limits
-- **Never run against a real model.** Untested: whether it sounds like her, whether facts and dates are extracted well, whether it obeys the prompt, speed and cost.
+- **Never run against a real model.** The provider addresses and example model names were written from memory; 测试连接 will show if one is wrong. Untested: whether it sounds like her, whether facts and dates are extracted well, whether it obeys the prompt, speed and cost.
 - The rules and the "never remember" filter are word lists. They miss rephrasing, and sometimes forget harmless things.
 - Sensitive details are kept out of facts, follow-ups and the summary, but the chat messages are stored as typed.
 - A rating keeps its copy of the reply after the memory or chat is deleted. It goes when the rating or the fan is deleted.
@@ -72,11 +74,12 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 ## Working here
 - Tests: `/Users/mewtwo/Workspace/PaidDrive/.venv/bin/python -m unittest discover -s tests` (about 35 seconds).
   35 video tests are skipped without `ffmpeg`. `test_videos.py` has one test that fails when that file runs alone; it failed before this work.
-- To try it without a key, start the app on a temporary database and set `app.state.companion_model.transport` to an `httpx.MockTransport`.
+- The owner does not want settings in `.env`: anything new goes in the portal.
+- To try it without a key, save any made-up key in 模型设置, start the app on a temporary database and set `app.state.companion_model.transport` to an `httpx.MockTransport`.
 - Admin requests other than `PUT` are limited to 16 KB.
 
 ## Needed from the owner
-- [ ] An API key in `.env` (`COMPANION_API_URL`, `COMPANION_API_KEY`, `COMPANION_MODEL`), then a blind test of 2-3 models
+- [ ] An API key, entered in the portal (模型设置), then a blind test of 2-3 models
 - [ ] The interview, and 30-50 of her real replies
 - [ ] Her written consent
 - [ ] How long chats and memories may be kept

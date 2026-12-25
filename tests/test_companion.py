@@ -81,14 +81,14 @@ class PersonaTests(CompanionHarness):
         self.assertEqual(self.call("PUT", "/api/companion", {"persona": PERSONA}, csrf="wrong").status_code, 403)
 
 
-MODEL = {"companion_api_url": "https://model.example/v1", "companion_api_key": "sk-test-secret", "companion_model": "cn-model"}
+KEY = "sk-test-secret-9876"
+MODEL = {"provider": "deepseek", "model": "cn-model", "key": KEY}
 
 
 class ChatHarness(CompanionHarness):
     def setUp(self):
         super().setUp()
-        self.start_app(replace(self.settings, **MODEL))
-        self.csrf = self.login()
+        self.assertEqual(self.connect().status_code, 200)
         self.sent, self.reply = [], lambda request: self.says("在河边吹风～")
         # Requests that ask for notes about the fan, not for a reply, and what they answer.
         self.noted, self.learnt, self.summary = [], {}, lambda request: self.says("")
@@ -105,6 +105,10 @@ class ChatHarness(CompanionHarness):
             return self.reply(request)
         self.app.state.companion_model.transport = httpx.MockTransport(provider)
         self.assertEqual(self.save_persona().status_code, 200)
+
+    def connect(self, **changes):
+        """Enter the model's settings in the portal."""
+        return self.call("PUT", "/api/companion/settings", {**MODEL, **changes})
 
     def says(self, text, finish="stop"):
         return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": finish}]})
@@ -150,8 +154,8 @@ class ModelTests(ChatHarness):
         self.assertEqual(self.answer(self.fan(), "在吗", "在干嘛")["reply"], "在河边吹风～")
         request = self.sent[1]
         body = json.loads(request.content)
-        self.assertEqual(str(request.url), "https://model.example/v1/chat/completions")
-        self.assertEqual(request.headers["authorization"], "Bearer sk-test-secret")
+        self.assertEqual(str(request.url), "https://api.deepseek.com/chat/completions")
+        self.assertEqual(request.headers["authorization"], "Bearer " + KEY)
         self.assertEqual(body["model"], "cn-model")
         system, *talk = body["messages"]
         self.assertEqual(system["role"], "system")
@@ -183,16 +187,10 @@ class ModelTests(ChatHarness):
                 self.assertNotIn("sk-test-secret", response.text)
 
     def test_without_a_model_the_persona_can_be_edited_but_not_tried(self):
-        self.start_app(replace(self.settings, companion_api_url="", companion_api_key="", companion_model=""))
-        self.csrf = self.login()
+        self.assertEqual(self.call("DELETE", "/api/companion/settings").status_code, 200)
         self.assertIsNone(self.companion()["model"])
         self.assertEqual(self.save_persona().status_code, 200)
         self.assertEqual(self.chat(self.fan(), "在吗").status_code, 503)
-
-    def test_half_a_model_setting_stops_the_site_from_starting(self):
-        for change in ({"companion_api_key": ""}, {"companion_model": ""}, {"companion_api_url": "http://model.example"}):
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "COMPANION_"):
-                replace(self.settings, **{**MODEL, **change}).validate()
 
 
 INTERVIEW = {
@@ -278,6 +276,109 @@ class OpeningTests(CompanionHarness):
         # A post can carry what the admin did not type.
         self.edit("alpha-collection", lambda c: c["posts"][0].update(text="加我微信号 abc_12345"))
         self.assertNotIn("abc_12345", self.opening(opening="看「{最新动态}」"))
+
+
+class SettingsTests(ChatHarness):
+    """The provider, model and API key, entered in the portal. The key is stored encrypted and never shown again."""
+
+    def settings_now(self):
+        response = self.client.get(ADMIN + "/api/companion/settings")
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def files(self):
+        """Every byte this site keeps, by file."""
+        return {path: path.read_bytes() for path in self.settings.database_path.parent.rglob("*") if path.is_file()}
+
+    def restart(self):
+        transport = self.app.state.companion_model.transport
+        self.start_app()
+        self.app.state.companion_model.transport = transport
+        self.csrf = self.login()
+
+    def test_the_key_is_used_but_never_shown(self):
+        now = self.settings_now()
+        self.assertEqual((now["provider"], now["model"], now["key_hint"], now["ready"]), ("deepseek", "cn-model", "9876", True))
+        for response in (self.client.get(ADMIN + "/api/companion/settings"), self.connect(), self.connect(model=""), self.connect(key="short"),
+                         self.client.get(ADMIN + "/api/companion", params={"slug": "alpha-collection"})):
+            self.assertNotIn("sk-test", response.text)
+
+    def test_the_key_is_encrypted_wherever_it_is_kept(self):
+        for path, data in self.files().items():
+            with self.subTest(file=path.name):
+                self.assertNotIn(KEY.encode(), data)
+
+    def test_a_backup_alone_cannot_open_the_key(self):
+        from scripts.backup import create_backup
+        import tarfile
+        archive = create_backup(self.settings.database_path, self.content, self.root / "backup.tar.gz")
+        secret = self.settings.database_path.parent / "secret.key"
+        self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
+        with tarfile.open(archive) as tar:
+            for member in filter(lambda m: m.isfile(), tar.getmembers()):
+                self.assertNotIn(secret.read_bytes().strip(), tar.extractfile(member).read())
+
+    def test_it_still_works_after_a_restart(self):
+        self.restart()
+        self.answer(self.fan(), "在吗")
+        self.assertEqual(self.sent[-1].headers["authorization"], "Bearer " + KEY)
+
+    def test_when_the_secret_file_is_lost_the_key_is_asked_for_again(self):
+        (self.settings.database_path.parent / "secret.key").unlink()
+        self.restart()
+        self.assertFalse(self.settings_now()["ready"])
+        self.assertIsNone(self.companion()["model"])
+        self.assertEqual(self.chat(self.fan(), "在吗").status_code, 503)
+        self.assertEqual(self.connect(key="").status_code, 422)
+        self.assertEqual(self.connect().status_code, 200)
+        self.answer(self.fan(), "在吗")
+
+    def test_the_model_can_be_changed_without_typing_the_key_again(self):
+        self.assertEqual(self.connect(model="better-model", key="").status_code, 200)
+        self.answer(self.fan(), "在吗")
+        self.assertEqual(json.loads(self.sent[-1].content)["model"], "better-model")
+        self.assertEqual(self.sent[-1].headers["authorization"], "Bearer " + KEY)
+
+    def test_a_key_is_never_sent_to_another_provider(self):
+        refused = self.connect(provider="qwen", key="")
+        self.assertEqual(refused.status_code, 422)
+        self.assertIn("密钥", refused.json()["detail"])
+        self.assertEqual(self.connect(provider="qwen", key="sk-another-key-5555").status_code, 200)
+        self.answer(self.fan(), "在吗")
+        self.assertEqual((self.sent[-1].url.host, self.sent[-1].headers["authorization"]), ("dashscope.aliyuncs.com", "Bearer sk-another-key-5555"))
+
+    def test_only_a_known_provider_and_a_usable_key_are_accepted(self):
+        for change in ({"provider": "https://evil.example"}, {"model": ""}, {"model": "a b"}, {"key": "short"}, {"key": "sk-有中文的密钥1234567"}, {"key": "sk-line\nbreak-123456"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.connect(**change).status_code, 422)
+        self.assertEqual(self.settings_now()["key_hint"], "9876")
+
+    def test_the_connection_can_be_tried(self):
+        self.assertEqual(self.call("POST", "/api/companion/settings/test").json(), {"ok": True})
+        self.reply = lambda request: httpx.Response(401, text="bad key " + KEY)
+        failed = self.call("POST", "/api/companion/settings/test")
+        self.assertEqual(failed.status_code, 502)
+        self.assertIn("密钥", failed.json()["detail"])
+        self.assertNotIn(KEY, failed.text)
+
+    def test_the_key_can_be_removed(self):
+        self.assertEqual(self.call("DELETE", "/api/companion/settings").status_code, 200)
+        now = self.settings_now()
+        self.assertEqual((now["ready"], now["key_hint"]), (False, ""))
+        self.assertEqual(self.rows("SELECT * FROM companion_settings"), [])
+
+    def test_only_a_logged_in_admin_with_csrf_can_use_it(self):
+        visitor = self.other_client()
+        self.assertEqual(visitor.get(ADMIN + "/api/companion/settings").status_code, 401)
+        for method, path in (("PUT", ""), ("DELETE", ""), ("POST", "/test")):
+            with self.subTest(method=method):
+                body = MODEL if method == "PUT" else None
+                self.assertEqual(self.call(method, "/api/companion/settings" + path, body, client=visitor).status_code, 401)
+                self.assertEqual(self.call(method, "/api/companion/settings" + path, body, csrf="wrong").status_code, 403)
+
+    def test_changes_are_in_the_audit_log_without_the_key(self):
+        events = self.rows("SELECT event,reference FROM audit_events WHERE event='companion_model_changed'")
+        self.assertEqual(events, [{"event": "companion_model_changed", "reference": "deepseek cn-model by owner"}])
 
 
 class SafetyTests(ChatHarness):
@@ -778,6 +879,7 @@ class CompanionTabTests(CompanionHarness):
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
       const server = {
         'GET ': async () => about(data.persona), 'PUT ': async body => ({...about(body.persona), saved: true}),
+        'GET /settings': async () => data.settings,
         'GET /ratings': async () => ({ratings: data.ratings}),
         'GET /fans/f1': async () => ({fan: {id: 'f1', name: '小明', underage: 0}, messages}),
         'GET /fans/f3': async () => ({fan: {id: 'f3', name: '小绿', underage: 0}, messages: []}),
@@ -801,6 +903,47 @@ class CompanionTabTests(CompanionHarness):
       const press = (name, id) => b.click('companion', {companion: name, id: String(id ?? '')});
       const chatBox = () => b.find('#cpChatBox').innerHTML, form = () => b.find('#cpPersonaBox').innerHTML;
     """
+    READY = {"provider": "deepseek", "model": "cn-model", "key_hint": "9876", "ready": True}
+    EMPTY = {"provider": "", "model": "", "key_hint": "", "ready": False}
+
+    def test_the_key_is_entered_in_the_portal_and_the_connection_tried(self):
+        result = self.tab("""
+          const settings = () => b.find('#cpSettingsBox').innerHTML, empty = settings();
+          server['PUT /settings'] = async () => { data.model = 'deepseek-flash'; return {...data.settings, ...data.ready}; };
+          await submit('cpSettings', {provider: {value: 'deepseek'}, model: {value: ' deepseek-flash '}, key: {value: ' sk-abc '}});
+          return {empty, after: settings(), chat: chatBox(), sent, toasts};
+        """, model=None, settings={**self.client.get(ADMIN + "/api/companion/settings").json(), **self.EMPTY}, ready=self.READY)
+        self.assertIn('type="password"', result["empty"])
+        self.assertIn("DeepSeek", result["empty"])
+        self.assertEqual(result["sent"], [["PUT /settings", {"provider": "deepseek", "model": "deepseek-flash", "key": "sk-abc"}],
+                                          ["POST /settings/test", None]])
+        self.assertIn("9876", result["after"])
+        self.assertNotIn("disabled", result["after"])   # it can be changed again at once
+        self.assertNotIn("sk-abc", result["after"] + result["chat"])
+        self.assertIn('id="cpForm"', result["chat"])   # ready to talk without reloading
+
+    def test_a_saved_key_that_does_not_work_is_kept_and_reported(self):
+        result = self.tab("""
+          server['PUT /settings'] = async () => data.settings;
+          server['POST /settings/test'] = async () => { throw new Error('密钥无效'); };
+          await press('settings');
+          const open = b.find('#cpSettingsBox').innerHTML;
+          await submit('cpSettings', {provider: {value: 'deepseek'}, model: {value: 'cn-model'}, key: {value: ''}});
+          return {open, toasts};
+        """)
+        self.assertIn('id="cpSettings"', result["open"])
+        self.assertIn("密钥无效", result["toasts"][-1])
+
+    def test_the_key_can_be_removed_after_a_question(self):
+        result = self.tab("""
+          server['DELETE /settings'] = async () => { data.model = null; return {...data.settings, ready: false, provider: '', key_hint: ''}; };
+          await press('disconnect');
+          return {chat: chatBox(), settings: b.find('#cpSettingsBox').innerHTML, sent};
+        """)
+        self.assertEqual([key for key, _ in result["sent"]], ["DELETE /settings"])
+        self.assertIn('id="cpSettings"', result["settings"])
+        self.assertNotIn('id="cpForm"', result["chat"])
+
     TALK = [{"id": 1, "role": "user", "content": "在吗", "vote": None}, {"id": 2, "role": "assistant", "content": "在呀", "vote": None}]
     RATING = {"id": 7, "vote": "down", "said": "在<b>吗", "reply": "在的亲", "model": "cn-model", "persona_version": 3, "fan": "小明",
               "created_at": 1766620800}
@@ -808,6 +951,7 @@ class CompanionTabTests(CompanionHarness):
     def tab(self, script, **data):
         return run(self.OPEN + script, companion=str(ROOT / "app/admin_static/companion.js"),
                    **{"saved": True, "model": "cn-model", "persona": PERSONA, "fields": self.companion()["fields"], "messages": [],
+                      "settings": {**self.client.get(ADMIN + "/api/companion/settings").json(), **self.READY},
                       "ratings": [], "fans": [{"id": "f1", "name": "小明"}, {"id": "f2", "name": "小红"}], **data})
 
     # The tab draws each part into its own box, so a reply never redraws the form someone is typing in.
@@ -838,7 +982,7 @@ class CompanionTabTests(CompanionHarness):
 
     def test_chat_waits_for_a_saved_persona_a_model_and_a_fan(self):
         self.assertIn("先保存人设", self.tab("return chatBox();", saved=False))
-        self.assertIn("COMPANION_API_KEY", self.tab("return chatBox();", model=None))
+        self.assertIn("模型设置", self.tab("return chatBox();", model=None))
         html = self.tab("return chatBox();", fans=[])
         self.assertIn('id="cpFanForm"', html)
         self.assertNotIn('id="cpForm"', html)

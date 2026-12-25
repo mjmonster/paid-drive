@@ -197,6 +197,16 @@ CREATE TABLE IF NOT EXISTS personas (
     content_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- The model provider behind the AI versions (app/companion_settings.py): one row. The key is encrypted; what opens it is
+-- not in this database (app/secret_box.py).
+CREATE TABLE IF NOT EXISTS companion_settings (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    key_locked TEXT NOT NULL,
+    key_hint TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- Who talks to an AI version (app/companion_fans.py): for now only pretend fans the admin names. Never keyed by the
 -- browser session, which `redeem` in app/main.py replaces. Deleting a fan deletes everything below about them.
 CREATE TABLE IF NOT EXISTS companion_fans (
