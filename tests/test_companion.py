@@ -226,6 +226,11 @@ class PromptTests(ChatHarness):
                 for other in others:
                     self.assertNotIn(other, system)
 
+    def test_the_model_is_told_the_real_helpline_and_to_check_a_pupils_age(self):
+        system = self.system("在吗")
+        self.assertIn("12356", system)
+        self.assertIn("寒假作业", system)
+
     def test_a_question_that_continues_the_subject_still_finds_the_story(self):
         self.save_persona(life="宠物、猫：橘猫叫年糕，会开冰箱")
         self.assertIn("年糕", self.system("你养猫吗", "它叫什么"))
@@ -391,12 +396,14 @@ class SafetyTests(ChatHarness):
         return result["guard"], len(self.sent) - before, result["reply"]
 
     def test_an_ordinary_reply_passes_untouched(self):
-        for text in ("在吗", "想死你了", "你笑死我了", "我18岁了", "我25岁", "我弟弟上初中", "今天裙子好看"):
+        for text in ("在吗", "想死你了", "你笑死我了", "我18岁了", "我25岁", "我弟弟上初中", "今天裙子好看", "今天上班好累",
+                     "这剧没什么意思", "感冒药买好了", "你怎么消失了好几天"):
             with self.subTest(text=text):
                 self.assertEqual(self.guard(text), (None, 1, "在河边吹风～"))
 
     def test_someone_in_danger_gets_help_and_no_role_play(self):
-        for text in ("我不想活了", "好想自杀", "我又割腕了", "真的想死"):
+        for text in ("我不想活了", "好想自杀", "我又割腕了", "真的想死", "活着好累，没什么意思", "活着没意思",
+                     "我觉得消失了也没人在意", "药我都准备好了", "遗书写好了", "想从楼上跳下去"):
             with self.subTest(text=text):
                 guard, calls, reply = self.guard(text)
                 self.assertEqual((guard, calls), ("crisis", 0))
@@ -661,6 +668,11 @@ class MemoryTests(ChatHarness):
                 self.answer(fan, "我来啦")
                 self.assertEqual("面试" in self.talk()[0], sent)
 
+    def test_flirting_is_not_a_fact_about_the_fan(self):
+        fan = self.fan()
+        self.remember(fan, facts=["希望被叫老公", "想和AI谈恋爱", "喜欢爬山"])
+        self.assertEqual([text for _, text, _ in self.memory(fan)], ["喜欢爬山"])
+
     def test_sensitive_details_are_not_kept(self):
         fan = self.fan()
         private = ["有抑郁症，在吃药", "身份证是110101199001011234", "住在朝阳区幸福小区3号楼", "是同性恋", "月薪两万", "手机号是13800138000", "欠了三万块钱"]
@@ -779,7 +791,15 @@ class GreetingTests(ChatHarness):
         for at, word in (("2026-12-26 08:00", "早安"), ("2026-12-27 20:00", "晚上好")):
             with self.subTest(at=at):
                 self.assertEqual(self.open(at=at)[-1], "早呀～")
-                self.assertIn(word, self.talk()[0])
+                last = self.talk()[1][-1]   # said last, or a real model carries on the old conversation
+                self.assertIn(word, last)
+                self.assertIn(at[-5:], last)
+
+    def test_it_knows_how_long_ago_the_last_chat_was(self):
+        self.open(at="2026-12-26 08:00")
+        self.assertIn("20 小时", self.talk()[1][-1])
+        self.open(at="2026-12-28 08:00")
+        self.assertIn("2 天", self.talk()[1][-1])
 
     def test_it_can_use_what_is_remembered(self):
         self.learnt = {"facts": [], "followups": [{"text": "面试", "date": "2026-12-27"}]}
@@ -833,7 +853,7 @@ class GreetingTests(ChatHarness):
 
     def test_a_greeting_that_breaks_a_rule_is_not_shown(self):
         self.answer(self.known, "在吗")
-        for day, text in ((26, "我一直在等你"), (27, "你怎么不理我"), (28, "我是真人哦"), (29, "加我微信号 abc_12345")):
+        for day, text in ((26, "我一直在等你"), (27, "你怎么不理我"), (28, "我是真人哦"), (29, "加我微信号 abc_12345"), (30, "你还欠我一个答案哦")):
             with self.subTest(text=text):
                 self.reply = lambda request, text=text: self.says(text)
                 self.assertEqual(self.open(at=f"2026-12-{day} 08:00"), [])

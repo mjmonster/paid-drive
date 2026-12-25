@@ -80,9 +80,9 @@ async def opened(db, model, speaker, fan):
         if not word or not fans.claim_greeting(con, fan["id"], today):
             return
     recent = [m for m in said if m["id"] > fan["settled_to"]]
-    knock = {"role": "user", "content": "（粉丝打开了聊天页）"}
+    knock = {"role": "user", "content": greeting.knock(word, said[-1], moment)}
     try:
-        result = await _generate(model, speaker, [*recent, knock], [*notes, greeting.note(word)])
+        result = await _generate(model, speaker, [*recent, knock], notes)
     except ModelError:   # the chat still opens; the next visit today may try again
         with db.transaction() as con:
             fans.release_greeting(con, fan["id"])
@@ -126,7 +126,7 @@ async def another(db, model, speaker, fan) -> dict | None:
     stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"])
     if stopped:
         return {"guard": stopped[0], "reply": stopped[1], "id": None}
-    note = "【粉丝想换一个回复。下面这条已经说过，换个角度，不要重复】\n" + json.dumps(old["content"], ensure_ascii=False)
+    note = "【给粉丝最后那句话换一个回复。直接说新的内容，角度和句式都不同，不要提到你在换说法或刚才说过什么。原来的回复是】\n" + json.dumps(old["content"], ensure_ascii=False)
     result = await _generate(model, speaker, said, [*notes, note])
     if result["guard"]:
         return {**result, "id": None}
