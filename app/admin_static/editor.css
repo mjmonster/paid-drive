@@ -185,6 +185,11 @@ body.admin{padding-top:0;padding-bottom:60px}
 .cp-notice{background:#fff7e6;border:1px solid #ffd591;border-radius:10px;padding:10px 12px;font-size:13px;color:#7a4100}
 .cp-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;align-items:start}
 .cp-persona label{display:block;font-size:13px;font-weight:600;margin-bottom:12px}
+.cp-persona fieldset{border:0;border-top:1px solid var(--line);margin:0 0 8px;padding:14px 0 0;min-width:0}
+.cp-persona legend{font-size:14px;font-weight:700;padding:0 8px 0 0}
+.cp-persona fieldset .stats-note{margin:-6px 0 12px}
+.cp-save{position:sticky;bottom:0;display:flex;align-items:center;gap:12px;padding:10px 0;background:rgba(255,255,255,.94)}
+.cp-save .stats-note{margin:0}
 .cp small{display:block;font-weight:400;font-size:11.5px;color:var(--sub)}
 .cp-chat h2 small{display:inline}
 .cp-persona textarea,.cp-send input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff}

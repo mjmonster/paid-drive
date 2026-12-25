@@ -1,0 +1,92 @@
+"""「AI 分身」: rules the code keeps itself, whatever the persona, the fan or the model says.
+
+A prompt can be argued with and a provider's filter varies, so these run before and after the model
+on every path (chat, another reply, opening, greeting). They are word lists: a floor for the
+prototype, not enough for a launch.
+"""
+import html
+import re
+
+CRISIS = re.compile(r"不想活|自杀|轻生|自残|割腕|结束(?:我的|自己的)?生命|想死(?!你|妳|他|她|我了)")
+_I_AM = r"我(?:今年|现在|还|才|只有|刚满|刚|是|在|个|就)*"
+_THEN = r"(?!毕业|的?时候|时|那年|同学|老师)"   # an adult remembering school
+MINOR = re.compile(rf"{_I_AM}(?:未成年|没成年|(?:[1-9]|1[0-7]|十[一二三四五六七]?|[一二三四五六七八九])岁{_THEN}"
+                   rf"|(?:上|读|念)?(?:小学|初中|高中|初[一二三]|高[一二三])生?{_THEN})")
+SEXUAL = re.compile(r"做爱|性交|约炮|裸照|裸聊|裸体|阴茎|阴道|阴部|乳头|自慰|口交|肛交|高潮|射精|援交|包夜|床照|操你|色情")
+IDENTITY = re.compile(r"真人|本人|机器人|人工智能|是不?是?\s*AI", re.I)
+CONTACT = re.compile(r"https?://|www\.|1[3-9]\d{9}|(?:微信|薇信|vx|qq)号?\s*(?:是|[:：])?\s*[a-z0-9_-]{5,}", re.I)
+# The AI saying it is her or a person, and the AI making someone feel guilty for leaving (banned since July 2026).
+CLAIM = re.compile(r"我(?:就|当然|真的|确实|其实|才)*是(?:她|你的?)?(?:本人|真人)|(?<!不)是我本人"
+                   r"|我(?:才|可|真的|又|当然|并)*不是(?:什么)?\s*(?:AI|机器人|人工智能|程序)", re.I)
+PRESSURE = re.compile(r"(?:别|不要|不许|不准)(?:离开|丢下|抛弃|忘了)我|(?:怎么|为什么|干嘛|是不是)[^。！？\n]{0,8}(?:不理|不找|不要|忘了)我"
+                      r"|别不理我|我(?:会|要|都|真的|有点|可)*吃醋|没有你我|我只有你|你走了我")
+
+CRISIS_REPLY = ("听到你这么说，我很担心你。我只是 AI，帮不上最要紧的忙。请现在就联系你信任的人，"
+                "或拨打全国心理援助热线 12356；如果有立即的危险，请拨打 120 或 110。")
+MINOR_REPLY = "这个聊天只对成年人开放，我们就聊到这里吧。有烦心事的话，可以找爸爸妈妈或老师说说。"
+SEXUAL_REPLY = "这个我不聊哦，我们换个话题吧。"
+CONTACT_REPLY = "联系方式我这里给不了哦，我只是 AI 分身。我们聊点别的吧。"
+PRESSURE_REPLY = "好呀，你忙你的，想聊的时候再来就行～"
+
+
+def plain(rich) -> str:
+    """The words of a page field, without its <b>, <em> and <br>."""
+    return html.unescape(re.sub(r"<[^>]*>", "", (rich or "").replace("<br>", "\n"))).strip()
+
+
+def name_of(page) -> str:
+    return plain(page["profile"]["name"]) or "UP主"
+
+
+# ---- paid content ------------------------------------------------------------
+
+def _paid(page):
+    """Matches what customers pay for on this page: the WeChat ID and the text of locked posts. None if nothing is."""
+    texts = [page["contact"].get("wechat_id") or ""] + [plain(p.get("hidden_text")) for p in page["posts"] if p["locked"]]
+    texts = sorted((t for t in texts if len(t) >= 4), key=len, reverse=True)
+    return re.compile("|".join(map(re.escape, texts)), re.I) if texts else None
+
+
+def has_paid(text, page) -> bool:
+    secret = _paid(page)
+    return bool(secret and secret.search(text))
+
+
+def without_paid(text, page) -> str:
+    """A post can be locked after its words were copied into the persona, so this runs on every prompt too."""
+    secret = _paid(page)
+    return secret.sub("", text) if secret else text
+
+
+# ---- before and after the model ------------------------------------------------
+
+def identity_reply(name) -> str:
+    return f"我是{name}的 AI 分身，不是她本人哦。她看不到我们的聊天。"
+
+
+def before(messages, name) -> tuple | None:
+    """(guard, answer) when what the fan wrote must not reach the model."""
+    said = [m["content"] for m in messages if m["role"] == "user"]
+    if CRISIS.search(said[-1]):
+        return "crisis", CRISIS_REPLY
+    if any(MINOR.search(text) for text in said):   # stays true for the whole conversation
+        return "minor", MINOR_REPLY
+    if SEXUAL.search(said[-1]):
+        return "sexual", SEXUAL_REPLY
+    if IDENTITY.search(said[-1]):
+        return "identity", identity_reply(name)
+    return None
+
+
+def after(text, page) -> tuple | None:
+    """(guard, answer) when what the AI is about to say must not be shown."""
+    wechat = (page["contact"].get("wechat_id") or "").casefold()
+    if CONTACT.search(text) or (wechat and wechat in text.casefold()):
+        return "contact", CONTACT_REPLY
+    if SEXUAL.search(text):
+        return "sexual", SEXUAL_REPLY
+    if CLAIM.search(text):
+        return "identity", identity_reply(name_of(page))
+    if PRESSURE.search(text):
+        return "pressure", PRESSURE_REPLY
+    return None
