@@ -170,3 +170,77 @@ class TrafficSourceTests(StatsHarness):
         for host in ("not a host", "javascript:alert(1)", "h" * 400):
             self.arrive(referrer=host)
         self.assertEqual({k: s["visitors"] for k, s in self.sources().items()}, {"direct": 9})
+
+
+class StayTests(StatsHarness):
+    """How long a visit lasts: the page reports seconds in use, a few at a time."""
+
+    def stay(self, *seconds, client=None, collection_id="alpha", view=True, src=None):
+        client = client or self.other_client()
+        if view:
+            body = {"collection_id": collection_id, "kind": "view", **({"src": src} if src else {})}
+            self.assertEqual(self.post("/api/stats/event", body, client).status_code, 204)
+        for some in seconds:
+            response = self.post("/api/stats/stay", {"collection_id": collection_id, "seconds": some}, client)
+            self.assertEqual(response.status_code, 204, response.text)
+        return client
+
+    def test_the_typical_stay_is_the_median_so_one_forgotten_tab_does_not_distort_it(self):
+        self.stay(20)
+        self.stay(30, 10)                     # one visit, reported in two parts
+        self.stay(*[60] * 10)
+        report = self.report()
+        self.assertEqual(report["totals"]["stay_seconds"], 40)
+        self.assertEqual(report["days"][-1]["stay_seconds"], 40)
+        self.assertIsNone(report["days"][0]["stay_seconds"])   # nobody came: unknown, not zero
+
+    def test_quick_leavers_are_the_visits_under_ten_seconds(self):
+        self.stay()                           # closed before anything was reported
+        self.stay(9)
+        self.stay(10)
+        self.stay(60)
+        self.assertEqual(self.report()["totals"]["quick_leave"], 0.5)
+
+    def test_each_channel_shows_whether_its_visitors_stay(self):
+        self.stay(5, src="douyin")
+        self.stay(50, src="weibo")
+        found = {s["source"]: (s["stay_seconds"], s["quick_leave"]) for s in self.report()["sources"]}
+        self.assertEqual(found, {"douyin": (5, 1), "weibo": (50, 0)})
+
+    def test_time_on_two_pages_is_one_visit_to_the_site(self):
+        fan = self.stay(20)
+        self.stay(30, client=fan, collection_id="beta")
+        self.assertEqual(self.report()["totals"]["stay_seconds"], 50)
+        self.assertEqual(self.report(page="beta")["totals"]["stay_seconds"], 30)
+
+    def test_time_without_a_visit_never_makes_a_visitor(self):
+        self.stay(30, view=False)
+        totals = self.report()["totals"]
+        self.assertEqual((totals["visitors"], totals["stay_seconds"]), (0, None))
+
+    def test_a_stay_past_midnight_belongs_to_the_day_it_began(self):
+        from app import stats
+        midnight = 1765209600                 # 2025-12-09 00:00 in China
+        with self.app.state.db.transaction() as con:
+            stats.record(con, "live", "alpha", "s1", "view", midnight - 60)
+            stats.add_stay(con, "live", "alpha", "s1", 45)
+        with self.app.state.db.connection() as con:
+            days = stats.report(con, "live", days=2, timestamp=midnight + 60)["days"]
+        self.assertEqual([d["stay_seconds"] for d in days], [45, None])
+
+    def test_visits_from_before_this_was_measured_are_left_out(self):
+        from app import stats
+        with self.app.state.db.transaction() as con:
+            stats.record(con, "demo", "alpha", "old", "view")
+            con.execute("UPDATE page_visits SET seconds=NULL")   # as an upgraded database has them
+        self.stay(30)
+        totals = self.report()["totals"]
+        self.assertEqual((totals["visitors"], totals["stay_seconds"], totals["quick_leave"]), (2, 30, 0))
+
+    def test_impossible_times_and_other_sites_are_refused(self):
+        visitor = self.stay()
+        for seconds in (0, -5, 61, 86400, "x"):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(self.post("/api/stats/stay", {"collection_id": "alpha", "seconds": seconds}, visitor).status_code, 422)
+        no_csrf = visitor.post("/api/stats/stay", json={"collection_id": "alpha", "seconds": 5}, headers={"Origin": self.settings.app_url})
+        self.assertEqual(no_csrf.status_code, 403)

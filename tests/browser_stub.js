@@ -26,7 +26,7 @@ const calls = [];
 const store = new Map();
 globalThis.window = globalThis;
 Object.assign(globalThis, {
-  document: doc, scrollY: 0, addEventListener() {}, scrollTo() {}, requestAnimationFrame: fn => fn(),
+  document: doc, scrollY: 0, listeners: {}, addEventListener(type, fn) { (globalThis.listeners[type] ||= []).push(fn); }, scrollTo() {}, requestAnimationFrame: fn => fn(),
   location: {pathname: '/', origin: 'http://t', search: '', hash: '', assign() {}, reload() {}},
   history: {replaceState() {}},
   sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)},

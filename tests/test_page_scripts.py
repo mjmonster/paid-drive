@@ -271,6 +271,15 @@ class StatsScriptTests(CreatorHarness):
             self.assertIn(text, html)
         self.assertNotIn("style=", html)   # the site's security policy blocks inline styles
 
+    def test_the_tab_shows_how_long_visitors_stay(self):
+        stats = self.stats()
+        for seconds, shown in ((45, "45 秒"), (60, "1 分"), (125, "2 分 5 秒"), (None, "—")):
+            with self.subTest(seconds=seconds):
+                stats["totals"].update(stay_seconds=seconds, quick_leave=None if seconds is None else 0.25)
+                html = self.open("return b.find('#app').innerHTML;", stats=stats)
+                self.assertIn(f'停留时长</span><span class="stat-value">{shown}<', html)
+                self.assertIn(f'很快离开</span><span class="stat-value">{"—" if seconds is None else "25.0%"}<', html)
+
     def test_source_names_from_links_are_escaped(self):
         stats = self.stats()
         stats["sources"][0]["label"] = "<img src=x>"
@@ -294,6 +303,46 @@ class StatsScriptTests(CreatorHarness):
         self.assertEqual(self.report("", "https://shop.example/c/alpha-collection"), plain)
         self.assertEqual(self.report("", ""), plain)
         self.assertEqual(self.report("?out_trade_no=1", "https://zpayz.cn/pay", path="/payment/return"), plain)
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class StayScriptTests(CreatorHarness):
+    """How the public page measures time in use. `pass(n)` lets n seconds go by."""
+
+    def reported(self, script):
+        return run("""
+          let clock = 1e12; const everySecond = [];
+          Date.now = () => clock;
+          globalThis.setInterval = (fn, ms) => { if (ms === 1000) everySecond.push(fn); return 1; };
+          const pass = n => { for (let i = 0; i < n; i += 1) { clock += 1000; everySecond.forEach(fn => fn()); } };
+          const show = async state => { document.visibilityState = state; await b.fire(document, 'visibilitychange'); };
+          location.pathname = '/c/beta-collection';
+          b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, 'POST /api/stats/stay': {}});
+          await b.load(data.files.render, data.files.app);
+        """ + script + """
+          await b.settle();
+          return b.calls.filter(c => c.key === 'POST /api/stats/stay').map(c => c.body);
+        """, page=self.visit("beta-collection").json())
+
+    def seconds(self, script):
+        return [body["seconds"] for body in self.reported(script)]
+
+    def test_time_is_reported_when_the_visitor_leaves(self):
+        self.assertEqual(self.reported("pass(12); await show('hidden');"), [{"collection_id": "beta", "seconds": 12}])
+
+    def test_time_in_the_background_does_not_count(self):
+        self.assertEqual(self.seconds("pass(5); await show('hidden'); pass(600); await show('visible'); pass(7); await show('hidden');"), [5, 7])
+
+    def test_a_long_visit_is_reported_as_it_goes(self):
+        self.assertEqual(self.seconds("pass(70);"), [30, 30])   # an app may be killed without a goodbye
+
+    def test_a_page_left_open_and_untouched_stops_counting_after_two_minutes(self):
+        self.assertEqual(sum(self.seconds("pass(3600); await show('hidden');")), 120)
+        self.assertEqual(sum(self.seconds("pass(3600); await b.fire(document, 'scroll'); pass(10); await show('hidden');")), 130)
+
+    def test_leaving_is_reported_once(self):
+        self.assertEqual(self.seconds("pass(5); await show('hidden'); await b.fire(window, 'pagehide');"), [5])
+        self.assertEqual(self.seconds("pass(5); await b.fire(window, 'pagehide');"), [5])   # older browsers only say this
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
