@@ -44,6 +44,9 @@ class Settings:
     admin_path: str = ""
     admin_username: str = ""
     admin_password: str = field(default="", repr=False)
+    companion_api_url: str = ""
+    companion_api_key: str = field(default="", repr=False)
+    companion_model: str = ""
 
     @classmethod
     def from_env(cls):
@@ -70,6 +73,9 @@ class Settings:
             admin_path=_admin_path(os.getenv("ADMIN_PATH", "")),
             admin_username=os.getenv("ADMIN_USERNAME", "").strip(),
             admin_password=os.getenv("ADMIN_PASSWORD", ""),
+            companion_api_url=os.getenv("COMPANION_API_URL", "").strip().rstrip("/"),
+            companion_api_key=os.getenv("COMPANION_API_KEY", "").strip(),
+            companion_model=os.getenv("COMPANION_MODEL", "").strip(),
         )
 
     def validate(self):
@@ -116,6 +122,13 @@ class Settings:
                 raise ValueError("ADMIN_USERNAME must be 3-32 letters, digits, '.', '_' or '-'")
             if len(self.admin_password) < 12:
                 raise ValueError("ADMIN_PASSWORD must be at least 12 characters")
+        companion = (self.companion_api_url, self.companion_api_key, self.companion_model)
+        if any(companion):
+            if not all(companion):
+                raise ValueError("Set COMPANION_API_URL, COMPANION_API_KEY and COMPANION_MODEL together")
+            provider = urlsplit(self.companion_api_url)
+            if provider.scheme != "https" or not provider.netloc or provider.username or provider.query or provider.fragment:
+                raise ValueError("COMPANION_API_URL must be the provider's HTTPS address")
         if self.support_qr_path and not self.support_qr_path.is_file():
             raise ValueError("SUPPORT_QR_PATH does not point to a file")
 

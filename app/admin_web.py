@@ -8,14 +8,16 @@ the public site, and buyer sessions grant nothing here.
 import asyncio
 import hmac
 from pathlib import Path
+from typing import Literal
 import uuid
 
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import auth, bpage, creators, earnings, experiments, page as pages, stats, videos as video_rules
+from . import auth, bpage, companion, creators, earnings, experiments, page as pages, stats, videos as video_rules
 from .access import audit, now
+from .chat_model import ModelError
 from .variants import Size
 from .videos import VideoError
 
@@ -67,12 +69,47 @@ class PayoutRequest(BaseModel):
     note: str = Field(default="", max_length=200)
 
 
+class Persona(BaseModel):
+    """Limits are companion.FIELDS, checked there so the admin reads one kind of message."""
+    model_config = ConfigDict(extra="forbid")
+    personality: str
+    style: str
+    facts: str
+    topics: str
+    avoid: str
+    samples: str
+
+
+class PersonaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    persona: Persona
+
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=companion.MAX_MESSAGE)
+
+
+class ChatRequest(BaseModel):
+    """The browser keeps the test conversation and sends the latest part of it; nothing is stored."""
+    model_config = ConfigDict(extra="forbid")
+    messages: list[ChatMessage] = Field(min_length=1, max_length=companion.MAX_TURNS)
+
+    @field_validator("messages")
+    @classmethod
+    def fan_spoke_last(cls, messages):
+        if messages[-1].role != "user":
+            raise ValueError("the last message must be the fan's")
+        return messages
+
+
 class CreatorOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[str]
 
 
-def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
+def register(application, *, settings, db, catalog, variants, videos, companion_model, converted_video, poster_response,
              limit, check_origin):
     base = settings.admin_path
     if not base:
@@ -132,6 +169,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/stats.js", include_in_schema=False)
     def stats_js():
         return static("stats.js", "text/javascript")
+
+    @application.get(base + "/companion.js", include_in_schema=False)
+    def companion_js():
+        return static("companion.js", "text/javascript")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -287,6 +328,45 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
                 raise HTTPException(404, "未找到这笔打款。")
             audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
             return settlement(con, creator_id)
+
+    @application.get(base + "/api/companion", include_in_schema=False)
+    def get_companion(request: Request, slug: str | None = None):
+        current_admin(request)
+        collection = collection_for(slug)
+        with db.connection() as con:
+            persona = companion.load(con, collection["id"])
+            return {"saved": persona is not None, "persona": persona or companion.starter(pages.load(con, collection)),
+                    "model": companion_model.name}
+
+    @application.put(base + "/api/companion", include_in_schema=False)
+    def put_companion(payload: PersonaRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            try:
+                clean = companion.validate(payload.persona.model_dump(), pages.load(con, collection))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            companion.store(con, collection["id"], clean)
+            audit(con, "persona_edited", f"{collection['id']} by {session['username']}")
+        return {"saved": True, "persona": clean, "model": companion_model.name}
+
+    @application.post(base + "/api/companion/chat", include_in_schema=False)
+    async def try_companion(payload: ChatRequest, request: Request, slug: str | None = None):
+        """One test reply from the saved persona. Admin only: see app/companion.py before adding a public route."""
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        if not companion_model.name:
+            raise HTTPException(503, "还没有配置 AI 模型（COMPANION_API_URL、COMPANION_API_KEY、COMPANION_MODEL）。")
+        with db.connection() as con:
+            persona, page = companion.load(con, collection["id"]), pages.load(con, collection)
+        if not persona:
+            raise HTTPException(409, "请先保存人设，再开始聊天。")
+        limit("companion:" + session["username"], 300, 3600)   # each reply costs money
+        try:
+            return await companion.reply(companion_model, persona, page, [m.model_dump() for m in payload.messages])
+        except ModelError as error:
+            raise HTTPException(502, str(error)) from None
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):

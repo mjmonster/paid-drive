@@ -1,0 +1,46 @@
+# AI 分身 (AI companion)
+
+Status, 2026-12-25: **admin-only prototype. Customers cannot reach it.**
+
+## What exists
+
+- Admin portal, 「AI 分身（测试）」 tab: write a persona per uploader, then test the chat as a fan.
+- The first draft uses only her public bio and public posts. A persona containing the WeChat ID or the text of a locked post is refused.
+- Test chats are not stored on our site. Each message and the persona **are sent to the model provider**.
+- Rules enforced in code (`app/companion.py`): signs of self-harm, a stated age under 18, sexual words, contact details, "are you real?".
+
+## Set up
+
+Add these to `.env`, then restart. All three or none.
+
+| Setting | DeepSeek example |
+|---|---|
+| `COMPANION_API_URL` | `https://api.deepseek.com` |
+| `COMPANION_API_KEY` | your key |
+| `COMPANION_MODEL` | `deepseek-flash` |
+
+## Before any customer can use it
+
+Do not add a public route until every item is done. Have a lawyer confirm the legal items; article
+numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in force since 2026-07-15), read from reprints.
+
+**Minors**
+- [ ] A real age check. Today the code only notices when someone *says* they are under 18, which is not one.
+- [ ] No virtual partner or relative for minors (Art. 14).
+- [ ] Decide how users register and give age and an emergency contact (Art. 12). Phone login was ruled out on 2026-12-25, so another method is needed, or that decision must be revisited.
+
+**Legal**
+- [ ] Safety assessment, required by launch itself (Art. 22), and algorithm filing (Art. 26).
+- [ ] Ask the local regulator whether using a filed model needs its own registration; show the model's name and filing number.
+- [ ] Written consent from the uploader: name, likeness, persona, right to stop.
+- [ ] Clear "AI, not her" label at all times and a reminder every 2 hours (Art. 18).
+- [ ] Users can copy and delete their chats (Art. 16).
+- [ ] A person who handles self-harm alerts and complaints (Art. 13, 21).
+
+**Content safety**
+- [ ] A proper moderation service on both directions. Word lists miss rephrasing, and a provider's own filter is not a guarantee.
+- [ ] Test the chosen model with attempts at sexual content, minors, contact details and prompt extraction.
+- [ ] Clean the public page: "#脚控" beside an AI companion adds risk.
+
+**Money, if it is ever sold**
+- [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.

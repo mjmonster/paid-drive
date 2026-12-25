@@ -23,6 +23,7 @@ from . import admin_web, auth, bpage, creators, experiments, page as pages, sour
 from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
+from .chat_model import ChatModel
 from .config import BASE_DIR, Settings
 from .db import Database
 from .mail import process_mail_jobs
@@ -98,6 +99,7 @@ def create_app(settings: Settings | None = None):
         except ValueError as error:
             raise ValueError(f"content/pages/{collection['id']}.json: {error}") from None
     gateway = ZPay(settings)
+    companion_model = ChatModel(settings)
     payment_log = PaymentLog(db)
     cookie_name = "paiddrive_live" if settings.app_mode == "live" else "paiddrive_demo"
 
@@ -137,6 +139,7 @@ def create_app(settings: Settings | None = None):
     application.state.db = db
     application.state.catalog = catalog
     application.state.gateway = gateway
+    application.state.companion_model = companion_model
     application.state.videos = videos
 
     def new_session(con):
@@ -707,7 +710,7 @@ def create_app(settings: Settings | None = None):
             token = issue_video_link(con, settings.app_mode, purchase["id"], video_id, VIDEO_LINK_SECONDS)
         return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
 
-    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
+    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos, companion_model=companion_model,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
                        check_origin=check_origin)
 

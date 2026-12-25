@@ -190,6 +190,12 @@ CREATE TABLE IF NOT EXISTS payouts (
     created_at INTEGER NOT NULL,
     cancelled_at INTEGER
 );
+-- The AI version of a creator (app/companion.py): how it talks and what it may know. Test chats are not stored.
+CREATE TABLE IF NOT EXISTS personas (
+    creator_id TEXT PRIMARY KEY REFERENCES creators(id),
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
