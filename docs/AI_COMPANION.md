@@ -48,6 +48,7 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 - [ ] Read the AlienChat ruling (Shanghai, December 2026): the operators of a paid AI companion went to prison for sexual chats, and private one-to-one chat did not save them.
 
 **Money, if it is ever sold**
+- [ ] Stop repeat free trials: erasing a fan, or making a new account, starts a new one.
 - [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.
 
 ## Test personas

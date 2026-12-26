@@ -5,7 +5,7 @@
   const el = id => document.getElementById(id);
   const [BASE, slug] = location.pathname.split('/companion-preview/');
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`.replace('&#60;', '&lt;').replace('&#62;', '&gt;'));
-  const s = {csrf: '', fan: '', talk: [], busy: false};
+  const s = {csrf: '', fan: '', talk: [], left: null, busy: false};
 
   async function api(path, method = 'GET', body) {
     let response;
@@ -21,6 +21,7 @@
   function draw(problem = '') {
     el('log').innerHTML = s.talk.map(m => `<p class="${m.role === 'user' ? 'me' : ''}">${esc(m.content)}</p>`).join('')
       + (s.busy ? '<p class="wait">正在输入…</p>' : '') + (problem ? `<p class="wait">${esc(problem)}</p>` : '');
+    el('left').textContent = s.left == null ? '' : s.left ? `免费体验还剩 ${s.left} 条回复` : '免费体验已用完';
     el('log').scrollTop = el('log').scrollHeight;
   }
   /** The page instead of the chat: why it cannot be opened, or that it was left. */
@@ -42,17 +43,18 @@
     try { s.csrf = (await api('/api/me')).csrf_token; } catch (error) { el('gate').hidden = true; say(error.status === 401 || error.status === 404 ? '请先在后台登录，再打开这个预览。' : error.message); return; }
     try {
       const shown = await api(`/api/companion/preview?slug=${encodeURIComponent(slug)}`, 'POST');
-      Object.assign(s, {fan: shown.fan.id, talk: shown.messages});
+      Object.assign(s, {fan: shown.fan.id, talk: shown.messages, left: shown.left});
       el('name').textContent = shown.name;
       el('face').innerHTML = shown.avatar ? `<img src="${BASE}/api/page-media/${encodeURIComponent(shown.avatar)}?size=avatar" alt="">` : esc([...shown.name][0]);
       el('notice').hidden = true;
       el('gate').hidden = false;
     } catch (error) { say(error.message); }
   }
+  const reopen = async () => { const {messages, left} = await api(`/api/companion/fans/${s.fan}/open`, 'POST'); Object.assign(s, {talk: messages, left}); };
   el('agree').addEventListener('click', async () => {
     el('gate').hidden = true;
     el('chat').hidden = false;
-    await busy(async () => { s.talk = (await api(`/api/companion/fans/${s.fan}/open`, 'POST')).messages; });
+    await busy(reopen);
   });
   el('send').addEventListener('submit', async event => {
     event.preventDefault();
@@ -62,7 +64,9 @@
     el('text').value = '';
     await busy(async () => {
       try {
-        const {reply} = await api(`/api/companion/fans/${s.fan}/chat`, 'POST', {text});
+        const {reply, guard, left} = await api(`/api/companion/fans/${s.fan}/chat`, 'POST', {text});
+        s.left = left;
+        if (guard === 'trial') throw new Error('免费体验已经用完，这条没有发送。之前的聊天还在，可以随时复制或清空。');
         s.talk = [...s.talk, {role: 'assistant', content: reply}];
       } catch (error) {
         s.talk = before;   // nothing was answered: give the words back
@@ -80,7 +84,7 @@
     if (s.busy || !window.confirm('清空全部聊天？')) return;
     await busy(async () => {
       await api(`/api/companion/fans/${s.fan}/messages`, 'DELETE');
-      s.talk = (await api(`/api/companion/fans/${s.fan}/open`, 'POST')).messages;
+      await reopen();
     });
   });
   start();

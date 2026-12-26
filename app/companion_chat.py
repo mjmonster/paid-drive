@@ -19,10 +19,11 @@ class Gone(Exception):
 
 @dataclass(frozen=True)
 class Speaker:
-    """Whose AI version is talking: her saved persona and her page."""
+    """Whose AI version is talking: her saved persona, her page and what the admin tuned."""
     persona: dict
     version: int
     page: dict
+    tuning: dict
 
 
 def _turns(said) -> list:
@@ -46,7 +47,8 @@ async def _generate(model, speaker, said, notes=()) -> dict:
     talk = "\n".join(m["content"] for m in said[-SUBJECT:])
     system = companion.prompt(speaker.persona, speaker.page, talk, notes)
     try:
-        text = await model.answer([{"role": "system", "content": system}, *_turns(said)])
+        text = await model.answer([{"role": "system", "content": system}, *_turns(said)],
+                                  temperature=speaker.tuning["temperature"])
     except Filtered:
         return {"reply": rules.SEXUAL_REPLY, "guard": "provider"}
     guard, text = rules.after(text, speaker.page) or (None, text)
@@ -58,6 +60,14 @@ def _check_same(con, before):
     fan = fans.get(con, before["id"])
     if not fan or fan["revision"] != before["revision"]:
         raise Gone
+
+
+ENDED = {"guard": "trial", "reply": "", "id": None}   # said by the page, not in her voice: nobody is to be coaxed back
+
+
+def left(fan, tuning) -> int | None:
+    """Free replies this fan still has; None when they are not on the trial."""
+    return max(0, tuning["free_rounds"] - fan["rounds"]) if fan["on_trial"] else None
 
 
 def _keep(con, fan, speaker, model, result) -> dict:
@@ -76,7 +86,7 @@ async def opened(db, model, speaker, fan):
                 fans.say(con, fan["id"], "assistant", companion.opening(speaker.persona, speaker.page), None, speaker.version)
                 fans.claim_greeting(con, fan["id"], today)
             return
-        word = greeting.due(fan, said[-1], moment)
+        word = left(fan, speaker.tuning) != 0 and greeting.due(fan, said[-1], moment)
         if not word or not fans.claim_greeting(con, fan["id"], today):
             return
     recent = [m for m in said if m["id"] > fan["settled_to"]]
@@ -105,6 +115,8 @@ async def answer(db, model, speaker, fan, text) -> dict:
             fans.mark_underage(con, fan["id"])
     if stopped:
         return {"guard": stopped[0], "reply": stopped[1], "id": None}
+    if left(fan, speaker.tuning) == 0:   # after the rules: someone in danger is always answered
+        return ENDED
     with db.connection() as con:
         said, notes = memory.recent(con, fan), memory.notes(con, fan)
     result = await _generate(model, speaker, [*said, {"role": "user", "content": text}], notes)
@@ -112,6 +124,8 @@ async def answer(db, model, speaker, fan, text) -> dict:
         return {**result, "id": None}
     with db.transaction() as con:
         _check_same(con, fan)
+        if not fans.use_round(con, fan["id"], speaker.tuning["free_rounds"]):
+            return ENDED
         fans.say(con, fan["id"], "user", text)
         return _keep(con, fan, speaker, model, result)
 
@@ -122,6 +136,8 @@ async def another(db, model, speaker, fan) -> dict | None:
         said, notes = memory.recent(con, fan), memory.notes(con, fan)
     if len(said) < 2 or said[-1]["role"] != "assistant" or said[-2]["role"] != "user":
         return None
+    if left(fan, speaker.tuning) == 0:
+        return ENDED
     *said, old = said
     stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"])
     if stopped:
@@ -134,4 +150,6 @@ async def another(db, model, speaker, fan) -> dict | None:
         _check_same(con, fan)
         if not fans.unsay(con, old["id"]):
             raise Gone
+        if not fans.use_round(con, fan["id"], speaker.tuning["free_rounds"]):
+            raise Gone   # rolls back: the old reply stays
         return _keep(con, fan, speaker, model, result)

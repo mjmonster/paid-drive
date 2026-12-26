@@ -929,15 +929,109 @@ class SwitchTests(ChatHarness):
         self.assertEqual(self.switch("preview", csrf="wrong").status_code, 403)
 
 
+class TuningTests(ChatHarness):
+    """Per uploader: how many rounds are free, how much of the chat the model sees, and its temperature."""
+    USUAL = {"free_rounds": 20, "context": 20, "temperature": 1.0}
+
+    def tune(self, slug="alpha-collection", **changes):
+        return self.call("PUT", f"/api/companion/tuning?slug={slug}", {**self.USUAL, **changes})
+
+    def visitor(self):
+        """The phone preview's fan, who gets what a customer would get."""
+        self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
+        return self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["fan"]["id"]
+
+    def body(self):
+        return json.loads(self.sent[-1].content)
+
+    def test_each_uploader_has_their_own(self):
+        self.save_persona("beta-collection")
+        self.assertEqual(self.companion()["tuning"], self.USUAL)
+        self.assertEqual(self.tune(free_rounds=5, context=8, temperature=1.3).json()["tuning"], {"free_rounds": 5, "context": 8, "temperature": 1.3})
+        self.assertEqual(self.companion("beta-collection")["tuning"], self.USUAL)
+        self.assertEqual(self.save_persona(style="更短").json()["tuning"]["context"], 8)
+
+    def test_values_that_make_no_sense_are_refused(self):
+        for change in ({"free_rounds": -1}, {"free_rounds": 1001}, {"context": 3}, {"context": 61}, {"temperature": -0.1}, {"temperature": 1.4}, {"context": "x"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.tune(**change).status_code, 422)
+        self.assertEqual(self.tune("beta-collection").status_code, 409)   # nothing saved for her yet
+
+    def test_the_temperature_is_sent_for_her_replies_only(self):
+        fan = self.fan()
+        self.answer(fan, "在吗")
+        self.assertNotIn("temperature", self.body())   # 1.0 is what providers use anyway
+        self.tune(temperature=1.3)
+        self.answer(fan, "在干嘛")
+        self.assertEqual(self.body()["temperature"], 1.3)
+        self.assertNotIn("temperature", json.loads(self.noted[-1].content))   # notes must stay exact
+
+    def test_the_context_decides_when_older_messages_become_a_summary(self):
+        self.tune(context=6)
+        fan = self.fan()
+        self.summary = lambda request: self.says("聊过爬山。")
+        self.answer(fan, "第0句", "第1句", "第2句", "第3句", "第4句")
+        system, talk = self.talk()
+        self.assertIn("聊过爬山", system)
+        self.assertNotIn("第0句", talk)
+        self.assertLessEqual(len(talk), 7)
+
+    def test_a_visitor_gets_the_free_rounds_and_then_no_more_answers(self):
+        self.tune(free_rounds=2)
+        fan = self.visitor()
+        self.assertEqual(self.state(fan)["left"], 2)
+        self.assertEqual(self.answer(fan, "在吗")["left"], 1)
+        self.assertEqual(self.answer(fan, "在干嘛")["left"], 0)
+        calls = len(self.sent)
+        ended = self.answer(fan, "还在吗")
+        self.assertEqual((ended["guard"], ended["left"], len(self.sent)), ("trial", 0, calls))
+        self.assertEqual(self.call("POST", f"/api/companion/fans/{fan}/retry").json()["guard"], "trial")
+        self.assertEqual(len(self.state(fan)["messages"]), 4)
+        self.tune(free_rounds=3)
+        self.assertIsNone(self.answer(fan, "又来了")["guard"])
+
+    def test_someone_in_danger_is_helped_after_the_trial_too(self):
+        self.tune(free_rounds=0)
+        self.assertEqual(self.answer(self.visitor(), "我不想活了")["guard"], "crisis")
+
+    def test_only_answered_messages_count_and_clearing_the_chat_gives_none_back(self):
+        self.tune(free_rounds=3)
+        fan = self.visitor()
+        self.answer(fan, "你是真人吗")
+        self.reply = lambda request: httpx.Response(500)
+        self.chat(fan, "在吗")
+        self.reply = lambda request: self.says("在呀")
+        self.assertEqual(self.answer(fan, "在吗")["left"], 2)
+        self.call("DELETE", f"/api/companion/fans/{fan}/messages")
+        self.assertEqual(self.state(fan)["left"], 2)
+        self.assertEqual(self.call("POST", f"/api/companion/fans/{fan}/open").json()["left"], 2)   # her opening message is free
+
+    def test_nobody_is_greeted_back_after_the_trial(self):
+        self.tune(free_rounds=1)
+        self.clock("2026-12-25 12:00")
+        fan = self.visitor()
+        self.answer(fan, "在吗")
+        self.sent.clear()
+        self.clock("2026-12-26 08:00")
+        self.call("POST", f"/api/companion/fans/{fan}/open")
+        self.assertEqual(self.sent, [])
+
+    def test_the_admins_own_test_fans_have_no_limit(self):
+        self.tune(free_rounds=0)
+        fan = self.fan()
+        self.assertIsNone(self.state(fan)["left"])
+        self.assertIsNone(self.answer(fan, "在吗")["guard"])
+
+
 @unittest.skipUnless(NODE, "Node is needed to run the page scripts")
 class PreviewPageTests(unittest.TestCase):
     """The phone prototype: agree first, then talk to something that always says it is an AI."""
     OPEN = """
-      const el = id => b.find('#' + id), shown = {name: '小<阿>', avatar: null, fan: {id: 'f1'}, messages: [{id: 1, role: 'assistant', content: '来啦'}]};
+      const el = id => b.find('#' + id), shown = {name: '小<阿>', avatar: null, fan: {id: 'f1'}, left: 2, messages: [{id: 1, role: 'assistant', content: '来啦'}]};
       const base = '/studio';
       location.pathname = base + '/companion-preview/alpha';
       const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/preview`]: shown,
-        [`POST ${base}/api/companion/fans/f1/open`]: shown, [`POST ${base}/api/companion/fans/f1/chat`]: {reply: '<b>在呀</b>', guard: null, id: 3}};
+        [`POST ${base}/api/companion/fans/f1/open`]: shown, [`POST ${base}/api/companion/fans/f1/chat`]: data.answer || {reply: '<b>在呀</b>', guard: null, id: 3, left: 1}};
       for (const key of data.missing || []) delete replies[key.replace('BASE', base)];
       b.serve(replies);
       await b.load(data.preview);
@@ -960,6 +1054,15 @@ class PreviewPageTests(unittest.TestCase):
         result = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, box: el('text').value};")
         self.assertIn("&lt;b&gt;在呀&lt;/b&gt;", result["log"])
         self.assertEqual(result["box"], "")
+
+    def test_the_free_messages_left_are_shown_and_the_end_is_said_plainly(self):
+        result = self.page("await agree(); const first = el('left').textContent; await say('在吗'); return {first, then: el('left').textContent};")
+        self.assertIn("2", result["first"])
+        self.assertIn("1", result["then"])
+        ended = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, left: el('left').textContent, box: el('text').value};",
+                          answer={"reply": "", "guard": "trial", "id": None, "left": 0})
+        self.assertIn("免费体验已经用完", ended["log"])
+        self.assertEqual(ended["box"], "在吗")   # it was not sent to anyone, so the words are given back
 
     def test_a_failed_message_is_given_back(self):
         result = self.page("await agree(); await say('在吗'); return {box: el('text').value, log: el('log').innerHTML};",
@@ -994,7 +1097,7 @@ class CompanionTabTests(CompanionHarness):
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
       await b.load(data.files.render, data.companion);
-      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, model: data.model, persona,
+      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {free_rounds: 20, context: 20, temperature: 1}, model: data.model, persona,
         fans: data.fans});
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
       const server = {
@@ -1175,6 +1278,17 @@ class CompanionTabTests(CompanionHarness):
         self.assertNotIn("companion-preview", result["before"])
         self.assertEqual(result["sent"], [["PUT /stage", {"stage": "preview"}]])
         self.assertIn(ADMIN + "/companion-preview/alpha", result["after"])
+
+    def test_rounds_context_and_temperature_are_set_in_the_tab(self):
+        result = self.tab("""
+          server['PUT /tuning'] = async body => ({...about(data.persona), tuning: body});
+          const before = b.find('#cpTuningBox').innerHTML;
+          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1.3'}});
+          return {before, after: b.find('#cpTuningBox').innerHTML, sent, toasts};
+        """)
+        self.assertIn('value="20"', result["before"])
+        self.assertEqual(result["sent"], [["PUT /tuning", {"free_rounds": 5, "context": 12, "temperature": 1.3}]])
+        self.assertIn('value="1.3"', result["after"])
 
     def test_ratings_are_listed_by_persona_version_and_can_be_deleted(self):
         result = self.tab("const before = b.find('#cpRatingsBox').innerHTML; await press('unrate', 7); return {before, after: b.find('#cpRatingsBox').innerHTML, sent};",

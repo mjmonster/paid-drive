@@ -285,6 +285,11 @@ ADDED_COLUMNS = (
     ("personas", "version", "INTEGER NOT NULL DEFAULT 1"),
     # The switch of each uploader's AI version: 'off' or 'preview' (app/companion.py STAGES).
     ("personas", "stage", "TEXT NOT NULL DEFAULT 'off'"),
+    # What the admin tunes per uploader (app/companion.py TUNING); a missing setting has its usual value.
+    ("personas", "tuning_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # Free trial: whether this fan is limited to it, and the replies they have had. Clearing the chat gives none back.
+    ("companion_fans", "on_trial", "INTEGER NOT NULL DEFAULT 0"),
+    ("companion_fans", "rounds", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

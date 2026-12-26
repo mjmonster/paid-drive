@@ -33,6 +33,18 @@ class StageRequest(BaseModel):
     stage: Literal[companion.STAGES]
 
 
+def _between(name):
+    _, least, most = companion.TUNING[name]
+    return Field(ge=least, le=most)
+
+
+class TuningRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    free_rounds: int = _between("free_rounds")
+    context: int = _between("context")
+    temperature: float = _between("temperature")
+
+
 class SettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: str = Field(max_length=40)
@@ -66,7 +78,8 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         persona, version = companion.load(con, creator_id)
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
-                "model": model.name, "stage": companion.stage(con, creator_id), "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
+                "model": model.name, "stage": companion.stage(con, creator_id),
+                "tuning": companion.tuning(con, creator_id), "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     def fan_for(con, fan_id):
         fan = fans.get(con, fan_id)
@@ -76,7 +89,8 @@ def register(application, *, base, db, catalog, model, current_admin, collection
 
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
-        return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")}, "summary": fan["summary"],
+        return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")},
+                "left": chat.left(fan, companion.tuning(con, fan["creator_id"])), "summary": fan["summary"],
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
     def page_of(con, fan):
@@ -96,12 +110,12 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.connection() as con:
             fan = fan_for(con, fan_id)
             persona, version = companion.load(con, fan["creator_id"])
-            page = page_of(con, fan)
+            page, tuning = page_of(con, fan), companion.tuning(con, fan["creator_id"])
         if not persona:
             raise HTTPException(409, "请先保存人设，再开始聊天。")
         limit("companion:" + session["username"], 300, 3600)
         try:
-            return await step(fan, chat.Speaker(persona, version, page))
+            return await step(fan, chat.Speaker(persona, version, page, tuning))
         except ModelError as error:
             raise HTTPException(502, str(error)) from None
         except chat.Gone:
@@ -137,9 +151,19 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             audit(con, "companion_stage", f"{collection['id']} {payload.stage} by {session['username']}")
             return described(con, collection["id"], pages.load(con, collection))
 
+    @application.put(base + "/tuning", include_in_schema=False)
+    def tune(payload: TuningRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            if not companion.tune(con, collection["id"], payload.model_dump()):
+                raise HTTPException(409, "请先保存人设。")
+            audit(con, "companion_tuned", f"{collection['id']} {payload.model_dump_json()} by {session['username']}")
+            return described(con, collection["id"], pages.load(con, collection))
+
     @application.post(base + "/preview", include_in_schema=False)
     def open_preview(request: Request, slug: str | None = None):
-        """What the phone prototype shows. It talks as its own pretend fan, kept like any other."""
+        """What the phone prototype shows. It talks as its own pretend fan, who gets the free trial a customer would."""
         current_admin(request, write=True)
         collection = collection_for(slug)
         with db.transaction() as con:
@@ -148,7 +172,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             page = pages.load(con, collection)
             fan = next((f["id"] for f in fans.names(con, collection["id"]) if f["name"] == PREVIEW_FAN), None)
             return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"),
-                    **fan_state(con, fan or fans.add(con, collection["id"], PREVIEW_FAN))}
+                    **fan_state(con, fan or fans.add(con, collection["id"], PREVIEW_FAN, on_trial=True))}
 
     @application.get(base + "/settings", include_in_schema=False)
     def get_settings(request: Request):
@@ -224,7 +248,9 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             result = await chat.answer(db, model, speaker, fan, payload.text)
             if not result["guard"]:
                 later.add_task(memory.learn, db, model, speaker.page, fan_id)
-            return result
+            with db.connection() as con:
+                fan = fans.get(con, fan_id) or fan
+            return {**result, "left": chat.left(fan, speaker.tuning)}
         return await talk(request, fan_id, step)
 
     @application.post(base + "/fans/{fan_id}/retry", include_in_schema=False)

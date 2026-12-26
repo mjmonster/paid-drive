@@ -30,11 +30,13 @@ class ChatModel:
         account = self.settings.account()
         return account and account.model
 
-    async def answer(self, messages: list, max_tokens: int = 400) -> str:
+    async def answer(self, messages: list, max_tokens: int = 400, temperature: float = 1.0) -> str:
         account = self.settings.account()
         if not account:
             raise ModelError("还没有设置 AI 模型。")
         body = {"model": account.model, "messages": messages, "max_tokens": max_tokens, "stream": False}
+        if temperature != 1.0:   # what every provider uses anyway, and some models accept nothing else
+            body["temperature"] = temperature
         if urlsplit(account.url).hostname == "api.deepseek.com":
             # On by default there; it would spend the token limit on thinking before a one-line chat reply.
             body["thinking"] = {"type": "disabled"}

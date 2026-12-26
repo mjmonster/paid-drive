@@ -12,13 +12,13 @@ MAX_NAME = 20
 MAX_MEMORIES = 60   # of each kind
 
 
-def add(con, creator_id, name) -> str:
+def add(con, creator_id, name, on_trial=False) -> str:
     name = " ".join(name.split())
     if not 0 < len(name) <= MAX_NAME:
         raise ValueError(f"粉丝名字需要 1 到 {MAX_NAME} 个字。")
     fan_id = uuid.uuid4().hex
-    if con.execute("INSERT OR IGNORE INTO companion_fans(id,creator_id,name,created_at) VALUES(?,?,?,?)",
-                   (fan_id, creator_id, name, now())).rowcount == 0:
+    if con.execute("INSERT OR IGNORE INTO companion_fans(id,creator_id,name,on_trial,created_at) VALUES(?,?,?,?,?)",
+                   (fan_id, creator_id, name, on_trial, now())).rowcount == 0:
         raise LookupError("已经有这个名字的粉丝了。")
     return fan_id
 
@@ -48,6 +48,11 @@ def messages(con, fan_id, limit=200, after=0) -> list:
 def say(con, fan_id, role, content, model=None, persona_version=None) -> int:
     return con.execute("INSERT INTO companion_messages(fan_id,role,content,model,persona_version,created_at) VALUES(?,?,?,?,?,?)",
                        (fan_id, role, content, model, persona_version, now())).lastrowid
+
+
+def use_round(con, fan_id, free_rounds) -> bool:
+    """Count one reply. False when a fan on the free trial has none left (e.g. two messages sent at once)."""
+    return con.execute("UPDATE companion_fans SET rounds=rounds+1 WHERE id=? AND (on_trial=0 OR rounds<?)", (fan_id, free_rounds)).rowcount > 0
 
 
 def heard(con, fan_id):
