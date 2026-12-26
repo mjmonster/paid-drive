@@ -283,6 +283,8 @@ ADDED_COLUMNS = (
     # Seconds the page was in use on this visit. NULL = visited before this was measured.
     ("page_visits", "seconds", "INTEGER"),
     ("personas", "version", "INTEGER NOT NULL DEFAULT 1"),
+    # The switch of each uploader's AI version: 'off' or 'preview' (app/companion.py STAGES).
+    ("personas", "stage", "TEXT NOT NULL DEFAULT 'off'"),
 )
 
 

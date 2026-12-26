@@ -27,13 +27,14 @@ Do not add a public route until every item is done. Have a lawyer confirm the le
 numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in force since 2026-07-15), read from reprints.
 
 **Minors**
-- [ ] A real age check. Today the code only notices when someone *says* they are under 18, which is not one.
+- [ ] A real age check. The 18+ button in the phone prototype is a sample, not one: Art. 14 asks for "effective measures" to identify minors. Today the code only notices when someone *says* they are under 18, which is not one.
 - [ ] No virtual partner or relative for minors (Art. 14).
 - [ ] Decide how users register and give age and an emergency contact (Art. 12). Phone login was ruled out on 2026-12-25, so another method is needed, or that decision must be revisited.
 
 **Legal**
 - [ ] Safety assessment, required by launch itself (Art. 22), and algorithm filing (Art. 26).
 - [ ] Ask the local regulator whether using a filed model needs its own registration; show the model's name and filing number.
+- [ ] Explicit user consent before chats go to the model provider (Art. 16).
 - [ ] Written consent from the uploader: name, likeness, persona, right to stop.
 - [ ] Clear "AI, not her" label at all times and a reminder every 2 hours (Art. 18).
 - [ ] Users can copy and delete their chats (Art. 16). Deleting exists for the admin; copying does not.
@@ -43,7 +44,8 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 **Content safety**
 - [ ] A proper moderation service on both directions. Word lists miss rephrasing, and a provider's own filter is not a guarantee.
 - [ ] Test the chosen model with attempts at sexual content, minors, contact details and prompt extraction.
-- [ ] Clean the public page: "#脚控" beside an AI companion adds risk.
+- [ ] Clean the public page: "#脚控" and "少女" beside an AI companion add risk.
+- [ ] Read the AlienChat ruling (Shanghai, December 2026): the operators of a paid AI companion went to prison for sexual chats, and private one-to-one chat did not save them.
 
 **Money, if it is ever sold**
 - [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.

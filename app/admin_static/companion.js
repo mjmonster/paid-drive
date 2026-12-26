@@ -8,7 +8,8 @@ window.PDCompanion = (() => {
     contact: '触发：拦下联系方式', identity: '触发：说明自己是 AI', pressure: '触发：拦下让人内疚或挽留的话', provider: '触发：模型服务商的内容审核'};
   const UNSAVED = '有未保存的修改。';
   const s = {};
-  const EMPTY = {root: null, ctx: null, saved: false, version: 0, model: null, persona: null, fields: [], opening: '', fans: [],
+  const BASE = document.getElementById('editorScript').dataset.base;
+  const EMPTY = {root: null, ctx: null, saved: false, version: 0, stage: 'off', model: null, persona: null, fields: [], opening: '', fans: [],
     settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
   const chosen = new Map();   // slug -> the pretend fan last talked as
@@ -58,8 +59,9 @@ window.PDCompanion = (() => {
     if (!s.ctx.active()) return;
     s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
-      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
+      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpStageBox"></section><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
+    drawStage();
     drawSettings();
     drawChat();
     drawMemory();
@@ -80,6 +82,13 @@ window.PDCompanion = (() => {
         <p class="stats-note" id="cpState">${note}</p></div></form>`);
   }
 
+  function drawStage() {
+    const on = s.stage === 'preview', address = `${BASE}/companion-preview/${encodeURIComponent(s.ctx.slug)}`;
+    box('#cpStageBox', `<h2 class="stats-title">开关 <small>只对这位UP主</small></h2>
+      <p class="stats-note">手机预览：${on ? '开' : '关'}。只有登录后台的人能打开，粉丝在任何情况下都看不到。目前没有对粉丝开放的选项。</p>
+      <p class="cp-erase">${s.saved ? button('stage', on ? '关闭手机预览' : '打开手机预览', {wait: ''}) : '<span class="stats-note">先保存人设。</span>'}
+        ${on ? `<a class="tool-link" href="${esc(address)}" target="_blank" rel="noopener">打开预览页 ↗</a>` : ''}</p>`);
+  }
   /** Not redrawn when something ends, since a key that was just typed must survive a refusal. So its buttons are
    * never greyed out; a press while something runs does nothing. */
   function drawSettings() {
@@ -178,7 +187,7 @@ window.PDCompanion = (() => {
     const got = await api('', 'PUT', body);
     const typed = Object.entries(drafts.get(slug) || {}).filter(([name, value]) => value !== body.persona[name]);
     if (typed.length) drafts.set(slug, Object.fromEntries(typed)); else drafts.delete(slug);   // typed while saving: still unsaved
-    if (current()) { learnPersona(got); s.ctx.toast('人设已保存，下一条回复开始生效。'); }
+    if (current()) { learnPersona(got); drawStage(); s.ctx.toast('人设已保存，下一条回复开始生效。'); }
   });
   const say = text => {
     const before = s.talk;
@@ -233,6 +242,10 @@ window.PDCompanion = (() => {
     forget: id => change('/memories/' + id, 'DELETE'),
     summary: () => change(`/fans/${s.fan.id}/summary`, 'PUT', typed('#cpSummary')),
     refresh: () => pickFan(s.fan.id),
+    stage: () => run('settings', async current => {
+      const {stage} = await api('/stage', 'PUT', {stage: s.stage === 'preview' ? 'off' : 'preview'});
+      if (current()) { s.stage = stage; drawStage(); }
+    }),
     settings: () => { s.changing = true; drawSettings(); },
     keep: () => { s.changing = false; drawSettings(); },
     try: () => run('settings', () => tryIt()),

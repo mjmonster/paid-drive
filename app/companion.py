@@ -93,6 +93,20 @@ def store(con, creator_id, persona) -> int:
     return version
 
 
+# Who can open her AI chat page. There is deliberately no public stage: see docs/AI_COMPANION.md before adding one.
+STAGES = ("off", "preview")   # nobody; a logged-in admin, on a phone
+
+
+def stage(con, creator_id) -> str:
+    row = con.execute("SELECT stage FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
+    return row["stage"] if row else "off"
+
+
+def switch(con, creator_id, to) -> bool:
+    """False when she has no saved persona yet."""
+    return con.execute("UPDATE personas SET stage=? WHERE creator_id=?", (to, creator_id)).rowcount > 0
+
+
 def opening(persona, page) -> str:
     """What a fan reads before anyone has typed. The post it mentions is checked like anything else the AI says."""
     latest = next((rules.plain(p["text"]) for p in page["posts"] if not p["locked"] and rules.plain(p["text"])), "")

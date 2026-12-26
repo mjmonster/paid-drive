@@ -874,6 +874,106 @@ class GreetingTests(ChatHarness):
         self.assertEqual(self.state(self.known)["messages"][-1]["content"], "我先说")
 
 
+class SwitchTests(ChatHarness):
+    """One switch per uploader: off, or a phone preview that only a logged-in admin can open. There is no public setting."""
+
+    def switch(self, stage, slug="alpha-collection", **options):
+        return self.call("PUT", f"/api/companion/stage?slug={slug}", {"stage": stage}, **options)
+
+    def preview(self, slug="alpha-collection", client=None):
+        return self.call("POST", f"/api/companion/preview?slug={slug}", client=client)
+
+    def test_it_is_off_until_switched_on_for_that_uploader_only(self):
+        self.assertEqual(self.companion()["stage"], "off")
+        self.assertEqual(self.preview().status_code, 409)
+        self.assertEqual(self.switch("preview").json()["stage"], "preview")
+        self.assertEqual(self.preview().status_code, 200)
+        self.assertEqual((self.companion("beta-collection")["stage"], self.preview("beta-collection").status_code), ("off", 409))
+        self.switch("off")
+        self.assertEqual(self.preview().status_code, 409)
+
+    def test_it_cannot_be_opened_to_customers(self):
+        for stage in ("public", "on", ""):
+            self.assertEqual(self.switch(stage).status_code, 422)
+        visitor = self.other_client()
+        seen = lambda: visitor.get("/api/bootstrap", params={"slug": "alpha-collection"}).json()
+        before = seen()
+        self.switch("preview")
+        self.assertEqual(self.preview(client=visitor).status_code, 401)
+        self.assertEqual(seen(), before)   # her public page does not change at all
+
+    def test_it_needs_a_saved_persona(self):
+        self.assertEqual(self.switch("preview", "beta-collection").status_code, 409)
+
+    def test_saving_the_persona_leaves_the_switch_alone(self):
+        self.switch("preview")
+        self.assertEqual(self.save_persona(style="更短").json()["stage"], "preview")
+
+    def test_the_preview_has_its_own_lasting_conversation_as_her(self):
+        self.edit("alpha-collection", lambda c: c["profile"].update(name="小阿"))
+        self.switch("preview")
+        shown = self.preview().json()
+        self.assertEqual((shown["name"], shown["fan"]["name"]), ("小阿", "手机预览"))
+        self.answer(shown["fan"]["id"], "在吗")
+        again = self.preview().json()
+        self.assertEqual((again["fan"]["id"], len(again["messages"])), (shown["fan"]["id"], 2))
+
+    def test_the_page_exists_only_under_the_admin_address(self):
+        page = self.client.get(ADMIN + "/companion-preview/alpha-collection")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("noindex", page.headers["x-robots-tag"])
+        self.assertEqual(self.client.get("/companion-preview/alpha-collection").status_code, 404)
+
+    def test_only_an_admin_with_csrf_can_switch(self):
+        self.assertEqual(self.switch("preview", client=self.other_client()).status_code, 401)
+        self.assertEqual(self.switch("preview", csrf="wrong").status_code, 403)
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the page scripts")
+class PreviewPageTests(unittest.TestCase):
+    """The phone prototype: agree first, then talk to something that always says it is an AI."""
+    OPEN = """
+      const el = id => b.find('#' + id), shown = {name: '小<阿>', avatar: null, fan: {id: 'f1'}, messages: [{id: 1, role: 'assistant', content: '来啦'}]};
+      const base = '/studio';
+      location.pathname = base + '/companion-preview/alpha';
+      const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/preview`]: shown,
+        [`POST ${base}/api/companion/fans/f1/open`]: shown, [`POST ${base}/api/companion/fans/f1/chat`]: {reply: '<b>在呀</b>', guard: null, id: 3}};
+      for (const key of data.missing || []) delete replies[key.replace('BASE', base)];
+      b.serve(replies);
+      await b.load(data.preview);
+      const agree = () => b.fire(el('agree'), 'click');
+      const say = async text => { el('text').value = text; await b.fire(el('send'), 'submit'); };
+      const asked = () => b.calls.map(c => c.key.replace(base, ''));
+    """
+
+    def page(self, script, **data):
+        return run(self.OPEN + script, preview=str(ROOT / "app/admin_static/companion_preview.js"), **data)
+
+    def test_nothing_is_said_before_the_visitor_agrees(self):
+        result = self.page("const before = asked(); await agree(); return {before, after: asked(), gate: el('gate').hidden, log: el('log').innerHTML};")
+        self.assertNotIn("POST /api/companion/fans/f1/open", result["before"])
+        self.assertIn("POST /api/companion/fans/f1/open", result["after"])
+        self.assertTrue(result["gate"])
+        self.assertIn("来啦", result["log"])
+
+    def test_a_reply_is_shown_as_text(self):
+        result = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, box: el('text').value};")
+        self.assertIn("&lt;b&gt;在呀&lt;/b&gt;", result["log"])
+        self.assertEqual(result["box"], "")
+
+    def test_a_failed_message_is_given_back(self):
+        result = self.page("await agree(); await say('在吗'); return {box: el('text').value, log: el('log').innerHTML};",
+                           missing=["POST BASE/api/companion/fans/f1/chat"])
+        self.assertEqual(result["box"], "在吗")
+        self.assertNotIn("在吗", result["log"])
+
+    def test_a_visitor_who_is_not_an_admin_sees_only_a_message(self):
+        result = self.page("return {gate: el('gate').hidden, notice: el('notice').textContent, asked: asked()};", missing=["GET BASE/api/me"])
+        self.assertTrue(result["gate"])
+        self.assertIn("登录", result["notice"])
+        self.assertEqual(result["asked"], ["GET /api/me"])
+
+
 class NotLaunchedTests(ChatHarness):
     def test_customers_have_no_way_to_reach_it(self):
         visitor = self.other_client()
@@ -1064,6 +1164,17 @@ class CompanionTabTests(CompanionHarness):
                           messages=self.TALK)
         self.assertIn("在呀", result["html"])
         self.assertEqual(len(result["toasts"]), 1)
+
+    def test_the_phone_preview_is_switched_on_from_the_tab(self):
+        result = self.tab("""
+          const box = () => b.find('#cpStageBox').innerHTML, before = box();
+          server['PUT /stage'] = async body => ({...about(data.persona), stage: body.stage});
+          await press('stage');
+          return {before, after: box(), sent};
+        """)
+        self.assertNotIn("companion-preview", result["before"])
+        self.assertEqual(result["sent"], [["PUT /stage", {"stage": "preview"}]])
+        self.assertIn(ADMIN + "/companion-preview/alpha", result["after"])
 
     def test_ratings_are_listed_by_persona_version_and_can_be_deleted(self):
         result = self.tab("const before = b.find('#cpRatingsBox').innerHTML; await press('unrate', 7); return {before, after: b.find('#cpRatingsBox').innerHTML, sent};",

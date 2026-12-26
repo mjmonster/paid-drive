@@ -36,11 +36,14 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/chat_model.py` | Adapter for any "chat completions" provider |
 | `app/companion_settings.py` | Provider, model and encrypted API key, entered in the portal; the fixed list of providers |
 | `app/secret_box.py` | Encrypts what the database keeps; its secret is a file outside the database |
+| `app/admin_static/companion_preview.*` | Phone prototype of the fan's chat page, admin-only and plain on purpose: the look will come from the design |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
 | `personas`, `companion_*` tables in `app/db.py` | Persona with a version number; fans, messages, memories, ratings |
 
 ### How it behaves
 - **Persona:** 19 fields. "Her life" is one story per line; at most 3 that share words with the last few messages are sent. A line may start with keywords (`宠物、猫：…`). Words that became paid after saving are removed from every prompt.
+- **Switch:** one per uploader, `off` (default) or `preview`. Preview opens `<admin path>/companion-preview/<slug>` for a logged-in
+  admin only. There is deliberately no public stage; adding one means finishing [AI_COMPANION.md](AI_COMPANION.md) first.
 - **Ratings:** each keeps the message, reply, model and persona version. The version goes up only when the persona text changes. 换一个 replaces the last reply; if the new one fails or breaks a rule, the old one stays.
 - **Memory:** after each reply a second model call looks for facts and dated follow-ups; past 20 messages, a third writes the older ones into a summary. Both run after the reply is sent and are tried again next time if they fail. So a message costs about two calls.
 - **Correcting or deleting** a memory also drops the summary and stops earlier messages being sent, because the detail may stand there too. Other facts stay, and the conversation can still be read.

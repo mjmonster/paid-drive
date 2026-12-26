@@ -28,6 +28,11 @@ class ChatRequest(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.MAX_MESSAGE)]
 
 
+class StageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal[companion.STAGES]
+
+
 class SettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: str = Field(max_length=40)
@@ -50,6 +55,7 @@ class RatingRequest(BaseModel):
     vote: Literal["up", "down"]
 
 
+PREVIEW_FAN = "手机预览"
 REFUSED = "这里面有不能记住的内容（健康、证件、住址、性、钱、联系方式或付费内容）。"
 
 
@@ -60,7 +66,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         persona, version = companion.load(con, creator_id)
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
-                "model": model.name, "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
+                "model": model.name, "stage": companion.stage(con, creator_id), "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     def fan_for(con, fan_id):
         fan = fans.get(con, fan_id)
@@ -120,6 +126,29 @@ def register(application, *, base, db, catalog, model, current_admin, collection
                 raise HTTPException(422, str(error)) from None
             audit(con, "persona_edited", f"{collection['id']} by {session['username']}")
             return described(con, collection["id"], page)
+
+    @application.put(base + "/stage", include_in_schema=False)
+    def switch_stage(payload: StageRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            if not companion.switch(con, collection["id"], payload.stage):
+                raise HTTPException(409, "请先保存人设，再打开手机预览。")
+            audit(con, "companion_stage", f"{collection['id']} {payload.stage} by {session['username']}")
+            return described(con, collection["id"], pages.load(con, collection))
+
+    @application.post(base + "/preview", include_in_schema=False)
+    def open_preview(request: Request, slug: str | None = None):
+        """What the phone prototype shows. It talks as its own pretend fan, kept like any other."""
+        current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            if companion.stage(con, collection["id"]) != "preview":
+                raise HTTPException(409, "手机预览没有打开。请在后台「AI 分身」里打开。")
+            page = pages.load(con, collection)
+            fan = next((f["id"] for f in fans.names(con, collection["id"]) if f["name"] == PREVIEW_FAN), None)
+            return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"),
+                    **fan_state(con, fan or fans.add(con, collection["id"], PREVIEW_FAN))}
 
     @application.get(base + "/settings", include_in_schema=False)
     def get_settings(request: Request):

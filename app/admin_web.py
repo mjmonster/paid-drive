@@ -137,6 +137,21 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
     def companion_js():
         return static("companion.js", "text/javascript")
 
+    preview_html = (ADMIN_STATIC / "companion_preview.html").read_text("utf-8").replace("__BASE__", base)
+
+    @application.get(base + "/companion-preview/{slug}", include_in_schema=False)
+    def companion_preview(slug: str):
+        """Like the portal page itself: holds nothing until the browser proves it is a logged-in admin."""
+        return HTMLResponse(preview_html, headers=NOINDEX)
+
+    @application.get(base + "/companion-preview.js", include_in_schema=False)
+    def companion_preview_js():
+        return static("companion_preview.js", "text/javascript")
+
+    @application.get(base + "/companion-preview.css", include_in_schema=False)
+    def companion_preview_css():
+        return static("companion_preview.css", "text/css")
+
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
         return static("editor.css", "text/css")
