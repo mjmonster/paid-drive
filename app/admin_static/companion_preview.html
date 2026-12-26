@@ -6,37 +6,59 @@
   <meta name="robots" content="noindex, nofollow">
   <title>AI 分身手机预览</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="__BASE__/companion-look.css">
   <link rel="stylesheet" href="__BASE__/companion-preview.css">
+  <script src="/assets/render.js" defer></script>
+  <script src="__BASE__/companion-look.js" defer></script>
   <script src="__BASE__/companion-preview.js" defer></script>
 </head>
 <body>
-  <p class="notice" id="notice" role="status">正在打开…</p>
+  <p class="ap-notice" id="notice" role="status">正在打开…</p>
+  <div id="page"></div>
+  <div id="follow" class="ap-follow"></div>
 
-  <section class="gate" id="gate" aria-labelledby="gateTitle" hidden>
-    <div class="card">
-      <h1 id="gateTitle">开始之前</h1>
-      <ul>
-        <li><strong>和你聊天的是 AI</strong>，不是她本人，她看不到你们的聊天。</li>
-        <li>仅限年满 18 周岁的成年人使用。</li>
-        <li>聊天会保存，并发给 AI 模型服务商处理。你可以随时复制或清空。</li>
-      </ul>
-      <button class="main" id="agree" type="button">我已满 18 周岁，同意并开始</button>
-      <p class="draft">预览用的示例文字，正式版本需由律师确认</p>
+  <section class="ap-over is-middle" id="age" role="dialog" aria-modal="true" aria-label="年龄确认" hidden></section>
+
+  <section class="ap-over" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" hidden>
+    <div class="ap-sheet">
+      <button class="ap-x" type="button" data-do="decline" aria-label="关闭"></button>
+      <h2 id="gateTitle"></h2>
+      <ul class="ap-lines" id="gateLines"></ul>
+      <button class="ac-main" id="agree" type="button"></button>
+      <button class="ac-quiet" type="button" data-do="decline">先不聊了</button>
+      <p class="ap-fine">点按钮表示同意<button type="button" data-do="agreement">《服务协议》</button>和<button type="button" data-do="privacy">《隐私政策》</button></p>
     </div>
   </section>
 
-  <main class="chat" id="chat" hidden>
-    <header>
-      <button id="leave" type="button" aria-label="退出聊天">‹</button>
-      <span class="face" id="face"></span>
-      <div><strong id="name"></strong><small>AI 分身 · 非本人</small></div>
-      <button id="copy" type="button">复制</button>
-      <button id="clear" type="button">清空</button>
+  <main class="ap-chat" id="chat" hidden>
+    <div class="ac-back" id="back" aria-hidden="true"></div>
+    <header class="ap-head">
+      <div><button id="leave" type="button" aria-label="关闭聊天"></button><span id="face"></span>
+        <p><strong id="name"></strong><small>AI 分身 · 非本人</small></p>
+        <button type="button" id="more" data-do="menu" aria-label="更多"></button></div>
+      <p class="ap-left" id="left"></p>
     </header>
-    <p class="left" id="left"></p>
-    <div class="log" id="log" role="log" aria-live="polite"></div>
-    <div class="packs" id="packs"></div>
-    <form id="send"><input id="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="发消息" placeholder="说点什么…"><button class="main" type="submit">发送</button></form>
+    <div class="ac-log ap-log" id="log" role="log" aria-live="polite"></div>
+    <section class="ap-help" id="help" aria-live="assertive" hidden>
+      <p>来自网站，不是 AI 分身</p>
+      <h2>听到你这么说，我们很担心你。</h2>
+      <p>AI 帮不上最要紧的忙。请现在就联系你信任的人，或者拨打下面的电话。</p>
+      <a href="tel:12356"><span>全国心理援助热线</span><b>12356</b></a>
+      <a href="tel:120"><span>有生命危险，叫救护车</span><b>120</b></a>
+      <a href="tel:110"><span>有人身危险，报警</span><b>110</b></a>
+      <p>12356 各地的服务时间不同。打不通又很危急时，请直接拨打 120 或 110。</p>
+    </section>
+    <div class="ap-closed" id="closed" hidden></div>
+    <div class="ap-jump"><button id="newest" type="button" data-do="newest" hidden>↓ 回到最新</button></div>
+    <div id="packs"></div>
+    <form class="ap-send" id="send">
+      <p id="note" role="status"></p>
+      <div><textarea id="text" rows="1" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="发消息"></textarea><button id="go" type="submit" aria-label="发送"></button></div>
+    </form>
   </main>
+
+  <div class="ap-over" id="sheet" role="dialog" aria-modal="true" hidden></div>
+  <div class="ap-toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

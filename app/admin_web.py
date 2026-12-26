@@ -73,7 +73,7 @@ class CreatorOrder(BaseModel):
 
 
 def register(application, *, settings, db, catalog, variants, videos, companion_model, converted_video, poster_response,
-             limit, check_origin):
+             limit, check_origin, gateway, settle_if_paid):
     base = settings.admin_path
     if not base:
         return
@@ -151,6 +151,26 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
     @application.get(base + "/companion-preview.css", include_in_schema=False)
     def companion_preview_css():
         return static("companion_preview.css", "text/css")
+
+    @application.get(base + "/companion-look.js", include_in_schema=False)
+    def companion_look_js():
+        return static("companion_look.js", "text/javascript")
+
+    @application.get(base + "/companion-look-editor.js", include_in_schema=False)
+    def companion_look_editor_js():
+        return static("companion_look_editor.js", "text/javascript")
+
+    @application.get(base + "/chat-terms-editor.js", include_in_schema=False)
+    def chat_terms_editor_js():
+        return static("chat_terms_editor.js", "text/javascript")
+
+    @application.get(base + "/companion-stats.js", include_in_schema=False)
+    def companion_stats_js():
+        return static("companion_stats.js", "text/javascript")
+
+    @application.get(base + "/companion-look.css", include_in_schema=False)
+    def companion_look_css():
+        return static("companion_look.css", "text/css")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -308,7 +328,8 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
             return settlement(con, creator_id)
 
     companion_admin.register(application, base=base, db=db, catalog=catalog, model=companion_model, current_admin=current_admin,
-                             collection_for=collection_for, limit=limit)
+                             collection_for=collection_for, limit=limit, app_mode=settings.app_mode, gateway=gateway, settle_if_paid=settle_if_paid,
+                             site_support_qr=settings.support_qr_path is not None)
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):

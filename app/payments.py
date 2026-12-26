@@ -11,6 +11,8 @@ Ported from soccer-match-analyzer's ZPayClient:
 import hashlib
 import hmac
 import logging
+import secrets
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import NamedTuple
 from urllib.parse import urlencode, urljoin
@@ -31,6 +33,11 @@ class PaymentError(Exception):
     def __init__(self, message: str, reason: str = "invalid"):
         super().__init__(message)
         self.reason = reason
+
+
+def new_reference() -> str:
+    """Our order number for ZPay: digits only, sortable by time, impossible to guess."""
+    return datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + f"{secrets.randbelow(10**14):014d}"
 
 
 def money_text(cents: int):
@@ -91,14 +98,14 @@ class ZPay:
     def _endpoint(self, name):
         return urljoin(self.settings.zpay_base_url.rstrip("/") + "/", name)
 
-    def pay_url(self, reference: str, cents: int, name: str):
+    def pay_url(self, reference: str, cents: int, name: str, return_path: str = "/payment/return"):
         """Signed page-jump cashier URL for the browser to open."""
         values = {
             "pid": self.settings.zpay_pid,
             "type": self.settings.zpay_pay_type,
             "out_trade_no": reference,
             "notify_url": self.settings.app_url + "/api/payments/zpay/notify",
-            "return_url": self.settings.app_url + "/payment/return",
+            "return_url": self.settings.app_url + return_path,
             "name": name[:100],
             "money": money_text(cents),
         }

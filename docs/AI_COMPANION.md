@@ -7,6 +7,9 @@ Status, 2026-12-25: **admin-only prototype. Customers cannot reach it.**
 - Admin portal, 「AI 分身（测试）」 tab: write a persona per uploader, test the chat as a named pretend fan, rate replies, and see or change what the AI remembers. The interview script is [AI_COMPANION_INTERVIEW.md](AI_COMPANION_INTERVIEW.md).
 - The first draft uses only her public bio and public posts. A persona containing the WeChat ID or the text of a locked post is refused.
 - Test chats, ratings and memories **are stored on our site** until deleted. Messages, persona and memories **are also sent to the model provider**.
+- Phone preview (admin only): her page with the small box, the 「开始之前」 notice, the designed chat with a random typing wait, packs and payment.
+- Per uploader, in the same tab: the box (place, size, words, picture), the chat background, the chat texts, free replies and packs.
+- **Before the chat** (`app/chat_terms.py`, the same for every uploader): an 18+ notice, a service agreement and a privacy policy. They belong to the chat, not to the website (owner, 2026-12-26). They come as templates that describe what the site does today; a lawyer has not confirmed them, and if the site changes, they must.
 - Rules enforced in code (`app/companion_rules.py`): signs of self-harm, a stated age under 18, sexual words, contact details, "are you real?", the AI claiming to be her, and guilt-tripping.
 
 ## Set up
@@ -27,12 +30,15 @@ Do not add a public route until every item is done. Have a lawyer confirm the le
 numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in force since 2026-07-15), read from reprints.
 
 **Minors**
+- The owner decided on 2026-12-26 to have only the 18+ notice for now. It asks and checks nothing, so the first item below stays open.
 - [ ] A real age check. The 18+ button in the phone prototype is a sample, not one: Art. 14 asks for "effective measures" to identify minors. Today the code only notices when someone *says* they are under 18, which is not one.
 - [ ] No virtual partner or relative for minors (Art. 14).
 - [ ] Decide how users register and give age and an emergency contact (Art. 12). Phone login was ruled out on 2026-12-25, so another method is needed, or that decision must be revisited.
 
 **Legal**
 - [ ] Safety assessment, required by launch itself (Art. 22), and algorithm filing (Art. 26).
+- [ ] Have a lawyer confirm the 服务协议, the 隐私政策 and the 18+ words (`app/chat_terms.py`) and the 「开始之前」 text (`app/companion_look.py`). Who runs the site and how long backups are kept are not named yet.
+- [ ] Emergency contact: collect one (Art. 12) and reach them when someone clearly threatens self-harm (Art. 13). The help page with 12356, 120 and 110 is only part of it.
 - [ ] Ask the local regulator whether using a filed model needs its own registration; show the model's name and filing number.
 - [ ] Explicit user consent before chats go to the model provider (Art. 16).
 - [ ] Written consent from the uploader: name, likeness, persona, right to stop.
@@ -48,8 +54,11 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 - [ ] Read the AlienChat ruling (Shanghai, December 2026): the operators of a paid AI companion went to prison for sexual chats, and private one-to-one chat did not save them.
 
 **Money, if it is ever sold**
-- [ ] Connect message packs to real payment, with their own kind of order, refunds, and what happens to unused replies when a fan is erased or the service stops.
-- [ ] Decide whether packs count towards the uploader's settlement.
+- [x] Message packs are paid through ZPay (`app/pack_orders.py`), in a ledger of their own. In live mode the admin's phone preview charges **real money**; in demo mode it is simulated.
+- [ ] One small real payment on production, start to finish. Only a pretend gateway has been used so far.
+- [ ] A way to give a buyer their replies back in another browser. Today customer service can only *find* the order (by number, or by the email the buyer may leave); no email is sent.
+- [ ] Decide what happens to unused replies when a fan is erased or the service stops (the order stays on record, the replies go with the fan). No refunds, decided 2026-12-26.
+- [ ] Decide whether packs count towards the uploader's settlement. Today they do not: the tab 「效果数据」 shows them apart.
 - [ ] Stop repeat free trials: erasing a fan, or making a new account, starts a new one.
 - [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.
 

@@ -6,6 +6,7 @@ admin makes up to test with.
 """
 import uuid
 
+from . import companion_stats
 from .access import now
 
 MAX_NAME = 20
@@ -57,11 +58,8 @@ def use_round(con, fan_id, free_rounds) -> bool:
                                                ("paid_left=paid_left-1", "paid_left>0", ())))
 
 
-def add_pack(con, fan_id, purchase_id, pack):
-    """The browser makes the id, so tapping twice adds it once."""
-    if con.execute("INSERT OR IGNORE INTO companion_packs(id,fan_id,replies,price_cents,created_at) VALUES(?,?,?,?,?)",
-                   (purchase_id, fan_id, pack["replies"], pack["price_cents"], now())).rowcount:
-        con.execute("UPDATE companion_fans SET paid_left=paid_left+? WHERE id=?", (pack["replies"], fan_id))
+def add_replies(con, fan_id, replies):
+    con.execute("UPDATE companion_fans SET paid_left=paid_left+? WHERE id=?", (replies, fan_id))
 
 
 def heard(con, fan_id):
@@ -154,5 +152,8 @@ def delete_memory(con, memory_id):
 
 
 def erase(con, fan_id):
-    """The fan and everything about them: messages, memories and ratings go with the row."""
+    """The fan and everything about them: messages, memories and ratings go with the row. What they paid stays on
+    record without them, and so do the counts in the statistics."""
+    con.execute("UPDATE pack_orders SET fan_id=NULL,email=NULL WHERE fan_id=?", (fan_id,))
+    companion_stats.forget(con, fan_id)
     con.execute("DELETE FROM companion_fans WHERE id=?", (fan_id,))

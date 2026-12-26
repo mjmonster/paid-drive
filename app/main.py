@@ -1,6 +1,5 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
 import hmac
 import json
 import logging
@@ -14,12 +13,12 @@ import uuid
 import zipfile
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, bpage, creators, experiments, page as pages, sources, stats
+from . import admin_web, auth, bpage, creators, experiments, pack_orders, page as pages, sources, stats
 from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -29,7 +28,7 @@ from .config import BASE_DIR, Settings
 from .db import Database
 from .mail import process_mail_jobs
 from .payment_log import PaymentLog
-from .payments import PaymentError, ZPay, money_text
+from .payments import PaymentError, ZPay, money_text, new_reference
 from .secret_box import SecretBox
 from .variants import ImageVariants, Size
 from .videos import Videos, cover_number
@@ -192,6 +191,15 @@ def create_app(settings: Settings | None = None):
             pay_url = gateway.pay_url(order["reference"], order["amount_cents"], collection["title"] if collection else "PaidDrive")
         return order_payload(order, catalog, pay_url)
 
+    def live_order(reference):
+        """(order, how to settle it) for our order number: an unlock or a message pack. (None, None) if not ours."""
+        with db.connection() as con:
+            unlock = con.execute("SELECT * FROM orders WHERE reference=? AND mode='live'", (reference,)).fetchone()
+            pack = None if unlock else pack_orders.by_reference(con, reference, "live")
+        if unlock:
+            return unlock, lambda trade_no: fulfil_order(db, settings, unlock["id"], trade_no)
+        return (pack, lambda trade_no: pack_orders.settle(db, pack["id"], trade_no)) if pack else (None, None)
+
     async def settle_if_paid(order):
         """Ask ZPay about a pending order; settle it if paid. Fail-soft: gateway
         trouble leaves it pending so the browser simply polls again."""
@@ -217,7 +225,7 @@ def create_app(settings: Settings | None = None):
             log("rejected", "no_trade_no")
         else:
             try:
-                fulfil_order(db, settings, order["id"], status.trade_no)
+                live_order(reference)[1](status.trade_no)
             except HTTPException:
                 log("rejected", "trade_conflict", trade_no=status.trade_no)
                 raise
@@ -428,7 +436,7 @@ def create_app(settings: Settings | None = None):
                     con.execute("UPDATE orders SET email=? WHERE id=? AND status='pending'", (email, existing["id"]))
             return public_order(owned_order(existing["id"], sid))
         order_id = uuid.uuid4().hex
-        reference = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + f"{secrets.randbelow(10**14):014d}"
+        reference = new_reference()
         method = "demo" if settings.app_mode == "demo" else settings.zpay_pay_type
         with db.transaction() as con:
             con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at,ab_page,variant,offer_id,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -484,8 +492,7 @@ def create_app(settings: Settings | None = None):
         if not notice.success:
             log("ignored", notice.reference, "not_paid", status=dict(pairs).get("trade_status"))
             return PlainTextResponse("success")
-        with db.connection() as con:
-            order = con.execute("SELECT * FROM orders WHERE reference=? AND mode='live'", (notice.reference,)).fetchone()
+        order, settle = live_order(notice.reference)
         if not order:
             log("rejected", notice.reference, "unknown_order", trade_no=notice.trade_no)
             return PlainTextResponse("fail", status_code=400)
@@ -498,7 +505,7 @@ def create_app(settings: Settings | None = None):
                 expected=money_text(order["amount_cents"]))
             return PlainTextResponse("fail", status_code=400)
         try:
-            fulfil_order(db, settings, order["id"], notice.trade_no)
+            settle(notice.trade_no)
         except HTTPException:
             # e.g. this gateway trade number already paid for another order
             log("rejected", notice.reference, "trade_conflict", trade_no=notice.trade_no)
@@ -715,7 +722,14 @@ def create_app(settings: Settings | None = None):
 
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos, companion_model=companion_model,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
-                       check_origin=check_origin)
+                       check_origin=check_origin, gateway=gateway, settle_if_paid=settle_if_paid)
+
+    @application.get("/payment/done", include_in_schema=False)
+    def payment_done():
+        """Where Alipay's tab ends up after a message pack. It cannot know the chat's address, so it only says so."""
+        return HTMLResponse('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                            '<meta name="robots" content="noindex"><title>付款已提交</title><link rel="stylesheet" href="/assets/app.css">'
+                            '<div class="phone"><section class="return-recovery"><h1>付款已提交</h1><p>可以关闭这个页面，回到刚才的页面。付款确认后会自动到账。</p></section></div>')
 
     @application.get("/support-qr")
     def support_qr(download: bool = False):

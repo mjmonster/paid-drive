@@ -1,0 +1,78 @@
+/* Portal screen 「效果数据」: does anyone want the AI chat? A funnel of people, how much they talk, whether they come
+ * back, and what they pay. The numbers come ready from app/companion_stats.py; nothing anyone said is in them. */
+window.PDCompanionStats = (() => {
+  'use strict';
+  const {esc, yuan} = window.PDPage;
+  const ENOUGH = 30;   // people at the entrance below which a percentage says little
+  const s = {root: null, ctx: null, data: null, days: 30, audience: 'customer', scope: 'all', asked: 0};
+  const percent = (part, whole) => whole ? (part / whole * 100).toFixed(1) + '%' : '—';
+  const count = n => Number(n).toLocaleString('en-US');
+
+  async function open(root, ctx) { Object.assign(s, {root, ctx}); root.innerHTML = '<p class="stats-loading">正在加载数据…</p>'; await load(); }
+  async function load() {
+    const asked = ++s.asked;   // only the latest choice may draw
+    try {
+      const data = await s.ctx.api(`/api/companion/stats?days=${s.days}&audience=${s.audience}${s.scope === 'one' ? '&slug=' + encodeURIComponent(s.ctx.slug) : ''}`);
+      if (asked === s.asked && s.ctx.active()) { s.data = data; draw(); }
+    } catch (error) { if (asked === s.asked && s.ctx.active()) s.root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; }
+  }
+
+  const choice = (name, attribute, options, now) => `<div class="seg" role="group" aria-label="${name}">${options.map(([value, label]) =>
+    `<button type="button" data-${attribute}="${value}" class="${String(value) === String(now) ? 'is-on' : ''}" aria-pressed="${String(value) === String(now)}">${label}</button>`).join('')}</div>`;
+  const tile = (label, value, help) => `<div class="stat-tile" title="${help}"><span class="stat-label">${label}</span><span class="stat-value">${value}</span></div>`;
+
+  /** What the funnel says in one sentence, or that it is too early to say anything. */
+  function verdict(steps) {
+    const first = steps[0].people;
+    if (!first) return s.audience === 'customer' ? '还没有真实粉丝的数据：AI 分身还没有对粉丝开放。' : '这段时间还没有人试用手机预览。';
+    if (first < ENOUGH) return `人数太少（${first} 人），先看个大概，不要下结论。`;
+    let worst = 1;
+    steps.forEach((step, i) => { if (i && steps[i - 1].people - step.people > steps[worst - 1].people - steps[worst].people) worst = i; });
+    return `流失最多的一步：「${steps[worst - 1].label}」到「${steps[worst].label}」，${count(steps[worst - 1].people - steps[worst].people)} 人没有继续。`;
+  }
+  const step = (now, i, steps) => `<tr><th scope="row">${esc(now.label)}</th><td class="cs-bar"><progress class="share" max="1" value="${(steps[0].people ? now.people / steps[0].people : 0).toFixed(3)}" aria-hidden="true"></progress></td>
+    <td>${count(now.people)}</td><td>${percent(now.people, steps[0].people)}</td><td>${i ? percent(now.people, steps[i - 1].people) : '—'}</td></tr>`;
+
+  function draw() {
+    const {steps, replies, typical_replies, returned, revenue_cents, days, uploaders, orders, mode} = s.data;
+    const at = Object.fromEntries(steps.map(one => [one.id, one.people]));
+    const cells = row => steps.map(one => `<td>${count(row[one.id])}</td>`).join('') + `<td>¥${yuan(row.revenue_cents)}</td>`;
+    const heads = steps.map(one => `<th scope="col">${esc(one.label)}</th>`).join('') + '<th scope="col">收入</th>';
+    s.root.innerHTML = `<div class="stats-bar">${choice('看谁的数据', 'cs-audience', [['customer', '真实粉丝'], ['test', '后台测试']], s.audience)}
+        ${choice('时间范围', 'cs-days', [[7, '近 7 天'], [30, '近 30 天'], [90, '近 90 天']], s.days)}${choice('范围', 'cs-scope', [['all', '全部UP主'], ['one', '只看当前UP主']], s.scope)}</div>
+      ${s.audience === 'test' ? '<p class="cp-notice">这些是你们自己在手机预览里的试用，不代表粉丝的兴趣。</p>' : ''}${mode === 'demo' ? '<p class="stats-note">演示模式的数据，和正式数据分开统计，付款是模拟的。</p>' : ''}
+      <div class="stat-tiles">${tile('点开率', percent(at.opened, at.seen), '看到入口的人里，点开的比例')}${tile('聊天人数', count(at.chatted), '至少收到过一条回复的人')}
+        ${tile('人均回复', count(typical_replies), '每人收到的回复数，取中位数')}${tile('回头率', percent(returned, at.chatted), '聊过的人里，隔天又来聊的比例')}
+        ${tile('付款率', percent(at.paid, at.chatted), '聊过的人里，买了套餐的比例')}${tile('套餐收入', '¥' + yuan(revenue_cents), '只算已确认的付款，不计入UP主结算')}</div>
+      <h2 class="stats-title">从看到到付款</h2><p class="cs-verdict">${esc(verdict(steps))}</p>
+      <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col"><span class="sr-only">占比图</span></th><th scope="col">人数</th><th scope="col">占看到的人</th><th scope="col">占上一步</th></tr></thead><tbody>${steps.map(step).join('')}</tbody></table>
+      ${uploaders.length ? `<h2 class="stats-title">按UP主</h2><table class="stats-table"><thead><tr><th scope="col">UP主</th>${heads}</tr></thead><tbody>${uploaders.map(u => `<tr><th scope="row">${esc(u.name)}</th>${cells(u)}</tr>`).join('')}</tbody></table>` : ''}
+      <h2 class="stats-title">每日明细</h2><table class="stats-table"><thead><tr><th scope="col">日期</th>${heads}</tr></thead><tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(d)}</tr>`).join('')}</tbody></table>
+      <h2 class="stats-title">套餐订单 <small>最近 50 笔</small></h2>
+      <form class="cr-add" id="csFind"><input name="q" type="search" maxlength="254" autocomplete="off" aria-label="订单号或邮箱" placeholder="顾客给的订单号或邮箱"><button class="btn btn-ghost" type="submit">查找</button></form>
+      <div id="csOrders">${list(orders)}</div>
+      <p class="stats-note">日期按北京时间。同一个人隔天再来，每天各算一次，合计只算一次。这里只统计次数和人数，不包含任何聊天内容，一共 ${count(replies)} 条回复。</p>`;
+  }
+
+  /** For customer service: an order number or an email leads back to the order. */
+  function list(orders) {
+    const names = Object.fromEntries((s.data.uploaders || []).map(u => [u.id, u.name]));
+    return orders.length ? `<table class="stats-table"><thead><tr>${['订单号', '时间', 'UP主', '套餐', '金额', '状态', '邮箱'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${orders.map(o => `<tr><th scope="row">${esc(o.reference)}</th><td>${new Date(o.created_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}</td><td>${esc(names[o.creator_id] || o.creator_id)}</td><td>${o.replies} 条</td><td>¥${yuan(o.amount_cents)}</td><td>${o.status === 'paid' ? '已付款' : '待付款'}</td><td>${esc(o.email || '—')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有订单。</p>';
+  }
+  document.addEventListener('submit', async event => {
+    const form = event.target.closest('#csFind');
+    if (!form) return;
+    event.preventDefault();
+    const q = form.elements.q.value.trim();
+    try { s.root.querySelector('#csOrders').innerHTML = list(q ? (await s.ctx.api('/api/companion/orders/find', {method: 'POST', body: {q, audience: s.audience}})).orders : s.data.orders); }
+    catch (error) { s.ctx.toast(error.message, true); }
+  });
+  document.addEventListener('click', event => {
+    for (const [attribute, key] of [['cs-audience', 'audience'], ['cs-days', 'days'], ['cs-scope', 'scope']]) {
+      const button = event.target.closest(`[data-${attribute}]`);
+      if (button) { const value = button.dataset[{audience: 'csAudience', days: 'csDays', scope: 'csScope'}[key]]; s[key] = key === 'days' ? Number(value) : value; load(); return; }
+    }
+  });
+  return {open};
+})();

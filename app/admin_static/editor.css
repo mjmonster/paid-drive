@@ -226,3 +226,84 @@ body.admin{padding-top:0;padding-bottom:60px}
 .cp-settings fieldset{border:0;margin:0 0 12px;padding:0;min-width:0}
 .cp-settings legend{font-size:13px;font-weight:600;padding:0}
 .cp-pack{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;white-space:nowrap}
+/* screens of the 「AI 分身」 tab: one at a time */
+.cp-parts{display:flex;flex-wrap:wrap;gap:0 20px;border-bottom:1px solid var(--line)}
+.cp-parts button{min-height:44px;font-size:14px;color:var(--ink-2)}
+.cp-parts button[aria-current=true]{font-weight:700;color:var(--ink);box-shadow:inset 0 -3px 0 #c2410c}
+.cp:not([data-open=talk]) .cp-cols,.cp:not([data-open=tuning]) #cpTuningBox,.cp:not([data-open=terms]) #cpTermsBox,.cp:not([data-open=stats]) #cpStatsBox,
+.cp:is([data-open=talk],[data-open=tuning],[data-open=terms],[data-open=stats]) #cpLookBox{display:none}
+#cpStageBox,#cpLookBox,#cpTermsBox{margin:20px 0}
+#cpTuningBox{max-width:460px}
+.lk{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+.lk form{flex:999 1 320px;min-width:0}
+.lk-side{flex:1 0 312px;display:flex;flex-direction:column;align-items:center;gap:8px;position:sticky;top:12px}
+.lk h3{font-size:14px;margin:18px 0 8px}
+.lk textarea{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;background:#fff;resize:vertical}
+.lk fieldset{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+.lk .lk-tick,.lk .lk-radio{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;margin:0 0 10px}
+.lk .lk-radio{margin:0}
+.lk .lk-tick span{flex:1}
+.cp-settings .lk-tick input,.cp-settings .lk-radio input,.cp-settings .lk-colours input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.lk-inline{flex-direction:row!important}
+.lk-numbers{display:flex;gap:10px}
+.lk-numbers label{flex:1;min-width:0}
+.lk .lk-range{display:grid;grid-template-columns:76px minmax(0,1fr) 48px;align-items:center;gap:10px;min-height:44px;margin:0}
+.cp-settings .lk-range input{padding:0;border:0;accent-color:var(--ink)}
+.lk-range output{text-align:right;font-weight:400;color:var(--ink-2)}
+.lk-colours{display:flex;flex-wrap:wrap;gap:12px}
+.lk .lk-colours label{display:flex;align-items:center;gap:6px;font-weight:400;margin:0;min-height:44px;cursor:pointer}
+.lk-colours i{width:44px;height:32px;border-radius:8px}
+.lk .lk-file{display:inline-flex;align-self:flex-start;cursor:pointer;margin:0}
+.lk-file input{position:absolute;width:1px;height:1px;opacity:0}
+.lk-warn{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fff7e6;border:1px solid #ffd591;color:#7a4100;font-size:13px}
+.lk-warn[hidden]{display:none}
+.lk-save{display:flex;align-items:center;gap:10px;margin-top:16px}
+.lk-save .stats-note{margin:0}
+.lk-seen{display:flex;gap:18px}
+/* a phone 390 x 844, shown at 80% */
+.lk-phone{width:312px;height:675px;border-radius:26px;overflow:hidden;box-shadow:0 20px 50px rgba(20,22,26,.22);flex:none;background:var(--bg)}
+.lk-screen{position:relative;width:390px;height:844px;overflow:hidden;transform:scale(.8);transform-origin:0 0}
+.lk-screen .phone{border-radius:0;box-shadow:none;margin:0;min-height:844px;pointer-events:none}
+.lk-screen .phone *{animation:none!important}
+.lk-chat{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}
+.lk-chat>*:not(.ac-back){position:relative;z-index:1}
+.lk-screen .ap-send textarea{border:0;border-radius:22px;padding:11px 16px;font-size:16px;resize:none}
+.lk-over{position:absolute;inset:0;z-index:4;display:flex;align-items:flex-end;background:rgba(16,18,22,.55)}
+.lk-screen .ap-sheet{animation:none}
+.lk-screen button{cursor:default}
+.lk-over.is-middle{align-items:center;justify-content:center;padding:20px}
+.lk-edit[hidden]{display:none}
+.lk-move,.lk-size{position:absolute;touch-action:none}
+.lk-move{inset:-6px;border:2px dashed #ff7a45;border-radius:21px}
+.lk-screen .lk-move{cursor:move}
+.lk-size{right:-26px;bottom:-26px;width:46px;height:46px;display:grid;place-items:center}
+.lk-screen .lk-size{cursor:nwse-resize}
+.lk-size::after{content:"";width:22px;height:22px;box-sizing:border-box;border-radius:50%;background:#fff;border:5px solid #c2410c;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.cp-ready{list-style:none;margin:10px 0;padding:0;max-width:460px}
+.cp-ready li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-bottom:1px solid var(--line);font-size:14px}
+.cp-ready .is-done,.cp-ready.is-done{color:#0a5c2f}
+.cp-ready small{font-size:12.5px;color:inherit}
+p.cp-ready{max-width:none;font-size:14px}
+#cpStatsBox{margin:20px 0}
+#cpStatsBox .stats-bar{flex-wrap:wrap}
+#cpStatsBox .stats-table{display:block;overflow-x:auto}
+.cs-bar{min-width:150px}
+.cs-bar progress{width:100%}
+.cs-verdict{margin:0 0 10px;font-size:14px;color:var(--ink-2)}
+.cp-master{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 22px;border-radius:18px;background:#fff;border:2px solid #c9ccd3}
+.cp-master.is-on{background:#e8f8ee;border-color:#0a7a3c}
+.cp-master h2{font-size:16px;line-height:24px}
+.cp-master-state{font-size:28px;line-height:38px;font-weight:800;color:#5b6370}
+.is-on .cp-master-state{color:#0a5c2f}
+.cp-master p:last-child{font-size:13.5px;line-height:21px;color:var(--ink-2)}
+.cp-master-switch{position:relative;flex:none;width:116px;height:60px;border-radius:30px;background:#8b919c;transition:background .2s}
+.cp-master-switch i{position:absolute;left:5px;top:5px;width:50px;height:50px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3);transition:left .2s}
+.cp-master-switch span{position:absolute;right:20px;top:0;font-size:22px;line-height:60px;font-weight:800;color:#fff}
+.cp-master-switch[aria-checked=true]{background:#0a7a3c}
+.cp-master-switch[aria-checked=true] i{left:61px}
+.cp-master-switch[aria-checked=true] span{right:auto;left:20px}
+.cp-master-switch:disabled{opacity:.45;cursor:not-allowed}
+.cp-master-switch:focus-visible{outline:3px solid #1f6feb;outline-offset:3px}
+.cp-master-note{margin:10px 2px 0;font-size:13px;line-height:20px;color:var(--ink-2)}
+.cp-master.is-paused{background:#fff7e6;border-color:#c2410c}
+.is-paused .cp-master-state{color:#a8380a}
