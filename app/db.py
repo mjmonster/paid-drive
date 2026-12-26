@@ -259,6 +259,15 @@ CREATE TABLE IF NOT EXISTS companion_ratings (
     persona_version INTEGER,
     created_at INTEGER NOT NULL
 );
+-- Message packs added to a fan. Only simulated ones exist: no money, no order, and never a `purchases` row, which
+-- access_level would read as paid content.
+CREATE TABLE IF NOT EXISTS companion_packs (
+    id TEXT PRIMARY KEY,
+    fan_id TEXT NOT NULL REFERENCES companion_fans(id) ON DELETE CASCADE,
+    replies INTEGER NOT NULL CHECK(replies > 0),
+    price_cents INTEGER NOT NULL CHECK(price_cents > 0),
+    created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
@@ -283,6 +292,15 @@ ADDED_COLUMNS = (
     # Seconds the page was in use on this visit. NULL = visited before this was measured.
     ("page_visits", "seconds", "INTEGER"),
     ("personas", "version", "INTEGER NOT NULL DEFAULT 1"),
+    # The switch of each uploader's AI version: 'off' or 'preview' (app/companion.py STAGES).
+    ("personas", "stage", "TEXT NOT NULL DEFAULT 'off'"),
+    # What the admin tunes per uploader (app/companion.py TUNING); a missing setting has its usual value.
+    ("personas", "tuning_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # Free trial: whether this fan is limited to it, and the replies they have had. Clearing the chat gives none back.
+    ("companion_fans", "on_trial", "INTEGER NOT NULL DEFAULT 0"),
+    ("companion_fans", "rounds", "INTEGER NOT NULL DEFAULT 0"),
+    # Replies bought and not used yet. Apart from the free ones, so changing the trial never takes a paid reply.
+    ("companion_fans", "paid_left", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

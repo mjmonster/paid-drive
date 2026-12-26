@@ -8,8 +8,10 @@ window.PDCompanion = (() => {
     contact: '触发：拦下联系方式', identity: '触发：说明自己是 AI', pressure: '触发：拦下让人内疚或挽留的话', provider: '触发：模型服务商的内容审核'};
   const UNSAVED = '有未保存的修改。';
   const s = {};
-  const EMPTY = {root: null, ctx: null, saved: false, version: 0, model: null, persona: null, fields: [], opening: '', fans: [],
+  const BASE = document.getElementById('editorScript').dataset.base;
+  const EMPTY = {root: null, ctx: null, saved: false, version: 0, stage: 'off', tuning: null, model: null, persona: null, fields: [], opening: '', fans: [],
     settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
+  const PACKS = [0, 1, 2];   // rows for message packs (app/companion.py MOST_PACKS)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
   const chosen = new Map();   // slug -> the pretend fan last talked as
   const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(settings|(fans|messages|memories|ratings)\/.)/.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
@@ -58,8 +60,10 @@ window.PDCompanion = (() => {
     if (!s.ctx.active()) return;
     s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
-      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
+      <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpStageBox"></section><section id="cpTuningBox"></section><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
+    drawStage();
+    drawTuning();
     drawSettings();
     drawChat();
     drawMemory();
@@ -80,6 +84,25 @@ window.PDCompanion = (() => {
         <p class="stats-note" id="cpState">${note}</p></div></form>`);
   }
 
+  function drawStage() {
+    const on = s.stage === 'preview', address = `${BASE}/companion-preview/${encodeURIComponent(s.ctx.slug)}`;
+    box('#cpStageBox', `<h2 class="stats-title">开关 <small>只对这位UP主</small></h2>
+      <p class="stats-note">手机预览：${on ? '开' : '关'}。只有登录后台的人能打开，粉丝在任何情况下都看不到。目前没有对粉丝开放的选项。</p>
+      <p class="cp-erase">${s.saved ? button('stage', on ? '关闭手机预览' : '打开手机预览', {wait: ''}) : '<span class="stats-note">先保存人设。</span>'}
+        ${on ? `<a class="tool-link" href="${esc(address)}" target="_blank" rel="noopener">打开预览页 ↗</a>` : ''}</p>`);
+  }
+  function drawTuning() {
+    const field = (name, label, least, most, step, help) => `<label>${label}<small>${help}</small>
+      <input name="${name}" type="number" inputmode="decimal" min="${least}" max="${most}" step="${step}" value="${esc(s.tuning[name])}" required></label>`;
+    box('#cpTuningBox', s.saved ? `<form id="cpTuning" class="cp-settings"><h2 class="stats-title">试用和回复设置 <small>只对这位UP主</small></h2>
+      ${field('free_rounds', '免费回复条数', 0, 1000, 1, '每位粉丝一共能免费收到几条回复。0 表示没有免费体验。被规则拦下的不算。你的测试粉丝不受限制，只有手机预览会受限')}
+      ${field('context', '记住最近几条原话', 6, 60, 1, '双方的消息都算。更早的会变成摘要。越大越连贯，也越贵')}
+      ${field('temperature', '温度', 0, 1.3, 0.1, '默认 1.0，实测最稳。1.3 更活泼，但偶尔会说不通；0.5 会总说同样的话')}
+      <fieldset><legend>回复套餐</legend><small>免费体验用完后可以买，最多三种，留空就不显示。目前只在手机预览里模拟，不会收款</small>
+      ${PACKS.map(i => { const pack = s.tuning.packs[i]; return `<div class="cp-pack"><input name="replies${i}" type="number" min="1" max="10000" step="1" value="${esc(pack?.replies)}" aria-label="套餐 ${i + 1} 回复条数"> 条
+        ¥ <input name="price${i}" type="number" min="0.01" max="1000" step="0.01" value="${esc(pack && pack.price_cents / 100)}" aria-label="套餐 ${i + 1} 价格（元）"></div>`; }).join('')}</fieldset>
+      <p><button class="btn btn-primary" type="submit">保存设置</button></p></form>` : '');
+  }
   /** Not redrawn when something ends, since a key that was just typed must survive a refusal. So its buttons are
    * never greyed out; a press while something runs does nothing. */
   function drawSettings() {
@@ -173,12 +196,16 @@ window.PDCompanion = (() => {
     try { await api('/settings/test', 'POST'); } catch (error) { throw new Error(prefix + error.message); }
     if (s.ctx === ctx) ctx.toast('连接成功，可以开始试聊。');
   }
+  const tune = body => run('tuning', async current => {
+    const {tuning} = await api('/tuning', 'PUT', body);
+    if (current()) { s.tuning = tuning; drawTuning(); s.ctx.toast('设置已保存，下一条回复开始生效。'); }
+  });
   const save = () => run('save', async current => {
     const {slug} = s.ctx, body = {persona: {...s.persona}};
     const got = await api('', 'PUT', body);
     const typed = Object.entries(drafts.get(slug) || {}).filter(([name, value]) => value !== body.persona[name]);
     if (typed.length) drafts.set(slug, Object.fromEntries(typed)); else drafts.delete(slug);   // typed while saving: still unsaved
-    if (current()) { learnPersona(got); s.ctx.toast('人设已保存，下一条回复开始生效。'); }
+    if (current()) { learnPersona(got); drawStage(); drawTuning(); s.ctx.toast('人设已保存，下一条回复开始生效。'); }
   });
   const say = text => {
     const before = s.talk;
@@ -233,6 +260,10 @@ window.PDCompanion = (() => {
     forget: id => change('/memories/' + id, 'DELETE'),
     summary: () => change(`/fans/${s.fan.id}/summary`, 'PUT', typed('#cpSummary')),
     refresh: () => pickFan(s.fan.id),
+    stage: () => run('settings', async current => {
+      const {stage} = await api('/stage', 'PUT', {stage: s.stage === 'preview' ? 'off' : 'preview'});
+      if (current()) { s.stage = stage; drawStage(); }
+    }),
     settings: () => { s.changing = true; drawSettings(); },
     keep: () => { s.changing = false; drawSettings(); },
     try: () => run('settings', () => tryIt()),
@@ -268,11 +299,20 @@ window.PDCompanion = (() => {
     s.root.querySelector('#cpState').textContent = UNSAVED;
   });
   document.addEventListener('submit', async event => {
-    const form = ['#cpPersona', '#cpSettings', '#cpForm', '#cpFanForm'].map(id => event.target.closest(id)).find(Boolean);
+    const form = ['#cpPersona', '#cpTuning', '#cpSettings', '#cpForm', '#cpFanForm'].map(id => event.target.closest(id)).find(Boolean);
     if (!form) return;
     event.preventDefault();
     if (s.busy) return;
     if (form.id === 'cpPersona') { await save(); return; }
+    if (form.id === 'cpTuning') {
+      const value = name => Number(form.elements[name].value);
+      const half = PACKS.find(i => !form.elements['replies' + i].value !== !form.elements['price' + i].value);
+      if (half !== undefined) { s.ctx.toast(`套餐 ${half + 1} 的条数和价格要一起填。`, true); return; }
+      const packs = PACKS.filter(i => form.elements['replies' + i].value && form.elements['price' + i].value)
+        .map(i => ({replies: value('replies' + i), price_cents: Math.round(value('price' + i) * 100)}));
+      await tune({free_rounds: value('free_rounds'), context: value('context'), temperature: value('temperature'), packs});
+      return;
+    }
     if (form.id === 'cpSettings') {
       const {provider, model, key} = form.elements;
       await connect({provider: provider.value, model: model.value.trim(), key: key.value.trim()});

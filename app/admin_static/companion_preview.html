@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="robots" content="noindex, nofollow">
+  <title>AI 分身手机预览</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="__BASE__/companion-preview.css">
+  <script src="__BASE__/companion-preview.js" defer></script>
+</head>
+<body>
+  <p class="notice" id="notice" role="status">正在打开…</p>
+
+  <section class="gate" id="gate" aria-labelledby="gateTitle" hidden>
+    <div class="card">
+      <h1 id="gateTitle">开始之前</h1>
+      <ul>
+        <li><strong>和你聊天的是 AI</strong>，不是她本人，她看不到你们的聊天。</li>
+        <li>仅限年满 18 周岁的成年人使用。</li>
+        <li>聊天会保存，并发给 AI 模型服务商处理。你可以随时复制或清空。</li>
+      </ul>
+      <button class="main" id="agree" type="button">我已满 18 周岁，同意并开始</button>
+      <p class="draft">预览用的示例文字，正式版本需由律师确认</p>
+    </div>
+  </section>
+
+  <main class="chat" id="chat" hidden>
+    <header>
+      <button id="leave" type="button" aria-label="退出聊天">‹</button>
+      <span class="face" id="face"></span>
+      <div><strong id="name"></strong><small>AI 分身 · 非本人</small></div>
+      <button id="copy" type="button">复制</button>
+      <button id="clear" type="button">清空</button>
+    </header>
+    <p class="left" id="left"></p>
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+    <div class="packs" id="packs"></div>
+    <form id="send"><input id="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="发消息" placeholder="说点什么…"><button class="main" type="submit">发送</button></form>
+  </main>
+</body>
+</html>

@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model, field_validator
 
 from . import companion, companion_chat as chat, companion_fans as fans, companion_memory as memory, companion_ratings as ratings, companion_rules as rules, page as pages
 from .access import audit
@@ -28,6 +28,42 @@ class ChatRequest(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=chat.MAX_MESSAGE)]
 
 
+class StageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal[companion.STAGES]
+
+
+def _between(name):
+    _, least, most = companion.TUNING[name]
+    return Field(ge=least, le=most)
+
+
+class Pack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replies: int = Field(strict=True, ge=companion.PACK["replies"][0], le=companion.PACK["replies"][1])
+    price_cents: int = Field(strict=True, ge=companion.PACK["price_cents"][0], le=companion.PACK["price_cents"][1])
+
+
+class PackRequest(Pack):
+    """The pack as the buyer saw it: refused if it is no longer on offer at that price."""
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+class TuningRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    packs: list[Pack] = Field(default=[], max_length=companion.MOST_PACKS)
+    free_rounds: int = _between("free_rounds")
+    context: int = _between("context")
+    temperature: float = _between("temperature")
+
+    @field_validator("packs")
+    @classmethod
+    def each_once(cls, packs):
+        if len({p.replies for p in packs}) != len(packs):
+            raise ValueError("two packs with the same number of replies")
+        return packs
+
+
 class SettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: str = Field(max_length=40)
@@ -50,6 +86,7 @@ class RatingRequest(BaseModel):
     vote: Literal["up", "down"]
 
 
+PREVIEW_FAN = "手机预览"
 REFUSED = "这里面有不能记住的内容（健康、证件、住址、性、钱、联系方式或付费内容）。"
 
 
@@ -60,7 +97,8 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         persona, version = companion.load(con, creator_id)
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
-                "model": model.name, "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
+                "model": model.name, "stage": companion.stage(con, creator_id),
+                "tuning": companion.tuning(con, creator_id), "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     def fan_for(con, fan_id):
         fan = fans.get(con, fan_id)
@@ -70,7 +108,9 @@ def register(application, *, base, db, catalog, model, current_admin, collection
 
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
-        return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")}, "summary": fan["summary"],
+        tuning = companion.tuning(con, fan["creator_id"])
+        return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")},
+                "left": chat.left(fan, tuning), "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
     def page_of(con, fan):
@@ -90,12 +130,12 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.connection() as con:
             fan = fan_for(con, fan_id)
             persona, version = companion.load(con, fan["creator_id"])
-            page = page_of(con, fan)
+            page, tuning = page_of(con, fan), companion.tuning(con, fan["creator_id"])
         if not persona:
             raise HTTPException(409, "请先保存人设，再开始聊天。")
         limit("companion:" + session["username"], 300, 3600)
         try:
-            return await step(fan, chat.Speaker(persona, version, page))
+            return await step(fan, chat.Speaker(persona, version, page, tuning))
         except ModelError as error:
             raise HTTPException(502, str(error)) from None
         except chat.Gone:
@@ -120,6 +160,39 @@ def register(application, *, base, db, catalog, model, current_admin, collection
                 raise HTTPException(422, str(error)) from None
             audit(con, "persona_edited", f"{collection['id']} by {session['username']}")
             return described(con, collection["id"], page)
+
+    @application.put(base + "/stage", include_in_schema=False)
+    def switch_stage(payload: StageRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            if not companion.switch(con, collection["id"], payload.stage):
+                raise HTTPException(409, "请先保存人设，再打开手机预览。")
+            audit(con, "companion_stage", f"{collection['id']} {payload.stage} by {session['username']}")
+            return described(con, collection["id"], pages.load(con, collection))
+
+    @application.put(base + "/tuning", include_in_schema=False)
+    def tune(payload: TuningRequest, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            if not companion.tune(con, collection["id"], payload.model_dump()):
+                raise HTTPException(409, "请先保存人设。")
+            audit(con, "companion_tuned", f"{collection['id']} {payload.model_dump_json()} by {session['username']}")
+            return described(con, collection["id"], pages.load(con, collection))
+
+    @application.post(base + "/preview", include_in_schema=False)
+    def open_preview(request: Request, slug: str | None = None):
+        """What the phone prototype shows. It talks as its own pretend fan, who gets the free trial a customer would."""
+        current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            if companion.stage(con, collection["id"]) != "preview":
+                raise HTTPException(409, "手机预览没有打开。请在后台「AI 分身」里打开。")
+            page = pages.load(con, collection)
+            fan = next((f["id"] for f in fans.names(con, collection["id"]) if f["name"] == PREVIEW_FAN), None)
+            return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"),
+                    **fan_state(con, fan or fans.add(con, collection["id"], PREVIEW_FAN, on_trial=True))}
 
     @application.get(base + "/settings", include_in_schema=False)
     def get_settings(request: Request):
@@ -181,6 +254,19 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.connection() as con:
             return fan_state(con, fan_id)
 
+    @application.post(base + "/fans/{fan_id}/packs", include_in_schema=False)
+    def simulate_pack(fan_id: str, payload: PackRequest, request: Request):
+        """What buying a pack will feel like. Nothing is charged: real payment waits for docs/AI_COMPANION.md."""
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            fan, pack = fan_for(con, fan_id), payload.model_dump(exclude={"id"})
+            if not fan["on_trial"] or fan["underage"]:
+                raise HTTPException(409, "这位粉丝不能购买回复。")
+            if pack not in companion.tuning(con, fan["creator_id"])["packs"]:
+                raise HTTPException(409, "这个套餐已经更新，请刷新后再选。")
+            fans.add_pack(con, fan_id, payload.id, pack)
+            return fan_state(con, fan_id)
+
     @application.put(base + "/fans/{fan_id}/greetings", include_in_schema=False)
     def switch_greetings(fan_id: str, payload: GreetingsRequest, request: Request):
         current_admin(request, write=True)
@@ -195,7 +281,9 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             result = await chat.answer(db, model, speaker, fan, payload.text)
             if not result["guard"]:
                 later.add_task(memory.learn, db, model, speaker.page, fan_id)
-            return result
+            with db.connection() as con:
+                fan = fans.get(con, fan_id) or fan
+            return {**result, "left": chat.left(fan, speaker.tuning), "paid": fan["paid_left"]}
         return await talk(request, fan_id, step)
 
     @application.post(base + "/fans/{fan_id}/retry", include_in_schema=False)

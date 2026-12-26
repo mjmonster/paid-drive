@@ -93,6 +93,40 @@ def store(con, creator_id, persona) -> int:
     return version
 
 
+TUNING = {   # name: (usual value, least, most)
+    "free_rounds": (20, 0, 1000),       # replies a visitor gets before the free trial ends
+    "context": (20, 6, 60),             # messages sent word for word; older ones become the summary
+    "temperature": (1.0, 0.0, 1.3)}     # how varied her replies are; tried on DeepSeek, 1.5 turns into nonsense
+
+
+MOST_PACKS = 3
+PACK = {"replies": (1, 10000), "price_cents": (1, 100_000)}   # least, most
+
+
+def tuning(con, creator_id) -> dict:
+    row = con.execute("SELECT tuning_json FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
+    return {**{name: usual for name, (usual, _, _) in TUNING.items()}, "packs": [], **(json.loads(row["tuning_json"]) if row else {})}
+
+
+def tune(con, creator_id, values) -> bool:
+    """False when she has no saved persona yet. Not part of the persona's version: her words did not change."""
+    return con.execute("UPDATE personas SET tuning_json=? WHERE creator_id=?", (json.dumps(values), creator_id)).rowcount > 0
+
+
+# Who can open her AI chat page. There is deliberately no public stage: see docs/AI_COMPANION.md before adding one.
+STAGES = ("off", "preview")   # nobody; a logged-in admin, on a phone
+
+
+def stage(con, creator_id) -> str:
+    row = con.execute("SELECT stage FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
+    return row["stage"] if row else "off"
+
+
+def switch(con, creator_id, to) -> bool:
+    """False when she has no saved persona yet."""
+    return con.execute("UPDATE personas SET stage=? WHERE creator_id=?", (to, creator_id)).rowcount > 0
+
+
 def opening(persona, page) -> str:
     """What a fan reads before anyone has typed. The post it mentions is checked like anything else the AI says."""
     latest = next((rules.plain(p["text"]) for p in page["posts"] if not p["locked"] and rules.plain(p["text"])), "")

@@ -1,0 +1,40 @@
+/* Phone prototype of the AI companion chat. Deliberately plain: the real look comes from the design. */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{font:16px/1.5 "PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;color:#14161a;background:#eceef2}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0 10px;min-height:44px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid #1677ff;outline-offset:1px}
+.main{background:#14161a;color:#fff;border-radius:12px;padding:0 18px}
+.main:disabled{opacity:.5}
+.notice{padding:40vh 24px 0;text-align:center;color:#5d636d;margin:0}
+.gate{position:fixed;inset:0;display:grid;align-items:end;background:rgba(20,22,26,.45)}
+.card{background:#fff;border-radius:20px 20px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom));width:min(480px,100%);margin:0 auto}
+.card h1{font-size:20px;margin:0 0 10px}
+.card ul{margin:0 0 18px;padding-left:20px}
+.card li{margin-bottom:8px}
+.card .main{width:100%;min-height:50px}
+.draft{font-size:13px;color:#5d636d;text-align:center;margin:10px 0 0}
+.chat{display:flex;flex-direction:column;height:100dvh;max-width:480px;margin:0 auto;background:#f5f6f8}
+.chat header{display:flex;align-items:center;gap:8px;padding:6px 8px;padding-top:calc(6px + env(safe-area-inset-top));background:#fff;border-bottom:1px solid #e3e5ea}
+.chat header div{flex:1;min-width:0}
+.chat header strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
+.chat header small{font-size:13px;color:#5d636d}
+#leave{font-size:26px}
+.face{width:38px;height:38px;border-radius:50%;overflow:hidden;background:#dfe2e8;display:grid;place-items:center;flex:none}
+.face img{width:100%;height:100%;object-fit:cover}
+.left{margin:0;padding:5px 12px;text-align:center;font-size:13px;color:#5d636d;background:#fff;border-bottom:1px solid #e3e5ea}
+.left:empty{display:none}
+.packs{display:flex;flex-wrap:wrap;gap:8px;padding:12px;background:#fff;border-top:1px solid #e3e5ea}
+.packs:empty{display:none}
+.packs p{flex-basis:100%;margin:0;font-size:14px}
+.packs small{flex-basis:100%;font-size:13px;color:#5d636d}
+.packs button{flex:1 1 90px;min-height:60px;border:1px solid #14161a;border-radius:12px;line-height:1.3}
+.packs strong{display:block}
+.log{flex:1;overflow-y:auto;padding:14px 12px}
+.log p{width:fit-content;max-width:80%;margin:0 0 10px;padding:9px 13px;border-radius:16px 16px 16px 5px;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
+.log .me{margin-left:auto;background:#cfe6ff;border-radius:16px 16px 5px 16px}
+.log .wait{color:#5d636d}
+.chat form{display:flex;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e3e5ea}
+.chat input{flex:1;min-width:0;height:44px;border:1px solid #d4d8df;border-radius:12px;padding:0 12px}

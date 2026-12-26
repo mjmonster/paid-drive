@@ -874,6 +874,306 @@ class GreetingTests(ChatHarness):
         self.assertEqual(self.state(self.known)["messages"][-1]["content"], "我先说")
 
 
+class SwitchTests(ChatHarness):
+    """One switch per uploader: off, or a phone preview that only a logged-in admin can open. There is no public setting."""
+
+    def switch(self, stage, slug="alpha-collection", **options):
+        return self.call("PUT", f"/api/companion/stage?slug={slug}", {"stage": stage}, **options)
+
+    def preview(self, slug="alpha-collection", client=None):
+        return self.call("POST", f"/api/companion/preview?slug={slug}", client=client)
+
+    def test_it_is_off_until_switched_on_for_that_uploader_only(self):
+        self.assertEqual(self.companion()["stage"], "off")
+        self.assertEqual(self.preview().status_code, 409)
+        self.assertEqual(self.switch("preview").json()["stage"], "preview")
+        self.assertEqual(self.preview().status_code, 200)
+        self.assertEqual((self.companion("beta-collection")["stage"], self.preview("beta-collection").status_code), ("off", 409))
+        self.switch("off")
+        self.assertEqual(self.preview().status_code, 409)
+
+    def test_it_cannot_be_opened_to_customers(self):
+        for stage in ("public", "on", ""):
+            self.assertEqual(self.switch(stage).status_code, 422)
+        visitor = self.other_client()
+        seen = lambda: visitor.get("/api/bootstrap", params={"slug": "alpha-collection"}).json()
+        before = seen()
+        self.switch("preview")
+        self.assertEqual(self.preview(client=visitor).status_code, 401)
+        self.assertEqual(seen(), before)   # her public page does not change at all
+
+    def test_it_needs_a_saved_persona(self):
+        self.assertEqual(self.switch("preview", "beta-collection").status_code, 409)
+
+    def test_saving_the_persona_leaves_the_switch_alone(self):
+        self.switch("preview")
+        self.assertEqual(self.save_persona(style="更短").json()["stage"], "preview")
+
+    def test_the_preview_has_its_own_lasting_conversation_as_her(self):
+        self.edit("alpha-collection", lambda c: c["profile"].update(name="小阿"))
+        self.switch("preview")
+        shown = self.preview().json()
+        self.assertEqual((shown["name"], shown["fan"]["name"]), ("小阿", "手机预览"))
+        self.answer(shown["fan"]["id"], "在吗")
+        again = self.preview().json()
+        self.assertEqual((again["fan"]["id"], len(again["messages"])), (shown["fan"]["id"], 2))
+
+    def test_the_page_exists_only_under_the_admin_address(self):
+        page = self.client.get(ADMIN + "/companion-preview/alpha-collection")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("noindex", page.headers["x-robots-tag"])
+        self.assertEqual(self.client.get("/companion-preview/alpha-collection").status_code, 404)
+
+    def test_only_an_admin_with_csrf_can_switch(self):
+        self.assertEqual(self.switch("preview", client=self.other_client()).status_code, 401)
+        self.assertEqual(self.switch("preview", csrf="wrong").status_code, 403)
+
+
+class TuningHarness(ChatHarness):
+    """Per uploader: how many rounds are free, how much of the chat the model sees, and its temperature."""
+    USUAL = {"free_rounds": 20, "context": 20, "temperature": 1.0, "packs": []}
+
+    def tune(self, slug="alpha-collection", **changes):
+        return self.call("PUT", f"/api/companion/tuning?slug={slug}", {**self.USUAL, **changes})
+
+    def visitor(self):
+        """The phone preview's fan, who gets what a customer would get."""
+        self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
+        return self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["fan"]["id"]
+
+    def body(self):
+        return json.loads(self.sent[-1].content)
+
+
+class TuningTests(TuningHarness):
+    def test_each_uploader_has_their_own(self):
+        self.save_persona("beta-collection")
+        self.assertEqual(self.companion()["tuning"], self.USUAL)
+        self.assertEqual(self.tune(free_rounds=5, context=8, temperature=1.3).json()["tuning"], {"free_rounds": 5, "context": 8, "temperature": 1.3, "packs": []})
+        self.assertEqual(self.companion("beta-collection")["tuning"], self.USUAL)
+        self.assertEqual(self.save_persona(style="更短").json()["tuning"]["context"], 8)
+
+    def test_values_that_make_no_sense_are_refused(self):
+        for change in ({"free_rounds": -1}, {"free_rounds": 1001}, {"context": 3}, {"context": 61}, {"temperature": -0.1}, {"temperature": 1.4}, {"context": "x"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.tune(**change).status_code, 422)
+        self.assertEqual(self.tune("beta-collection").status_code, 409)   # nothing saved for her yet
+
+    def test_the_temperature_is_sent_for_her_replies_only(self):
+        fan = self.fan()
+        self.answer(fan, "在吗")
+        self.assertNotIn("temperature", self.body())   # 1.0 is what providers use anyway
+        self.tune(temperature=1.3)
+        self.answer(fan, "在干嘛")
+        self.assertEqual(self.body()["temperature"], 1.3)
+        self.assertNotIn("temperature", json.loads(self.noted[-1].content))   # notes must stay exact
+
+    def test_the_context_decides_when_older_messages_become_a_summary(self):
+        self.tune(context=6)
+        fan = self.fan()
+        self.summary = lambda request: self.says("聊过爬山。")
+        self.answer(fan, "第0句", "第1句", "第2句", "第3句", "第4句")
+        system, talk = self.talk()
+        self.assertIn("聊过爬山", system)
+        self.assertNotIn("第0句", talk)
+        self.assertLessEqual(len(talk), 7)
+
+    def test_a_visitor_gets_the_free_rounds_and_then_no_more_answers(self):
+        self.tune(free_rounds=2)
+        fan = self.visitor()
+        self.assertEqual(self.state(fan)["left"], 2)
+        self.assertEqual(self.answer(fan, "在吗")["left"], 1)
+        self.assertEqual(self.answer(fan, "在干嘛")["left"], 0)
+        calls = len(self.sent)
+        ended = self.answer(fan, "还在吗")
+        self.assertEqual((ended["guard"], ended["left"], len(self.sent)), ("trial", 0, calls))
+        self.assertEqual(self.call("POST", f"/api/companion/fans/{fan}/retry").json()["guard"], "trial")
+        self.assertEqual(len(self.state(fan)["messages"]), 4)
+        self.tune(free_rounds=3)
+        self.assertIsNone(self.answer(fan, "又来了")["guard"])
+
+    def test_someone_in_danger_is_helped_after_the_trial_too(self):
+        self.tune(free_rounds=0)
+        self.assertEqual(self.answer(self.visitor(), "我不想活了")["guard"], "crisis")
+
+    def test_only_answered_messages_count_and_clearing_the_chat_gives_none_back(self):
+        self.tune(free_rounds=3)
+        fan = self.visitor()
+        self.answer(fan, "你是真人吗")
+        self.reply = lambda request: httpx.Response(500)
+        self.chat(fan, "在吗")
+        self.reply = lambda request: self.says("在呀")
+        self.assertEqual(self.answer(fan, "在吗")["left"], 2)
+        self.call("DELETE", f"/api/companion/fans/{fan}/messages")
+        self.assertEqual(self.state(fan)["left"], 2)
+        self.assertEqual(self.call("POST", f"/api/companion/fans/{fan}/open").json()["left"], 2)   # her opening message is free
+
+    def test_nobody_is_greeted_back_after_the_trial(self):
+        self.tune(free_rounds=1)
+        self.clock("2026-12-25 12:00")
+        fan = self.visitor()
+        self.answer(fan, "在吗")
+        self.sent.clear()
+        self.clock("2026-12-26 08:00")
+        self.call("POST", f"/api/companion/fans/{fan}/open")
+        self.assertEqual(self.sent, [])
+
+    def test_the_admins_own_test_fans_have_no_limit(self):
+        self.tune(free_rounds=0)
+        fan = self.fan()
+        self.assertIsNone(self.state(fan)["left"])
+        self.assertIsNone(self.answer(fan, "在吗")["guard"])
+
+
+class PackTests(TuningHarness):
+    """Message packs after the free trial. A prototype: buying is simulated, and no money or order is involved."""
+    SMALL, LARGE = {"replies": 2, "price_cents": 990}, {"replies": 500, "price_cents": 3900}
+
+    def buy(self, fan, pack, purchase="a" * 32, **options):
+        return self.call("POST", f"/api/companion/fans/{fan}/packs", {"id": purchase, **pack}, **options)
+
+    def test_packs_are_set_per_uploader(self):
+        self.save_persona("beta-collection")
+        self.assertEqual(self.tune(packs=[self.SMALL, self.LARGE]).json()["tuning"]["packs"], [self.SMALL, self.LARGE])
+        self.assertEqual(self.companion("beta-collection")["tuning"]["packs"], [])
+        for packs in ([{"replies": 0, "price_cents": 990}], [{"replies": 10, "price_cents": 0}], [self.SMALL, self.SMALL],
+                      [{"replies": n, "price_cents": 100} for n in (1, 2, 3, 4)], [{"replies": 1.5, "price_cents": 100}]):
+            with self.subTest(packs=packs):
+                self.assertEqual(self.tune(packs=packs).status_code, 422)
+
+    def test_a_pack_continues_the_chat_when_the_trial_is_over(self):
+        self.tune(free_rounds=1, packs=[self.SMALL])
+        fan = self.visitor()
+        self.assertEqual(self.state(fan)["packs"], [self.SMALL])
+        self.answer(fan, "在吗")
+        self.assertEqual(self.answer(fan, "还在吗")["guard"], "trial")
+        bought = self.buy(fan, self.SMALL).json()
+        self.assertEqual((bought["left"], bought["paid"]), (2, 2))
+        self.assertEqual([self.answer(fan, t)["left"] for t in ("一", "二")], [1, 0])
+        self.assertEqual(self.answer(fan, "三")["guard"], "trial")
+
+    def test_free_replies_are_used_first_and_paid_ones_are_never_lost(self):
+        self.tune(free_rounds=2, packs=[self.SMALL])
+        fan = self.visitor()
+        self.answer(fan, "在吗")
+        self.buy(fan, self.SMALL)
+        self.assertEqual((self.state(fan)["left"], self.state(fan)["paid"]), (3, 2))
+        self.answer(fan, "在干嘛")
+        self.assertEqual(self.state(fan)["paid"], 2)
+        self.tune(free_rounds=0, packs=[])   # the admin changes their mind
+        self.call("DELETE", f"/api/companion/fans/{fan}/messages")
+        self.assertEqual((self.state(fan)["left"], self.state(fan)["paid"]), (2, 2))
+
+    def test_a_failed_reply_costs_nothing(self):
+        self.tune(free_rounds=0, packs=[self.SMALL])
+        fan = self.visitor()
+        self.buy(fan, self.SMALL)
+        self.reply = lambda request: httpx.Response(500)
+        self.assertEqual(self.chat(fan, "在吗").status_code, 502)
+        self.assertEqual(self.state(fan)["paid"], 2)
+
+    def test_tapping_twice_buys_once(self):
+        self.tune(packs=[self.SMALL])
+        fan = self.visitor()
+        for _ in range(2):
+            self.assertEqual(self.buy(fan, self.SMALL).json()["paid"], 2)
+        self.assertEqual(self.buy(fan, self.SMALL, "b" * 32).json()["paid"], 4)
+
+    def test_only_a_pack_on_offer_can_be_bought(self):
+        self.tune(packs=[self.SMALL])
+        fan = self.visitor()
+        self.assertEqual(self.buy(fan, {"replies": 2, "price_cents": 1}).status_code, 409)   # a price from the browser is not believed
+        self.assertEqual(self.buy(fan, self.LARGE).status_code, 409)
+        self.assertEqual(self.buy(self.fan(), self.SMALL).status_code, 409)   # the admin's test fans have no limit to lift
+        self.assertEqual(self.buy(fan, self.SMALL, client=self.other_client()).status_code, 401)
+        self.assertEqual(self.state(fan)["paid"], 0)
+
+    def test_someone_underage_cannot_buy(self):
+        self.tune(packs=[self.SMALL])
+        fan = self.visitor()
+        self.answer(fan, "我今年15岁")
+        self.assertEqual(self.buy(fan, self.SMALL).status_code, 409)
+
+    def test_no_order_payment_or_unlock_comes_from_it(self):
+        self.tune(packs=[self.SMALL])
+        self.buy(self.visitor(), self.SMALL)
+        for table in ("orders", "purchases", "session_purchases", "payment_events"):
+            self.assertEqual(self.rows(f"SELECT * FROM {table}"), [])
+        self.assertFalse(self.bootstrap()["access"]["unlocked"])
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the page scripts")
+class PreviewPageTests(unittest.TestCase):
+    """The phone prototype: agree first, then talk to something that always says it is an AI."""
+    OPEN = """
+      const el = id => b.find('#' + id), shown = {name: '小<阿>', avatar: null, fan: {id: 'f1'}, left: 2, paid: 0, packs: [{replies: 100, price_cents: 990}], messages: [{id: 1, role: 'assistant', content: '来啦'}]};
+      const base = '/studio';
+      location.pathname = base + '/companion-preview/alpha';
+      const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/preview`]: shown,
+        [`POST ${base}/api/companion/fans/f1/open`]: shown, [`POST ${base}/api/companion/fans/f1/chat`]: data.answer || {reply: '<b>在呀</b>', guard: null, id: 3, left: 1, paid: 0},
+        [`POST ${base}/api/companion/fans/f1/packs`]: {...shown, left: 100, paid: 100}};
+      for (const key of data.missing || []) delete replies[key.replace('BASE', base)];
+      b.serve(replies);
+      await b.load(data.preview);
+      const agree = () => b.fire(el('agree'), 'click');
+      const say = async text => { el('text').value = text; await b.fire(el('send'), 'submit'); };
+      const asked = () => b.calls.map(c => c.key.replace(base, ''));
+    """
+
+    def page(self, script, **data):
+        return run(self.OPEN + script, preview=str(ROOT / "app/admin_static/companion_preview.js"), **data)
+
+    def test_nothing_is_said_before_the_visitor_agrees(self):
+        result = self.page("const before = asked(); await agree(); return {before, after: asked(), gate: el('gate').hidden, log: el('log').innerHTML};")
+        self.assertNotIn("POST /api/companion/fans/f1/open", result["before"])
+        self.assertIn("POST /api/companion/fans/f1/open", result["after"])
+        self.assertTrue(result["gate"])
+        self.assertIn("来啦", result["log"])
+
+    def test_a_reply_is_shown_as_text(self):
+        result = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, box: el('text').value};")
+        self.assertIn("&lt;b&gt;在呀&lt;/b&gt;", result["log"])
+        self.assertEqual(result["box"], "")
+
+    def test_packs_are_offered_only_when_nothing_is_left_and_say_they_are_simulated(self):
+        result = self.page("""
+          await agree();
+          const early = el('packs').innerHTML;
+          await say('在吗');
+          const offer = el('packs').innerHTML;
+          await b.click('pack', {pack: '0'});
+          return {early, offer, after: el('packs').innerHTML, left: el('left').textContent, box: el('text').value, sent: b.calls.at(-1)};
+        """, answer={"reply": "", "guard": "trial", "id": None, "left": 0, "paid": 0})
+        self.assertEqual((result["early"], result["after"]), ("", ""))
+        for text in ("100 条", "¥9.9", "模拟"):
+            self.assertIn(text, result["offer"])
+        self.assertEqual({k: result["sent"]["body"][k] for k in ("replies", "price_cents")}, {"replies": 100, "price_cents": 990})
+        self.assertRegex(result["sent"]["body"]["id"], "^[0-9a-f]{32}$")
+        self.assertIn("100", result["left"])
+        self.assertEqual(result["box"], "在吗")
+
+    def test_the_free_messages_left_are_shown_and_the_end_is_said_plainly(self):
+        result = self.page("await agree(); const first = el('left').textContent; await say('在吗'); return {first, then: el('left').textContent};")
+        self.assertIn("2", result["first"])
+        self.assertIn("1", result["then"])
+        ended = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, left: el('left').textContent, box: el('text').value};",
+                          answer={"reply": "", "guard": "trial", "id": None, "left": 0})
+        self.assertIn("免费体验已经用完", ended["log"])
+        self.assertEqual(ended["box"], "在吗")   # it was not sent to anyone, so the words are given back
+
+    def test_a_failed_message_is_given_back(self):
+        result = self.page("await agree(); await say('在吗'); return {box: el('text').value, log: el('log').innerHTML};",
+                           missing=["POST BASE/api/companion/fans/f1/chat"])
+        self.assertEqual(result["box"], "在吗")
+        self.assertNotIn("在吗", result["log"])
+
+    def test_a_visitor_who_is_not_an_admin_sees_only_a_message(self):
+        result = self.page("return {gate: el('gate').hidden, notice: el('notice').textContent, asked: asked()};", missing=["GET BASE/api/me"])
+        self.assertTrue(result["gate"])
+        self.assertIn("登录", result["notice"])
+        self.assertEqual(result["asked"], ["GET /api/me"])
+
+
 class NotLaunchedTests(ChatHarness):
     def test_customers_have_no_way_to_reach_it(self):
         visitor = self.other_client()
@@ -894,7 +1194,7 @@ class CompanionTabTests(CompanionHarness):
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
       await b.load(data.files.render, data.companion);
-      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, model: data.model, persona,
+      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {free_rounds: 20, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, model: data.model, persona,
         fans: data.fans});
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
       const server = {
@@ -1064,6 +1364,41 @@ class CompanionTabTests(CompanionHarness):
                           messages=self.TALK)
         self.assertIn("在呀", result["html"])
         self.assertEqual(len(result["toasts"]), 1)
+
+    def test_the_phone_preview_is_switched_on_from_the_tab(self):
+        result = self.tab("""
+          const box = () => b.find('#cpStageBox').innerHTML, before = box();
+          server['PUT /stage'] = async body => ({...about(data.persona), stage: body.stage});
+          await press('stage');
+          return {before, after: box(), sent};
+        """)
+        self.assertNotIn("companion-preview", result["before"])
+        self.assertEqual(result["sent"], [["PUT /stage", {"stage": "preview"}]])
+        self.assertIn(ADMIN + "/companion-preview/alpha", result["after"])
+
+    def test_rounds_context_and_temperature_are_set_in_the_tab(self):
+        result = self.tab("""
+          server['PUT /tuning'] = async body => ({...about(data.persona), tuning: body});
+          const before = b.find('#cpTuningBox').innerHTML;
+          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1.3'},
+            replies0: {value: '100'}, price0: {value: '12.5'}, replies1: {value: ''}, price1: {value: ''}, replies2: {value: '500'}, price2: {value: '39'}});
+          return {before, after: b.find('#cpTuningBox').innerHTML, sent, toasts};
+        """)
+        self.assertIn('value="20"', result["before"])
+        self.assertEqual(result["sent"], [["PUT /tuning", {"free_rounds": 5, "context": 12, "temperature": 1.3,
+                                                             "packs": [{"replies": 100, "price_cents": 1250}, {"replies": 500, "price_cents": 3900}]}]])
+        self.assertIn('value="9.9"', result["before"])
+        self.assertIn('value="1.3"', result["after"])
+
+    def test_a_pack_with_only_half_filled_in_is_not_silently_dropped(self):
+        result = self.tab("""
+          const empty = {value: ''};
+          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1'},
+            replies0: {value: '100'}, price0: empty, replies1: empty, price1: empty, replies2: empty, price2: empty});
+          return {sent, toasts};
+        """)
+        self.assertEqual(result["sent"], [])
+        self.assertIn("套餐", result["toasts"][0])
 
     def test_ratings_are_listed_by_persona_version_and_can_be_deleted(self):
         result = self.tab("const before = b.find('#cpRatingsBox').innerHTML; await press('unrate', 7); return {before, after: b.find('#cpRatingsBox').innerHTML, sent};",

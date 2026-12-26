@@ -12,13 +12,13 @@ MAX_NAME = 20
 MAX_MEMORIES = 60   # of each kind
 
 
-def add(con, creator_id, name) -> str:
+def add(con, creator_id, name, on_trial=False) -> str:
     name = " ".join(name.split())
     if not 0 < len(name) <= MAX_NAME:
         raise ValueError(f"粉丝名字需要 1 到 {MAX_NAME} 个字。")
     fan_id = uuid.uuid4().hex
-    if con.execute("INSERT OR IGNORE INTO companion_fans(id,creator_id,name,created_at) VALUES(?,?,?,?)",
-                   (fan_id, creator_id, name, now())).rowcount == 0:
+    if con.execute("INSERT OR IGNORE INTO companion_fans(id,creator_id,name,on_trial,created_at) VALUES(?,?,?,?,?)",
+                   (fan_id, creator_id, name, on_trial, now())).rowcount == 0:
         raise LookupError("已经有这个名字的粉丝了。")
     return fan_id
 
@@ -48,6 +48,20 @@ def messages(con, fan_id, limit=200, after=0) -> list:
 def say(con, fan_id, role, content, model=None, persona_version=None) -> int:
     return con.execute("INSERT INTO companion_messages(fan_id,role,content,model,persona_version,created_at) VALUES(?,?,?,?,?,?)",
                        (fan_id, role, content, model, persona_version, now())).lastrowid
+
+
+def use_round(con, fan_id, free_rounds) -> bool:
+    """Take one reply, free ones first. False when none is left (e.g. two messages sent at once)."""
+    return any(con.execute(f"UPDATE companion_fans SET {change} WHERE id=? AND {allowed}", (fan_id, *values)).rowcount
+               for change, allowed, values in (("rounds=rounds+1", "(on_trial=0 OR rounds<?)", (free_rounds,)),
+                                               ("paid_left=paid_left-1", "paid_left>0", ())))
+
+
+def add_pack(con, fan_id, purchase_id, pack):
+    """The browser makes the id, so tapping twice adds it once."""
+    if con.execute("INSERT OR IGNORE INTO companion_packs(id,fan_id,replies,price_cents,created_at) VALUES(?,?,?,?,?)",
+                   (purchase_id, fan_id, pack["replies"], pack["price_cents"], now())).rowcount:
+        con.execute("UPDATE companion_fans SET paid_left=paid_left+? WHERE id=?", (pack["replies"], fan_id))
 
 
 def heard(con, fan_id):

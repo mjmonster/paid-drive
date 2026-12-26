@@ -36,13 +36,25 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/chat_model.py` | Adapter for any "chat completions" provider |
 | `app/companion_settings.py` | Provider, model and encrypted API key, entered in the portal; the fixed list of providers |
 | `app/secret_box.py` | Encrypts what the database keeps; its secret is a file outside the database |
+| `app/admin_static/companion_preview.*` | Phone prototype of the fan's chat page, admin-only and plain on purpose: the look will come from the design |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
 | `personas`, `companion_*` tables in `app/db.py` | Persona with a version number; fans, messages, memories, ratings |
 
 ### How it behaves
 - **Persona:** 19 fields. "Her life" is one story per line; at most 3 that share words with the last few messages are sent. A line may start with keywords (`宠物、猫：…`). Words that became paid after saving are removed from every prompt.
+- **Switch:** one per uploader, `off` (default) or `preview`. Preview opens `<admin path>/companion-preview/<slug>` for a logged-in
+  admin only. There is deliberately no public stage; adding one means finishing [AI_COMPANION.md](AI_COMPANION.md) first.
+- **Free trial:** each uploader has a number of free replies per fan (default 20), in total, not per day. Only the phone preview's fan is
+  limited; the admin's test fans are not. Messages a rule stopped are free, 换一个 counts, clearing the chat gives none back. At the end the
+  page says so plainly, not in her voice; nobody is greeted back, and signs of self-harm are still answered.
+- **Message packs** (chosen by the owner on 2026-12-26 for after the trial): up to three per uploader, replies and price. Offered by the page
+  only when nothing is left. **Buying is simulated**: it adds replies to the preview's fan and creates no order, payment or `purchases` row.
+  Free replies are used first; paid ones are kept apart (`paid_left`), so changing the trial never takes them. The server only accepts a pack
+  on offer at that exact price, once per purchase id. Someone marked under 18 cannot buy.
+- **Tuning per uploader:** how many recent messages are sent word for word (default 20) and temperature (default 1.0, at most 1.3).
+  Tried on `deepseek-flash`, 15 replies each: 0.5 repeats itself, 1.0 is best, 1.3 sometimes makes no sense, 1.5 often does not.
 - **Ratings:** each keeps the message, reply, model and persona version. The version goes up only when the persona text changes. 换一个 replaces the last reply; if the new one fails or breaks a rule, the old one stays.
-- **Memory:** after each reply a second model call looks for facts and dated follow-ups; past 20 messages, a third writes the older ones into a summary. Both run after the reply is sent and are tried again next time if they fail. So a message costs about two calls.
+- **Memory:** after each reply a second model call looks for facts and dated follow-ups; past the context setting, a third writes the older ones into a summary. Both run after the reply is sent and are tried again next time if they fail. So a message costs about two calls.
 - **Correcting or deleting** a memory also drops the summary and stops earlier messages being sent, because the detail may stand there too. Other facts stay, and the conversation can still be read.
 - **Nothing a rule stopped is stored**, only a mark on the fan if they said they are under 18. That mark ends the chat until the fan is erased.
 - **Greetings:** 06:00-10:59 and 18:00-21:59 Beijing, one a day (the opening message counts), stop after three unanswered, not within 3 hours of the last message, never for someone marked under 18.

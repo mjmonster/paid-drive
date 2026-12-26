@@ -8,13 +8,11 @@ from datetime import date, datetime, timedelta
 import json
 import logging
 
-from . import companion_fans as fans, companion_rules as rules
+from . import companion, companion_fans as fans, companion_rules as rules
 from .access import now
 from .stats import CHINA
 
-RECENT = 20             # more unsettled messages than this are summarised,
-KEEP = 10               # except the latest ones
-MOST_SENT = 40          # if summaries keep failing
+SEARCHED = 20           # messages looked through for facts at a time
 LONGEST = 80            # characters in one fact
 LONGEST_SUMMARY = 500
 MOST_LEARNT = 8         # from one exchange
@@ -38,8 +36,8 @@ def _data(value) -> str:
 # ---- telling the model ------------------------------------------------------------
 
 def recent(con, fan) -> list:
-    """The messages the model still gets word for word."""
-    return fans.messages(con, fan["id"], MOST_SENT, after=fan["settled_to"])
+    """The messages the model still gets word for word. More than her ``context`` only if summaries keep failing."""
+    return fans.messages(con, fan["id"], 2 * companion.tuning(con, fan["creator_id"])["context"], after=fan["settled_to"])
 
 
 def known(con, fan) -> dict:
@@ -120,7 +118,7 @@ async def _learn_facts(db, model, page, fan_id):
         fan = fans.get(con, fan_id)
         if not fan:
             return
-        said, facts = fans.messages(con, fan_id, RECENT, after=fan["learned_to"]), fans.memories(con, fan_id)
+        said, facts = fans.messages(con, fan_id, SEARCHED, after=fan["learned_to"]), fans.memories(con, fan_id)
     if not said:
         return
     answer = await model.answer([{"role": "system", "content": _learn_prompt([m["text"] for m in facts])},
@@ -136,10 +134,12 @@ async def _learn_facts(db, model, page, fan_id):
 async def _learn_summary(db, model, page, fan_id):
     with db.connection() as con:
         fan = fans.get(con, fan_id)
-        said = recent(con, fan) if fan else []
-    if len(said) <= RECENT:
+        if not fan:
+            return
+        said, context = recent(con, fan), companion.tuning(con, fan["creator_id"])["context"]
+    if len(said) <= context:
         return
-    old = said[:-KEEP]
+    old = said[:-(context // 2)]   # half stays word for word, so this is not needed after every message
     answer = await model.answer([{"role": "system", "content": SUMMARY_PROMPT},
                                  {"role": "user", "content": _data({"旧摘要": fan["summary"], "聊天记录": _script(old)})}], max_tokens=800)
     with db.transaction() as con:
