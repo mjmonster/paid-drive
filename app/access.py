@@ -59,6 +59,11 @@ def enqueue_link(con, settings, *, purpose: str, purchase_id=None, email=None, t
     return url
 
 
+def trade_taken(con, trade_no) -> bool:
+    """One ZPay payment settles one order, of whichever kind."""
+    return any(con.execute(f"SELECT 1 FROM {table} WHERE provider_trade_no=?", (trade_no,)).fetchone() for table in ("orders", "pack_orders"))
+
+
 def fulfil_order(db, settings, order_id: str, provider_trade_no: str):
     with db.transaction() as con:
         order = con.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
@@ -71,8 +76,7 @@ def fulfil_order(db, settings, order_id: str, provider_trade_no: str):
             return dict(purchase)
         if order["status"] != "pending":
             raise HTTPException(409, "这笔订单暂时无法解锁，请联系微信客服。")
-        duplicate = con.execute("SELECT id FROM orders WHERE provider_trade_no=?", (provider_trade_no,)).fetchone()
-        if duplicate:
+        if trade_taken(con, provider_trade_no):
             raise HTTPException(409, "这笔支付已关联其他订单，请联系微信客服。")
         stamp = now()
         pid = uuid.uuid4().hex

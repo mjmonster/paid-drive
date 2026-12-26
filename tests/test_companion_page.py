@@ -1,0 +1,382 @@
+"""The phone page of an uploader's AI chat (admin only), run under Node: her page, the notice, the chat, the packs."""
+import unittest
+
+from app.chat_terms import ChatTerms
+from app.companion_look import Look, gradients
+from test_page_scripts import NODE, ROOT, run
+
+ADMIN_JS = ROOT / "app/admin_static"
+LOOK = Look().model_dump()
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the page scripts")
+class PhonePageTests(unittest.TestCase):
+    OPEN = """
+      const el = id => b.find('#' + id), base = '/studio', waits = [];
+      const shown = {name: '小<阿>', avatar: 'a1', cover: 'c1', look: data.look, gradients: data.gradients, terms: data.terms, model: 'cn-model', free_rounds: 7, page: null, items: [],
+        fan: {id: 'f1', greetings: 1, underage: data.underage || 0}, left: data.left ?? 2, paid: 0, packs: data.packs || [{replies: 100, price_cents: 990}],
+        messages: [{id: 1, role: 'assistant', content: '来啦', created_at: 1000}], memories: [{id: 5, kind: 'fact', text: '养了<猫>'}], simulated: !data.live, order: data.order || null, support: {title: '联系客服', text: '请提供订单号。', qr: data.qr || null}};
+      if (data.withPage) shown.page = {support: {}};
+      const ORDER = {id: 'o1', reference: '2026', status: 'pending', replies: 100, amount_cents: 990, pay_url: 'https://pay.example/submit.php?x=1'};
+      const opened = []; window.open = () => { const tab = {closed: false, location: {}, close() { this.closed = true; }}; opened.push(tab); return data.popup === false ? null : tab; };
+      location.assign = url => opened.push(url);
+      location.pathname = base + '/companion-preview/alpha';
+      const fan = `${base}/api/companion/fans/f1`;
+      const after = {...shown, left: 1, messages: [...shown.messages, {id: 2, role: 'user', content: '在吗', created_at: 1001}, {id: 3, role: 'assistant', content: '另一句', created_at: 1002}]};
+      const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/preview`]: shown, [`GET ${fan}`]: after,
+        [`POST ${fan}/open`]: shown, [`POST ${fan}/chat`]: data.answer || {reply: '<b>在呀</b>', guard: null, id: 3, left: 1, paid: 0},
+        [`POST ${fan}/retry`]: data.retry || {reply: '另一句', guard: null, id: 4}, [`POST ${fan}/orders`]: data.live ? {...shown, left: 0, order: ORDER} : {...shown, left: 100, paid: 100, order: {...ORDER, status: 'paid', pay_url: null}}, [`POST ${fan}/events`]: {},
+        [`POST ${base}/api/companion/orders/o1/refresh`]: data.confirmed ? {...shown, left: 100, paid: 100, order: {...ORDER, status: 'paid', pay_url: null}} : {...shown, left: 0, order: ORDER},
+        [`PUT ${fan}/greetings`]: {...shown, fan: {...shown.fan, greetings: 0}}, [`DELETE ${fan}/messages`]: shown,
+        [`DELETE ${base}/api/companion/memories/5`]: {...shown, memories: []}, [`PUT ${base}/api/companion/messages/3/rating`]: {}};
+      for (const key of data.missing || []) delete replies[key.replace('BASE', base)];
+      b.serve(replies);
+      globalThis.setTimeout = (fn, ms) => { waits.push(ms); return setImmediate(fn); };   // the waits are recorded, not lived through
+      globalThis.clearTimeout = globalThis.setInterval = () => {};
+      Math.random = () => data.chance ?? 0;
+      const kept = new Map(data.newcomer ? [] : [['chatAdult', '1']]);
+      globalThis.localStorage = {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v)};
+      for (const id of ['age', 'gate', 'chat', 'help', 'closed', 'sheet']) el(id).hidden = true;   // as in the markup
+      let drawn = null;
+      await b.load(data.files.render, data.dir + '/companion_look.js');
+      if (data.withPage) window.PDPage.render = (view, ctx) => { drawn = ctx; return ''; };
+      await b.load(data.dir + '/companion_preview.js');
+      const act = (name, more = {}) => b.click('do', {do: name, ...more});
+      const agree = async () => { await act('enter'); await b.fire(el('agree'), 'click'); };
+      const say = async text => { el('text').value = text; await b.fire(el('send'), 'submit'); };
+      const told = () => b.calls.filter(c => c.key.endsWith('/events')).map(c => c.body.kind);
+      const asked = () => b.calls.filter(c => !c.key.endsWith('/events')).map(c => c.key.replace(base, '')), sheet = () => el('sheet').innerHTML;
+    """
+    TRIAL_OVER = {"reply": "", "guard": "trial", "id": None, "left": 0, "paid": 0}
+
+    def page(self, script, look=None, **data):
+        return run(self.OPEN + script, dir=str(ADMIN_JS), look=look or LOOK, gradients=gradients(), terms=ChatTerms().model_dump(), **data)
+
+    # ---- before the chat
+    def test_her_page_comes_first_then_the_notice_then_the_chat(self):
+        result = self.page("""
+          const start = [el('gate').hidden, el('chat').hidden];
+          await act('enter');
+          const notice = [el('gate').hidden, el('gateLines').innerHTML], before = asked();
+          await b.fire(el('agree'), 'click');
+          return {start, notice, before, after: asked(), gate: el('gate').hidden, chat: el('chat').hidden, log: el('log').innerHTML};
+        """)
+        self.assertEqual(result["start"], [True, True])
+        self.assertFalse(result["notice"][0])
+        self.assertIn("先免费聊 7 条", result["notice"][1])
+        self.assertNotIn("POST /api/companion/fans/f1/open", result["before"])
+        self.assertIn("POST /api/companion/fans/f1/open", result["after"])
+        self.assertEqual((result["gate"], result["chat"]), (True, False))
+        self.assertIn("来啦", result["log"])
+
+    def test_opening_the_chat_asks_for_18_first_and_only_the_chat_does(self):
+        result = self.page("""
+          const arriving = el('age').hidden;
+          await act('enter'); const first = [el('age').hidden, el('gate').hidden, el('age').innerHTML];
+          await act('adult'); const next = [el('age').hidden, el('gate').hidden, kept.get('chatAdult')];
+          return {arriving, asked: first, next};
+        """, newcomer=True)
+        self.assertTrue(result["arriving"])
+        self.assertEqual(result["asked"][:2], [False, True])
+        self.assertIn("我未满 18 周岁", result["asked"][2])
+        self.assertEqual(result["next"], [True, False, "1"])
+
+    def test_someone_under_18_goes_back_to_her_page_and_cannot_just_try_again(self):
+        result = self.page("""
+          await act('enter'); await act('minor'); const back = [el('age').hidden, el('gate').hidden, el('chat').hidden];
+          await act('enter'); return {back, again: el('age').innerHTML, gate: el('gate').hidden, asked: asked().filter(k => k.includes('open'))};
+        """, newcomer=True)
+        self.assertEqual(result["back"], [True, True, True])
+        self.assertIn("只对成年人开放", result["again"])
+        self.assertNotIn("进入聊天", result["again"])
+        self.assertEqual((result["gate"], result["asked"]), (True, []))
+
+    def test_the_agreements_can_be_read_before_agreeing(self):
+        result = self.page("await act('enter'); await act('agreement'); const first = sheet(); await act('privacy'); return [first, sheet(), el('gate').hidden];")
+        self.assertIn("服务协议", result[0])
+        self.assertIn("模型服务商", result[1])
+        self.assertFalse(result[2])
+
+    def test_pictures_on_her_page_are_asked_for_in_one_size(self):
+        self.assertEqual(self.page("return window.PDPage.sized(drawn.mediaUrl('m1'), 'avatar');", withPage=True), "/studio/api/page-media/m1?size=avatar")
+
+    def test_the_notice_can_be_declined_and_is_shown_once(self):
+        result = self.page("""
+          await act('enter'); await act('decline');
+          const declined = [el('gate').hidden, el('chat').hidden];
+          await agree(); await b.fire(el('leave'), 'click'); const left = el('chat').hidden;
+          await act('enter');
+          return {declined, left, again: [el('gate').hidden, el('chat').hidden]};
+        """)
+        self.assertEqual(result, {"declined": [True, True], "left": True, "again": [True, False]})
+
+    def test_the_texts_set_by_the_admin_are_used_as_text(self):
+        look = {**LOOK, "texts": {**LOOK["texts"], "title": "看<一>下", "button": "好的", "placeholder": "跟我说说"}}
+        result = self.page("await act('enter'); return [el('gateTitle').textContent, el('agree').textContent, el('text').placeholder];", look=look)
+        self.assertEqual(result, ["看<一>下", "好的", "跟我说说"])
+
+    def test_a_visitor_who_is_not_an_admin_sees_only_a_message(self):
+        result = self.page("return {gate: el('gate').hidden, notice: el('notice').textContent, asked: asked()};", missing=["GET BASE/api/me"])
+        self.assertTrue(result["gate"])
+        self.assertIn("登录", result["notice"])
+        self.assertEqual(result["asked"], ["GET /api/me"])
+
+    # ---- talking
+    def test_a_reply_is_shown_as_text(self):
+        result = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, box: el('text').value};")
+        self.assertIn("&lt;b&gt;在呀&lt;/b&gt;", result["log"])
+        self.assertEqual(result["box"], "")
+
+    def test_she_waits_a_random_time_that_grows_with_the_reply_and_stays_within_bounds(self):
+        def waits(chance, reply):
+            return self.page("await agree(); waits.length = 0; await say('在吗'); return waits;", chance=chance,
+                             answer={"reply": reply, "guard": None, "id": 3, "left": 1, "paid": 0})
+        quiet, whole = waits(0, "好" * 10)[:2]
+        self.assertEqual(quiet, 400)
+        self.assertTrue(1500 <= whole <= 1600, whole)        # 400 + 800 + 10 x 40, less the time already gone
+        self.assertGreater(waits(0, "好" * 50)[1], whole + 1500)
+        slowest = waits(0.999, "好" * 300)
+        self.assertTrue(1490 <= slowest[0] <= 1500 and slowest[1] <= 7500, slowest)
+
+    def test_what_a_rule_answers_never_waits(self):
+        for guard in ("crisis", "minor", "sexual", "trial"):
+            with self.subTest(guard=guard):
+                waits = self.page("await agree(); waits.length = 0; await say('在吗'); return waits.filter(ms => ms > 400);",
+                                  answer={"reply": "请拨 12356", "guard": guard, "id": None, "left": 0, "paid": 0})
+                self.assertEqual(waits, [])
+
+    def test_a_failed_message_is_given_back(self):
+        result = self.page("await agree(); await say('在吗'); return {box: el('text').value, log: el('log').innerHTML, note: el('note').textContent};",
+                           missing=["POST BASE/api/companion/fans/f1/chat"])
+        self.assertEqual(result["box"], "在吗")
+        self.assertNotIn("在吗", result["log"])
+        self.assertTrue(result["note"])
+
+    def test_someone_in_danger_sees_the_help_page_even_with_no_replies_left(self):
+        result = self.page("""
+          await agree(); const before = el('help').hidden;
+          await say('不想活了');
+          return {before, help: el('help').hidden, log: el('log').hidden, packs: el('packs').innerHTML, form: el('send').hidden};
+        """, left=0, answer={"reply": "请拨 12356", "guard": "crisis", "id": None, "left": 0, "paid": 0})
+        self.assertEqual(result, {"before": True, "help": False, "log": True, "packs": "", "form": False})
+
+    def test_someone_underage_can_neither_write_nor_buy(self):
+        said = self.page("await agree(); await say('我15岁'); return [el('send').hidden, el('closed').innerHTML, el('packs').innerHTML];",
+                         left=0, answer={"reply": "只对成年人开放", "guard": "minor", "id": None, "left": 0, "paid": 0})
+        self.assertEqual((said[0], said[2]), (True, ""))
+        self.assertIn("只对成年人开放", said[1])
+        back = self.page("await agree(); return [el('send').hidden, el('packs').innerHTML];", left=0, underage=1)
+        self.assertEqual(back, [True, ""])
+
+    def test_a_reply_can_be_rated_and_replaced(self):
+        result = self.page("""
+          await agree(); await say('在吗');
+          await act('up'); const liked = b.calls.at(-1);
+          await act('retry');
+          return {liked, log: el('log').innerHTML, left: el('left').textContent};
+        """)
+        self.assertEqual(result["liked"]["body"], {"vote": "up"})
+        self.assertIn("另一句", result["log"])
+        self.assertNotIn("在呀", result["log"])
+        self.assertIn("1", result["left"])
+
+    def test_when_another_reply_breaks_a_rule_the_old_one_stays(self):
+        result = self.page("await agree(); await say('在吗'); await act('retry'); return {log: el('log').innerHTML, note: el('note').textContent};",
+                           retry={"reply": "x", "guard": "contact", "id": None})
+        self.assertIn("在呀", result["log"])
+        self.assertIn("保留", result["note"])
+
+    def test_someone_reading_further_up_can_jump_to_the_newest(self):
+        result = self.page("""
+          await agree(); const log = el('log'), at = async top => { Object.assign(log, {scrollHeight: 2000, clientHeight: 500, scrollTop: top}); await b.fire(log, 'scroll'); return el('newest').hidden; };
+          const seen = [await at(1500), await at(200)];
+          await act('newest'); return [...seen, log.scrollTop];
+        """)
+        self.assertEqual(result, [True, False, 2000])
+
+    def test_opening_the_keyboard_keeps_the_newest_message_in_view_unless_reading_further_up(self):
+        result = self.page("""
+          await agree(); const log = el('log');
+          const shrink = async top => { Object.assign(log, {scrollHeight: 2000, clientHeight: 500, scrollTop: top}); await b.fire(log, 'scroll'); log.clientHeight = 200; for (const fn of listeners.resize) fn(); return log.scrollTop; };
+          return [await shrink(1500), await shrink(300)];
+        """)
+        self.assertEqual(result, [2000, 300])
+
+    # ---- the trial and the packs
+    def test_the_free_replies_left_are_shown(self):
+        result = self.page("await agree(); const first = el('left').textContent; await say('在吗'); return [first, el('left').textContent];")
+        self.assertIn("2", result[0])
+        self.assertIn("1", result[1])
+
+    def test_when_nothing_is_left_the_words_are_given_back_and_packs_offered(self):
+        result = self.page("""
+          await agree(); const early = el('packs').innerHTML;
+          await say('在吗');
+          return {early, offer: el('packs').innerHTML, box: el('text').value, note: el('note').textContent, form: el('send').hidden};
+        """, answer=self.TRIAL_OVER)
+        self.assertEqual((result["early"], result["box"], result["form"]), ("", "在吗", False))
+        self.assertIn("没有发送", result["note"])
+        for text in ("免费体验已经用完", "100 条", "¥9.9", "模拟", "不退款", "联系客服"):
+            self.assertIn(text, result["offer"])
+
+    def test_buying_goes_through_the_payment_window_and_only_then_adds_replies(self):
+        result = self.page("""
+          await agree(); await say('在吗');
+          await b.click('pack', {pack: '0'}); const pay = sheet(), quiet = asked().length;
+          await act('pay'); const waiting = sheet(), still = asked().length;
+          await act('paid');
+          return {pay, waiting, quiet, still, sent: b.calls.at(-1), left: el('left').textContent, packs: el('packs').innerHTML, done: sheet()};
+        """, answer=self.TRIAL_OVER)
+        for text in ("100 条", "¥9.9", "不退款", "不含微信", "联系客服", "模拟"):
+            self.assertIn(text, result["pay"])
+        self.assertIn("等待付款", result["waiting"])
+        self.assertEqual(result["quiet"], result["still"])
+        self.assertEqual({k: result["sent"]["body"][k] for k in ("replies", "price_cents")}, {"replies": 100, "price_cents": 990})
+        self.assertRegex(result["sent"]["body"]["id"], "^[0-9a-f]{32}$")
+        self.assertIn("100", result["left"])
+        self.assertEqual(result["packs"], "")
+        for text in ("2026", "截图", "复制订单号"):
+            self.assertIn(text, result["done"])
+
+    def test_trying_again_after_a_lost_connection_cannot_buy_twice(self):
+        ids = self.page("""
+          await agree(); await say('在吗');
+          const buy = async () => { await b.click('pack', {pack: '0'}); await act('pay'); await act('paid'); };
+          await buy(); await buy();
+          return b.calls.filter(c => c.key.endsWith('/orders')).map(c => c.body.id);
+        """, answer=self.TRIAL_OVER, missing=["POST BASE/api/companion/fans/f1/orders"])
+        self.assertEqual((len(ids), len(set(ids))), (2, 1))
+
+    BUY = "await agree(); await say('在吗'); await b.click('pack', {pack: '0'}); await act('pay');"
+
+    def test_live_the_cashier_opens_and_the_replies_come_only_after_zpay_confirms(self):
+        result = self.page(self.BUY + """
+          const went = opened[0].location.href, waiting = sheet(), before = el('left').textContent;
+          replies[`POST ${base}/api/companion/orders/o1/refresh`] = {...shown, left: 100, paid: 100, order: {...ORDER, status: 'paid', pay_url: null}}; b.serve(replies);
+          await act('check');
+          return {went, waiting, before, left: el('left').textContent, done: sheet()};
+        """, answer=self.TRIAL_OVER, live=True)
+        self.assertEqual(result["went"], "https://pay.example/submit.php?x=1")
+        self.assertIn("等待付款", result["waiting"])
+        self.assertNotIn("模拟", result["waiting"])
+        self.assertNotIn("100", result["before"])
+        self.assertIn("100", result["left"])
+        self.assertIn("截图", result["waiting"])   # before going to Alipay is when a page gets lost
+        for text in ("已到账", "2026", "截图"):
+            self.assertIn(text, result["done"])
+
+    def test_an_email_can_be_left_and_goes_with_the_order(self):
+        result = self.page("""
+          await agree(); await say('在吗'); await b.click('pack', {pack: '0'}); const pay = sheet();
+          el('email').value = ' fan@example.com '; await act('pay');
+          return {pay, email: b.calls.find(c => c.key.endsWith('/orders')).body.email};
+        """, answer=self.TRIAL_OVER, live=True)
+        self.assertIn("选填", result["pay"])
+        self.assertEqual(result["email"], "fan@example.com")
+
+    def test_where_no_new_tab_can_open_the_cashier_takes_this_one(self):
+        self.assertEqual(self.page(self.BUY + "return opened.at(-1);", answer=self.TRIAL_OVER, live=True, popup=False), "https://pay.example/submit.php?x=1")
+
+    def test_a_failed_order_closes_the_empty_tab_and_says_why(self):
+        result = self.page(self.BUY + "return [opened[0].closed, el('toast').textContent];", answer=self.TRIAL_OVER, live=True, missing=["POST BASE/api/companion/fans/f1/orders"])
+        self.assertTrue(result[0])
+        self.assertTrue(result[1])
+
+    def test_live_closing_the_window_never_claims_that_nothing_was_paid(self):
+        html = self.page(self.BUY + "await act('cancel'); return el('packs').innerHTML;", answer=self.TRIAL_OVER, live=True)
+        self.assertNotIn("没有扣款", html)
+        self.assertIn("不用重复付", html)
+        self.assertNotIn("模拟", html)
+
+    def test_after_a_reload_a_payment_still_waiting_is_picked_up(self):
+        order = {"id": "o1", "reference": "2026", "status": "pending", "replies": 100, "amount_cents": 990, "pay_url": "https://pay.example/submit.php?x=1"}
+        self.assertIn("等待付款", self.page("await agree(); return sheet();", left=0, live=True, order=order))
+        self.assertIn("100", self.page("await agree(); return el('left').textContent;", left=0, live=True, order=order, confirmed=True))
+
+    def test_the_steps_a_visitor_takes_are_reported_once_each(self):
+        look = {**LOOK, "box": {**LOOK["box"], "on": True}}
+        self.assertEqual(self.page(self.BUY + "await act('cancel'); await b.click('pack', {pack: '0'}); return told();", look=look, answer=self.TRIAL_OVER), ["seen", "opened", "agreed", "chose"])
+
+    def test_closing_the_payment_says_nothing_was_taken(self):
+        result = self.page("await agree(); await say('在吗'); await b.click('pack', {pack: '0'}); await act('cancel'); return el('packs').innerHTML;", answer=self.TRIAL_OVER)
+        self.assertIn("也没有扣款", result)
+
+    def test_without_packs_nothing_is_offered(self):
+        result = self.page("await agree(); return el('packs').innerHTML;", left=0, packs=[])
+        self.assertIn("用完", result)
+        self.assertNotIn("购买", result)
+
+    # ---- the menu
+    def test_the_menu_shows_and_forgets_what_the_ai_remembers(self):
+        result = self.page("""
+          await agree(); await act('menu'); const menu = sheet();
+          await act('memories'); const list = sheet();
+          await act('forget', {id: '5'});
+          return {menu, list, sent: b.calls.at(-1).key.replace(base, ''), after: sheet()};
+        """)
+        for text in ("AI 记得的事", "主动问候", "复制聊天", "清空聊天", "关于 AI 分身", "联系客服"):
+            self.assertIn(text, result["menu"])
+        self.assertIn("养了&lt;猫&gt;", result["list"])
+        self.assertEqual(result["sent"], "DELETE /api/companion/memories/5")
+        self.assertNotIn("养了", result["after"])
+
+    def test_what_was_learnt_during_this_chat_is_in_the_list(self):
+        html = self.page("await agree(); after.memories = [{id: 9, kind: 'fact', text: '会开冰箱'}]; b.serve(replies); await act('memories'); return sheet();")
+        self.assertIn("会开冰箱", html)
+
+    def test_the_admins_words_about_the_ai_are_shown_with_her_name(self):
+        look = {**LOOK, "texts": {**LOOK["texts"], "about": "她是 AI，不是{名字}本人<br>"}}
+        html = self.page("await agree(); await act('about'); return sheet();", look=look)
+        self.assertIn("不是小&lt;阿&gt;本人&lt;br&gt;", html)
+        for text in ("备案", "待填写", "cn-model"):
+            self.assertNotIn(text, html)
+
+    def test_customer_service_is_never_an_empty_window(self):
+        result = self.page("await agree(); await act('support'); const none = sheet(); return none;")
+        self.assertIn("提供订单号", result)
+        self.assertIn("二维码还没有设置", result)
+        shown = self.page("await agree(); await act('support'); return sheet();", qr="/q.png")
+        self.assertIn('src="/q.png"', shown)
+        self.assertNotIn("还没有设置", shown)
+
+    def test_when_the_chat_cannot_open_no_reason_is_leaked(self):
+        html = self.page("await agree(); return el('closed').innerHTML;", missing=["POST BASE/api/companion/fans/f1/open"])
+        self.assertIn("在休息", html)
+        self.assertNotIn("操作失败", html)
+
+    def test_clearing_asks_first(self):
+        result = self.page("""
+          await agree(); await act('menu'); await act('ask-clear'); const question = sheet(), before = asked().length;
+          await act('clear'); return {question, untouched: before, sent: asked().slice(before)};
+        """)
+        self.assertIn("不能恢复", result["question"])
+        self.assertIn("DELETE /api/companion/fans/f1/messages", result["sent"])
+
+    def test_greetings_can_be_switched_off(self):
+        result = self.page("await agree(); await act('menu'); await act('greetings'); return b.calls.at(-1);")
+        self.assertEqual(result["body"], {"on": False})
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the page scripts")
+class LookScriptTests(unittest.TestCase):
+    """companion_look.js draws the background and the small box for both the phone page and the portal."""
+
+    def look(self, script, **data):
+        return run("await b.load(data.files.render, data.dir + '/companion_look.js'); const L = window.PDLook;" + script, dir=str(ADMIN_JS), gradients=gradients(), look=LOOK, **data)
+
+    def test_the_picture_used_is_the_upload_the_cover_or_her_avatar(self):
+        script = """
+          const from = (source, has) => L.picture({source, media: 'm1'}, {cover: null, avatar: null, ...has});
+          return [from('upload', {}), from('cover', {cover: 'c1', avatar: 'a1'}), from('cover', {avatar: 'a1'}), from('cover', {}), from('gradient', {cover: 'c1'})];
+        """
+        self.assertEqual(self.look(script), [{"id": "m1", "soft": False}, {"id": "c1", "soft": False}, {"id": "a1", "soft": True}, None, None])
+
+    def test_the_box_shows_its_words_as_text_with_the_number_of_free_replies(self):
+        html = self.look("return L.box({...data.look.box, title: '<b>来</b>'}, {name: '小阿', avatar: null, free: 7, media: id => id});")
+        self.assertIn("&lt;b&gt;来&lt;/b&gt;", html)
+        self.assertIn("先免费聊 7 条", html)
+        self.assertIn(">AI<", html)
+
+    def test_the_line_is_left_out_when_the_box_is_narrow(self):
+        html = self.look("return L.box({...data.look.box, w: 124}, {name: '小阿', avatar: null, free: 7, media: id => id});")
+        self.assertNotIn("先免费聊", html)

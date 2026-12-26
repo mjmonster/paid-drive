@@ -1,12 +1,13 @@
 """「AI 分身」 routes of the admin portal. There is no public route: see docs/AI_COMPANION.md before adding one."""
 from dataclasses import asdict
+import logging
 from typing import Annotated, Literal
 
-from fastapi import BackgroundTasks, HTTPException, Request
+from fastapi import BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model, field_validator
 
-from . import companion, companion_chat as chat, companion_fans as fans, companion_memory as memory, companion_ratings as ratings, companion_rules as rules, page as pages
-from .access import audit
+from . import chat_terms, creators, companion, companion_chat as chat, companion_fans as fans, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_stats as stats, pack_orders, companion_rules as rules, page as pages
+from .access import audit, normalize_email
 from .chat_model import ModelError
 
 # Limits are companion.FIELDS, checked there so the admin reads one kind of message.
@@ -47,6 +48,7 @@ class Pack(BaseModel):
 class PackRequest(Pack):
     """The pack as the buyer saw it: refused if it is no longer on offer at that price."""
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    email: str | None = Field(None, max_length=254)
 
 
 class TuningRequest(BaseModel):
@@ -62,6 +64,17 @@ class TuningRequest(BaseModel):
         if len({p.replies for p in packs}) != len(packs):
             raise ValueError("two packs with the same number of replies")
         return packs
+
+
+class FindRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    q: str = Field(min_length=1, max_length=254)
+    audience: Literal[stats.AUDIENCES] = "customer"
+
+
+class EventRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal[stats.REPORTED]
 
 
 class SettingsRequest(BaseModel):
@@ -87,18 +100,22 @@ class RatingRequest(BaseModel):
 
 
 PREVIEW_FAN = "手机预览"
+RESTING = "AI 分身在休息，晚点再来吧。"
+MISSED = "她刚才没接上话，请再发一次。这条不算次数。"
+log = logging.getLogger("paiddrive.companion")
 REFUSED = "这里面有不能记住的内容（健康、证件、住址、性、钱、联系方式或付费内容）。"
 
 
-def register(application, *, base, db, catalog, model, current_admin, collection_for, limit):
-    base += "/api/companion"
+def register(application, *, base, db, catalog, model, current_admin, collection_for, limit, app_mode, gateway, settle_if_paid, site_support_qr):
+    portal, base = base, base + "/api/companion"
 
     def described(con, creator_id, page):
         persona, version = companion.load(con, creator_id)
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
-                "model": model.name, "stage": companion.stage(con, creator_id),
-                "tuning": companion.tuning(con, creator_id), "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
+                "model": model.name, "stage": companion.stage(con, creator_id), "ready": ready.checklist(con, creator_id, model.name),
+                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "advice": [] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"],
+                "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     def fan_for(con, fan_id):
         fan = fans.get(con, fan_id)
@@ -106,11 +123,27 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             raise HTTPException(404, "未找到这位粉丝，可能已经被清除。")
         return fan
 
+    def support(page) -> dict:
+        """Where a buyer is sent with an order number, so never empty: her own words, else the site's."""
+        own = page.get("support") or {}     # pages saved before this window existed have none
+        qr = own.get("qr")
+        return {"title": own.get("title") or "联系客服", "text": own.get("text") or pages.SUPPORT_TEXT,
+                "qr": f"{portal}/api/page-media/{qr}?size=display" if qr else "/support-qr" if site_support_qr else None}
+
+    def shown_order(order):
+        """What the page needs of an order; the signed cashier address only while there is something to pay."""
+        if not order:
+            return None
+        pending = order["status"] == "pending"
+        return {**{key: order[key] for key in ("id", "reference", "status", "replies", "amount_cents")},
+                "pay_url": gateway.pay_url(order["reference"], order["amount_cents"], f"聊天回复 {order['replies']} 条", "/payment/done") if pending and app_mode == "live" else None}
+
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
         tuning = companion.tuning(con, fan["creator_id"])
         return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")},
                 "left": chat.left(fan, tuning), "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
+                "order": shown_order(pack_orders.waiting(con, fan_id, app_mode)), "simulated": app_mode != "live",
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
     def page_of(con, fan):
@@ -122,22 +155,33 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             raise HTTPException(404, "未找到这条记忆。")
         return found
 
+    def check_open(con, fan):
+        """The uploader's switch, asked on every message and purchase: off closes a page that is already open too.
+        The admin's own pretend fans are for working on her, so they go on."""
+        if fan["on_trial"] and companion.stage(con, fan["creator_id"]) == "off":
+            raise HTTPException(409, "AI 分身已关闭。之前的聊天和没用完的回复都会保留。")
+
     async def talk(request, fan_id, step):
         """Run one step of a conversation that costs money and may fail."""
         session = current_admin(request, write=True)
         if not model.name:
-            raise HTTPException(503, "还没有配置 AI 模型，请先填写「模型设置」。")
+            with db.connection() as con:
+                raise HTTPException(503, RESTING if fan_for(con, fan_id)["on_trial"] else "还没有配置 AI 模型，请先填写「模型设置」。")
         with db.connection() as con:
             fan = fan_for(con, fan_id)
             persona, version = companion.load(con, fan["creator_id"])
             page, tuning = page_of(con, fan), companion.tuning(con, fan["creator_id"])
         if not persona:
             raise HTTPException(409, "请先保存人设，再开始聊天。")
+        with db.connection() as con:
+            check_open(con, fan)
         limit("companion:" + session["username"], 300, 3600)
         try:
             return await step(fan, chat.Speaker(persona, version, page, tuning))
         except ModelError as error:
-            raise HTTPException(502, str(error)) from None
+            # What is wrong with the key or the balance is the admin's business: in the log and in the test chat.
+            log.warning("model failed: %s", error)
+            raise HTTPException(502, MISSED if fan["on_trial"] else str(error)) from None
         except chat.Gone:
             raise HTTPException(409, "这段聊天刚刚被修改或清除，请重试。") from None
 
@@ -166,8 +210,10 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         session = current_admin(request, write=True)
         collection = collection_for(slug)
         with db.transaction() as con:
-            if not companion.switch(con, collection["id"], payload.stage):
-                raise HTTPException(409, "请先保存人设，再打开手机预览。")
+            missing = payload.stage != "off" and ready.missing(con, collection["id"], model.name)
+            if missing:
+                raise HTTPException(409, f"还不能打开，请先设置：{missing}。")
+            companion.switch(con, collection["id"], payload.stage)   # off is always allowed, also when nothing is saved
             audit(con, "companion_stage", f"{collection['id']} {payload.stage} by {session['username']}")
             return described(con, collection["id"], pages.load(con, collection))
 
@@ -181,6 +227,39 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             audit(con, "companion_tuned", f"{collection['id']} {payload.model_dump_json()} by {session['username']}")
             return described(con, collection["id"], pages.load(con, collection))
 
+    @application.get(base + "/terms", include_in_schema=False)
+    def get_terms(request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            return chat_terms.load(con)
+
+    @application.put(base + "/terms", include_in_schema=False)
+    def put_terms(payload: chat_terms.ChatTerms, request: Request):
+        """The same for every uploader."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                chat_terms.store(con, payload)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, "chat_terms", f"by {session['username']}")
+            return chat_terms.load(con)
+
+    @application.put(base + "/look", include_in_schema=False)
+    def restyle(payload: looks.Look, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            page = pages.load(con, collection)
+            try:
+                look = looks.clean(payload, page, pages.media_kinds(con, collection["id"]))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            if not looks.store(con, collection["id"], look):
+                raise HTTPException(409, "请先保存人设。")
+            audit(con, "companion_look", f"{collection['id']} by {session['username']}")
+            return described(con, collection["id"], page)
+
     @application.post(base + "/preview", include_in_schema=False)
     def open_preview(request: Request, slug: str | None = None):
         """What the phone prototype shows. It talks as its own pretend fan, who gets the free trial a customer would."""
@@ -189,9 +268,18 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.transaction() as con:
             if companion.stage(con, collection["id"]) != "preview":
                 raise HTTPException(409, "手机预览没有打开。请在后台「AI 分身」里打开。")
+            missing = ready.missing(con, collection["id"], model.name)   # something may have been removed since
+            if missing:
+                raise HTTPException(409, f"暂时打不开，请先在后台设置：{missing}。")
             page = pages.load(con, collection)
             fan = next((f["id"] for f in fans.names(con, collection["id"]) if f["name"] == PREVIEW_FAN), None)
-            return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"),
+            return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"), "cover": page["cover"].get("image"),
+                    "look": looks.load(con, collection["id"]), "gradients": looks.gradients(), "terms": chat_terms.load(con), "support": support(page), "model": model.name,
+                    "free_rounds": companion.tuning(con, collection["id"])["free_rounds"],
+                    "items": [{"id": item["id"], "title": item["title"], "url": f"{portal}/api/items/{collection['id']}/{collection['version']}/{item['id']}"}
+                              for item in collection["items"][:collection["preview_count"]]],
+                    "page": pages.for_viewer(page, collection, unlocked=False, payer_count=pages.payer_count(con, collection["id"], app_mode),
+                                             peers=creators.row(con, app_mode, collection["id"])),
                     **fan_state(con, fan or fans.add(con, collection["id"], PREVIEW_FAN, on_trial=True))}
 
     @application.get(base + "/settings", include_in_schema=False)
@@ -254,18 +342,70 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.connection() as con:
             return fan_state(con, fan_id)
 
-    @application.post(base + "/fans/{fan_id}/packs", include_in_schema=False)
-    def simulate_pack(fan_id: str, payload: PackRequest, request: Request):
-        """What buying a pack will feel like. Nothing is charged: real payment waits for docs/AI_COMPANION.md."""
-        current_admin(request, write=True)
+    @application.post(base + "/fans/{fan_id}/orders", include_in_schema=False)
+    async def order_pack(fan_id: str, payload: PackRequest, request: Request):
+        """Buy a pack. Live: a ZPay order, paid in Alipay; the replies come when ZPay confirms. Demo: paid at once, no money."""
+        session = current_admin(request, write=True)
+        limit("pack-order:" + session["username"], 30, 3600)
+        email = normalize_email(payload.email)
         with db.transaction() as con:
-            fan, pack = fan_for(con, fan_id), payload.model_dump(exclude={"id"})
+            fan, pack = fan_for(con, fan_id), payload.model_dump(exclude={"id", "email"})
+            check_open(con, fan)
             if not fan["on_trial"] or fan["underage"]:
                 raise HTTPException(409, "这位粉丝不能购买回复。")
             if pack not in companion.tuning(con, fan["creator_id"])["packs"]:
                 raise HTTPException(409, "这个套餐已经更新，请刷新后再选。")
-            fans.add_pack(con, fan_id, payload.id, pack)
-            return fan_state(con, fan_id)
+            asked_before = pack_orders.waiting(con, fan_id, app_mode)
+            order = pack_orders.place(con, app_mode, fan, payload.id, pack, email)
+        if app_mode != "live":
+            pack_orders.settle(db, order["id"], "demo-" + order["id"])
+        elif asked_before and asked_before["id"] == order["id"]:
+            await settle_if_paid(order)   # it may have been paid before the news reached us
+        return order_state(order["id"], fan_id)
+
+    def order_state(order_id, fan_id):
+        with db.connection() as con:
+            return {**fan_state(con, fan_id), "order": shown_order(pack_orders.get(con, order_id))}
+
+    @application.post(base + "/orders/{order_id}/refresh", include_in_schema=False)
+    async def refresh_pack_order(order_id: str, request: Request):
+        session = current_admin(request, write=True)
+        limit("pack-refresh:" + session["username"], 40, 60)
+        with db.connection() as con:
+            order = pack_orders.get(con, order_id)
+        if not order or not order["fan_id"]:
+            raise HTTPException(404, "未找到这笔订单。")
+        if order["status"] == "pending" and order["mode"] == "live":
+            await settle_if_paid(order)
+        return order_state(order_id, order["fan_id"])
+
+    def did(fan_id, *kinds):
+        with db.transaction() as con:
+            fan = fan_for(con, fan_id)
+            for kind in kinds:
+                stats.record(con, app_mode, fan, kind)
+
+    @application.post(base + "/fans/{fan_id}/events", include_in_schema=False, status_code=204)
+    def fan_event(fan_id: str, payload: EventRequest, request: Request):
+        current_admin(request, write=True)
+        did(fan_id, payload.kind)
+        return Response(status_code=204)
+
+    @application.post(base + "/orders/find", include_in_schema=False)
+    def find_orders(payload: FindRequest, request: Request):
+        """By order number or email. A POST, because an address ends up in server logs."""
+        current_admin(request, write=True)
+        with db.connection() as con:
+            return {"orders": pack_orders.recent(con, app_mode, payload.audience, q=payload.q)}
+
+    @application.get(base + "/stats", include_in_schema=False)
+    def get_companion_stats(request: Request, days: int = 30, audience: Literal[stats.AUDIENCES] = "customer", slug: str | None = None):
+        """How the AI chat is used, for one uploader or all of them."""
+        current_admin(request)
+        creator_id = collection_for(slug)["id"] if slug else None
+        with db.connection() as con:
+            return {"mode": app_mode, "audience": audience, **stats.report(con, app_mode, audience, days, creator_id),
+                    "orders": pack_orders.recent(con, app_mode, audience, creator_id)}
 
     @application.put(base + "/fans/{fan_id}/greetings", include_in_schema=False)
     def switch_greetings(fan_id: str, payload: GreetingsRequest, request: Request):
@@ -283,7 +423,10 @@ def register(application, *, base, db, catalog, model, current_admin, collection
                 later.add_task(memory.learn, db, model, speaker.page, fan_id)
             with db.connection() as con:
                 fan = fans.get(con, fan_id) or fan
-            return {**result, "left": chat.left(fan, speaker.tuning), "paid": fan["paid_left"]}
+            left = chat.left(fan, speaker.tuning)
+            if result["id"]:
+                did(fan_id, "chatted", *(["ended"] if left == 0 else []))
+            return {**result, "left": left, "paid": fan["paid_left"]}
         return await talk(request, fan_id, step)
 
     @application.post(base + "/fans/{fan_id}/retry", include_in_schema=False)

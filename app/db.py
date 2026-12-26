@@ -207,6 +207,12 @@ CREATE TABLE IF NOT EXISTS companion_settings (
     key_hint TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- The 18+ notice and the agreements of the AI chat (app/chat_terms.py): one row; none = the template, never confirmed.
+CREATE TABLE IF NOT EXISTS chat_terms (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- Who talks to an AI version (app/companion_fans.py): for now only pretend fans the admin names. Never keyed by the
 -- browser session, which `redeem` in app/main.py replaces. Deleting a fan deletes everything below about them.
 CREATE TABLE IF NOT EXISTS companion_fans (
@@ -268,6 +274,34 @@ CREATE TABLE IF NOT EXISTS companion_packs (
     price_cents INTEGER NOT NULL CHECK(price_cents > 0),
     created_at INTEGER NOT NULL
 );
+-- Orders for message packs (app/pack_orders.py). Never in `orders`: settlement, buyer counts and access read that one.
+-- fan_id is emptied when the fan is erased; the money stays on record.
+CREATE TABLE IF NOT EXISTS pack_orders (
+    id TEXT PRIMARY KEY,
+    reference TEXT NOT NULL UNIQUE,
+    fan_id TEXT,
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    audience TEXT NOT NULL CHECK(audience IN ('customer','test')),
+    replies INTEGER NOT NULL CHECK(replies > 0),
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    mode TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid')),
+    provider_trade_no TEXT UNIQUE,
+    created_at INTEGER NOT NULL,
+    paid_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_pack_orders_fan ON pack_orders(fan_id, created_at);
+-- What visitors of the AI chat did, per day (app/companion_stats.py). Counts only, never words.
+CREATE TABLE IF NOT EXISTS companion_activity (
+    day TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    audience TEXT NOT NULL CHECK(audience IN ('customer','test')),
+    creator_id TEXT NOT NULL,
+    fan_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    n INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, mode, audience, creator_id, fan_id, kind)
+);
 CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
@@ -296,6 +330,10 @@ ADDED_COLUMNS = (
     ("personas", "stage", "TEXT NOT NULL DEFAULT 'off'"),
     # What the admin tunes per uploader (app/companion.py TUNING); a missing setting has its usual value.
     ("personas", "tuning_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # Her chat's background and texts, and the small box on her page (app/companion_look.py).
+    ("personas", "look_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # Left by the buyer so customer service can find the order again; goes when the fan is erased.
+    ("pack_orders", "email", "TEXT"),
     # Free trial: whether this fan is limited to it, and the replies they have had. Clearing the chat gives none back.
     ("companion_fans", "on_trial", "INTEGER NOT NULL DEFAULT 0"),
     ("companion_fans", "rounds", "INTEGER NOT NULL DEFAULT 0"),

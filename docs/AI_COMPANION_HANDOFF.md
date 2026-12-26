@@ -36,7 +36,13 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/chat_model.py` | Adapter for any "chat completions" provider |
 | `app/companion_settings.py` | Provider, model and encrypted API key, entered in the portal; the fixed list of providers |
 | `app/secret_box.py` | Encrypts what the database keeps; its secret is a file outside the database |
-| `app/admin_static/companion_preview.*` | Phone prototype of the fan's chat page, admin-only and plain on purpose: the look will come from the design |
+| `app/admin_static/companion_preview.*` | The phone page: her page, the notice, the chat, packs, help page, menu. Admin-only. |
+| `app/companion_look.py` | How her chat looks and what its page says: checks, usual values, storage (`personas.look_json`) |
+| `app/admin_static/companion_look.*` | Draws the background and the small box, for the phone page and the portal's previews alike |
+| `app/admin_static/companion_look_editor.js`, `chat_terms_editor.js` | The tab's screens for the look and for the terms |
+| `app/pack_orders.py` | Orders for message packs, apart from `orders`, because settlement, buyer counts and access all read that one |
+| `app/companion_stats.py`, `app/admin_static/companion_stats.js` | 「效果数据」: funnel, return rate, pack income. Counts only, never words. `audience_of` must learn to say `customer` when a public page exists |
+| `app/chat_terms.py` | The 18+ notice, service agreement and privacy policy in front of the chat, one set for every uploader, with templates |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
 | `personas`, `companion_*` tables in `app/db.py` | Persona with a version number; fans, messages, memories, ratings |
 
@@ -44,15 +50,19 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 - **Persona:** 19 fields. "Her life" is one story per line; at most 3 that share words with the last few messages are sent. A line may start with keywords (`宠物、猫：…`). Words that became paid after saving are removed from every prompt.
 - **Switch:** one per uploader, `off` (default) or `preview`. Preview opens `<admin path>/companion-preview/<slug>` for a logged-in
   admin only. There is deliberately no public stage; adding one means finishing [AI_COMPANION.md](AI_COMPANION.md) first.
+- **The switch** is per uploader and asked on every message and purchase, so off also stops a page that is already open. Payments under way are still credited. The admin's pretend fans go on.
+- **Before the switch can be turned on** (`app/companion_ready.py`): persona, model key, free replies, at least one priced pack, chat texts and the terms must each have been saved. The same list closes the page again if something is removed. A future public switch must use it too. Every form opens with a template, never blank; saving is how the admin confirms it.
 - **Free trial:** each uploader has a number of free replies per fan (default 20), in total, not per day. Only the phone preview's fan is
   limited; the admin's test fans are not. Messages a rule stopped are free, 换一个 counts, clearing the chat gives none back. At the end the
   page says so plainly, not in her voice; nobody is greeted back, and signs of self-harm are still answered.
 - **Message packs** (chosen by the owner on 2026-12-26 for after the trial): up to three per uploader, replies and price. Offered by the page
-  only when nothing is left. **Buying is simulated**: it adds replies to the preview's fan and creates no order, payment or `purchases` row.
+  only when nothing is left. In live mode a pack is a ZPay order, settled by the same notify and status check as unlocks (`live_order` in `app/main.py`); in demo mode it is paid at once without money. It never creates an `orders` or `purchases` row.
   Free replies are used first; paid ones are kept apart (`paid_left`), so changing the trial never takes them. The server only accepts a pack
   on offer at that exact price, once per purchase id. Someone marked under 18 cannot buy.
 - **Tuning per uploader:** how many recent messages are sent word for word (default 20) and temperature (default 1.0, at most 1.3).
   Tried on `deepseek-flash`, 15 replies each: 0.5 repeats itself, 1.0 is best, 1.3 sometimes makes no sense, 1.5 often does not.
+- **Typing wait:** 0.4-1.5 s of nothing, then dots, longer for longer replies, at most 6 s. The model's own time counts towards it. It is done by the page; nothing a rule answers waits.
+- **Small box:** placed in pixels on a page 390 wide. Across it scales with the page, down it does not. Only the phone preview draws it.
 - **Ratings:** each keeps the message, reply, model and persona version. The version goes up only when the persona text changes. 换一个 replaces the last reply; if the new one fails or breaks a rule, the old one stays.
 - **Memory:** after each reply a second model call looks for facts and dated follow-ups; past the context setting, a third writes the older ones into a summary. Both run after the reply is sent and are tried again next time if they fail. So a message costs about two calls.
 - **Correcting or deleting** a memory also drops the summary and stops earlier messages being sent, because the detail may stand there too. Other facts stay, and the conversation can still be read.
@@ -99,3 +109,7 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 - [ ] The interview, and 30-50 of her real replies
 - [ ] Her written consent
 - [ ] How long chats and memories may be kept
+
+## What a visitor may read
+
+A visitor is never told about keys, balances, models or settings: the preview fan hears only that the AI is resting or missed a line, the admin's own test chat gets the real reason, and provider failures go to the log. The 「关于 AI 分身」 text is edited per uploader under 聊天文字 and must say she is an AI. 「联系客服」 uses the uploader's own support window, else the site's QR code; the tab warns when neither exists.

@@ -181,22 +181,22 @@
     while (posts[j]?.pinned) j += step;
     return posts[j] ? j : -1;
   }
-  function viewModel() {
+  function viewModel(seen = state.view) {
     const c = state.content;
     const view = structuredClone(c);
     view.peers.items = state.data.peers;
     view.for_sale = c.price_cents != null;   // preview: how it looks once active
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
-    if (state.view !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
-    if (state.view !== 'buyer' && state.view !== 'edit') view.contact = null;   // content buyers and visitors: no WeChat card
+    if (seen !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
+    if (seen !== 'buyer' && seen !== 'edit') view.contact = null;   // content buyers and visitors: no WeChat card
     // Videos carry what the server adds for visitors; only the editing view shows unfinished ones.
     for (const post of view.posts) {
       for (const entry of post.items) if (entry.video) {
-        Object.assign(entry, state.data.videos[entry.video], {playable: !post.locked || state.view !== 'visitor'});
+        Object.assign(entry, state.data.videos[entry.video], {playable: !post.locked || seen !== 'visitor'});
       }
-      if (state.view !== 'edit') post.items = post.items.filter(entry => !entry.video || entry.status === 'ready');
+      if (seen !== 'edit') post.items = post.items.filter(entry => !entry.video || entry.status === 'ready');
     }
-    if (state.view === 'visitor') {
+    if (seen === 'visitor') {
       view.contact = null;
       for (const post of view.posts) if (post.locked) {
         const shown = post.items.filter(isPreview);   // mirrors the server's for_viewer
@@ -207,6 +207,15 @@
       }
     }
     return view;
+  }
+  function pageContext(seen = state.view) {
+    const map = items();
+    return {
+      editing: seen === 'edit', unlocked: seen !== 'visitor', wechat: seen === 'buyer', pending: false,
+      mediaUrl: id => BASE + '/api/page-media/' + encodeURIComponent(id),
+      videoUrl: id => BASE + '/api/videos/' + encodeURIComponent(id),
+      item: id => map.get(id), itemUrl: id => map.get(id)?.url || '',
+    };
   }
   function draw() {
     // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
@@ -240,17 +249,11 @@
     if (state.view === 'companion') {
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
-      window.PDCompanion.open($('#app'), {api, toast, slug: state.slug, active: () => state.view === 'companion'});
+      window.PDCompanion.open($('#app'), {api, toast, slug: state.slug, active: () => state.view === 'companion', page: () => state.content,
+        visitor: () => window.PDPage.render(viewModel('visitor'), pageContext('visitor')), media: pageContext().mediaUrl, upload: file => uploadOne(file, 'private')});
       return;
     }
-    const map = items();
-    const editing = state.view === 'edit';
-    const ctx = {
-      editing, unlocked: state.view !== 'visitor', wechat: state.view === 'buyer', pending: false,
-      mediaUrl: id => BASE + '/api/page-media/' + encodeURIComponent(id),
-      videoUrl: id => BASE + '/api/videos/' + encodeURIComponent(id),
-      item: id => map.get(id), itemUrl: id => map.get(id)?.url || '',
-    };
+    const ctx = pageContext(), {editing} = ctx;
     const view = viewModel();
     $('#app').innerHTML = window.PDPage.render(view, ctx);
     $('#app').classList.toggle('editing', editing);
