@@ -929,9 +929,9 @@ class SwitchTests(ChatHarness):
         self.assertEqual(self.switch("preview", csrf="wrong").status_code, 403)
 
 
-class TuningTests(ChatHarness):
+class TuningHarness(ChatHarness):
     """Per uploader: how many rounds are free, how much of the chat the model sees, and its temperature."""
-    USUAL = {"free_rounds": 20, "context": 20, "temperature": 1.0}
+    USUAL = {"free_rounds": 20, "context": 20, "temperature": 1.0, "packs": []}
 
     def tune(self, slug="alpha-collection", **changes):
         return self.call("PUT", f"/api/companion/tuning?slug={slug}", {**self.USUAL, **changes})
@@ -944,10 +944,12 @@ class TuningTests(ChatHarness):
     def body(self):
         return json.loads(self.sent[-1].content)
 
+
+class TuningTests(TuningHarness):
     def test_each_uploader_has_their_own(self):
         self.save_persona("beta-collection")
         self.assertEqual(self.companion()["tuning"], self.USUAL)
-        self.assertEqual(self.tune(free_rounds=5, context=8, temperature=1.3).json()["tuning"], {"free_rounds": 5, "context": 8, "temperature": 1.3})
+        self.assertEqual(self.tune(free_rounds=5, context=8, temperature=1.3).json()["tuning"], {"free_rounds": 5, "context": 8, "temperature": 1.3, "packs": []})
         self.assertEqual(self.companion("beta-collection")["tuning"], self.USUAL)
         self.assertEqual(self.save_persona(style="更短").json()["tuning"]["context"], 8)
 
@@ -1023,15 +1025,93 @@ class TuningTests(ChatHarness):
         self.assertIsNone(self.answer(fan, "在吗")["guard"])
 
 
+class PackTests(TuningHarness):
+    """Message packs after the free trial. A prototype: buying is simulated, and no money or order is involved."""
+    SMALL, LARGE = {"replies": 2, "price_cents": 990}, {"replies": 500, "price_cents": 3900}
+
+    def buy(self, fan, pack, purchase="a" * 32, **options):
+        return self.call("POST", f"/api/companion/fans/{fan}/packs", {"id": purchase, **pack}, **options)
+
+    def test_packs_are_set_per_uploader(self):
+        self.save_persona("beta-collection")
+        self.assertEqual(self.tune(packs=[self.SMALL, self.LARGE]).json()["tuning"]["packs"], [self.SMALL, self.LARGE])
+        self.assertEqual(self.companion("beta-collection")["tuning"]["packs"], [])
+        for packs in ([{"replies": 0, "price_cents": 990}], [{"replies": 10, "price_cents": 0}], [self.SMALL, self.SMALL],
+                      [{"replies": n, "price_cents": 100} for n in (1, 2, 3, 4)], [{"replies": 1.5, "price_cents": 100}]):
+            with self.subTest(packs=packs):
+                self.assertEqual(self.tune(packs=packs).status_code, 422)
+
+    def test_a_pack_continues_the_chat_when_the_trial_is_over(self):
+        self.tune(free_rounds=1, packs=[self.SMALL])
+        fan = self.visitor()
+        self.assertEqual(self.state(fan)["packs"], [self.SMALL])
+        self.answer(fan, "在吗")
+        self.assertEqual(self.answer(fan, "还在吗")["guard"], "trial")
+        bought = self.buy(fan, self.SMALL).json()
+        self.assertEqual((bought["left"], bought["paid"]), (2, 2))
+        self.assertEqual([self.answer(fan, t)["left"] for t in ("一", "二")], [1, 0])
+        self.assertEqual(self.answer(fan, "三")["guard"], "trial")
+
+    def test_free_replies_are_used_first_and_paid_ones_are_never_lost(self):
+        self.tune(free_rounds=2, packs=[self.SMALL])
+        fan = self.visitor()
+        self.answer(fan, "在吗")
+        self.buy(fan, self.SMALL)
+        self.assertEqual((self.state(fan)["left"], self.state(fan)["paid"]), (3, 2))
+        self.answer(fan, "在干嘛")
+        self.assertEqual(self.state(fan)["paid"], 2)
+        self.tune(free_rounds=0, packs=[])   # the admin changes their mind
+        self.call("DELETE", f"/api/companion/fans/{fan}/messages")
+        self.assertEqual((self.state(fan)["left"], self.state(fan)["paid"]), (2, 2))
+
+    def test_a_failed_reply_costs_nothing(self):
+        self.tune(free_rounds=0, packs=[self.SMALL])
+        fan = self.visitor()
+        self.buy(fan, self.SMALL)
+        self.reply = lambda request: httpx.Response(500)
+        self.assertEqual(self.chat(fan, "在吗").status_code, 502)
+        self.assertEqual(self.state(fan)["paid"], 2)
+
+    def test_tapping_twice_buys_once(self):
+        self.tune(packs=[self.SMALL])
+        fan = self.visitor()
+        for _ in range(2):
+            self.assertEqual(self.buy(fan, self.SMALL).json()["paid"], 2)
+        self.assertEqual(self.buy(fan, self.SMALL, "b" * 32).json()["paid"], 4)
+
+    def test_only_a_pack_on_offer_can_be_bought(self):
+        self.tune(packs=[self.SMALL])
+        fan = self.visitor()
+        self.assertEqual(self.buy(fan, {"replies": 2, "price_cents": 1}).status_code, 409)   # a price from the browser is not believed
+        self.assertEqual(self.buy(fan, self.LARGE).status_code, 409)
+        self.assertEqual(self.buy(self.fan(), self.SMALL).status_code, 409)   # the admin's test fans have no limit to lift
+        self.assertEqual(self.buy(fan, self.SMALL, client=self.other_client()).status_code, 401)
+        self.assertEqual(self.state(fan)["paid"], 0)
+
+    def test_someone_underage_cannot_buy(self):
+        self.tune(packs=[self.SMALL])
+        fan = self.visitor()
+        self.answer(fan, "我今年15岁")
+        self.assertEqual(self.buy(fan, self.SMALL).status_code, 409)
+
+    def test_no_order_payment_or_unlock_comes_from_it(self):
+        self.tune(packs=[self.SMALL])
+        self.buy(self.visitor(), self.SMALL)
+        for table in ("orders", "purchases", "session_purchases", "payment_events"):
+            self.assertEqual(self.rows(f"SELECT * FROM {table}"), [])
+        self.assertFalse(self.bootstrap()["access"]["unlocked"])
+
+
 @unittest.skipUnless(NODE, "Node is needed to run the page scripts")
 class PreviewPageTests(unittest.TestCase):
     """The phone prototype: agree first, then talk to something that always says it is an AI."""
     OPEN = """
-      const el = id => b.find('#' + id), shown = {name: '小<阿>', avatar: null, fan: {id: 'f1'}, left: 2, messages: [{id: 1, role: 'assistant', content: '来啦'}]};
+      const el = id => b.find('#' + id), shown = {name: '小<阿>', avatar: null, fan: {id: 'f1'}, left: 2, paid: 0, packs: [{replies: 100, price_cents: 990}], messages: [{id: 1, role: 'assistant', content: '来啦'}]};
       const base = '/studio';
       location.pathname = base + '/companion-preview/alpha';
       const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/preview`]: shown,
-        [`POST ${base}/api/companion/fans/f1/open`]: shown, [`POST ${base}/api/companion/fans/f1/chat`]: data.answer || {reply: '<b>在呀</b>', guard: null, id: 3, left: 1}};
+        [`POST ${base}/api/companion/fans/f1/open`]: shown, [`POST ${base}/api/companion/fans/f1/chat`]: data.answer || {reply: '<b>在呀</b>', guard: null, id: 3, left: 1, paid: 0},
+        [`POST ${base}/api/companion/fans/f1/packs`]: {...shown, left: 100, paid: 100}};
       for (const key of data.missing || []) delete replies[key.replace('BASE', base)];
       b.serve(replies);
       await b.load(data.preview);
@@ -1054,6 +1134,23 @@ class PreviewPageTests(unittest.TestCase):
         result = self.page("await agree(); await say('在吗'); return {log: el('log').innerHTML, box: el('text').value};")
         self.assertIn("&lt;b&gt;在呀&lt;/b&gt;", result["log"])
         self.assertEqual(result["box"], "")
+
+    def test_packs_are_offered_only_when_nothing_is_left_and_say_they_are_simulated(self):
+        result = self.page("""
+          await agree();
+          const early = el('packs').innerHTML;
+          await say('在吗');
+          const offer = el('packs').innerHTML;
+          await b.click('pack', {pack: '0'});
+          return {early, offer, after: el('packs').innerHTML, left: el('left').textContent, box: el('text').value, sent: b.calls.at(-1)};
+        """, answer={"reply": "", "guard": "trial", "id": None, "left": 0, "paid": 0})
+        self.assertEqual((result["early"], result["after"]), ("", ""))
+        for text in ("100 条", "¥9.9", "模拟"):
+            self.assertIn(text, result["offer"])
+        self.assertEqual({k: result["sent"]["body"][k] for k in ("replies", "price_cents")}, {"replies": 100, "price_cents": 990})
+        self.assertRegex(result["sent"]["body"]["id"], "^[0-9a-f]{32}$")
+        self.assertIn("100", result["left"])
+        self.assertEqual(result["box"], "在吗")
 
     def test_the_free_messages_left_are_shown_and_the_end_is_said_plainly(self):
         result = self.page("await agree(); const first = el('left').textContent; await say('在吗'); return {first, then: el('left').textContent};")
@@ -1097,7 +1194,7 @@ class CompanionTabTests(CompanionHarness):
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
       await b.load(data.files.render, data.companion);
-      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {free_rounds: 20, context: 20, temperature: 1}, model: data.model, persona,
+      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {free_rounds: 20, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, model: data.model, persona,
         fans: data.fans});
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
       const server = {
@@ -1283,12 +1380,25 @@ class CompanionTabTests(CompanionHarness):
         result = self.tab("""
           server['PUT /tuning'] = async body => ({...about(data.persona), tuning: body});
           const before = b.find('#cpTuningBox').innerHTML;
-          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1.3'}});
+          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1.3'},
+            replies0: {value: '100'}, price0: {value: '12.5'}, replies1: {value: ''}, price1: {value: ''}, replies2: {value: '500'}, price2: {value: '39'}});
           return {before, after: b.find('#cpTuningBox').innerHTML, sent, toasts};
         """)
         self.assertIn('value="20"', result["before"])
-        self.assertEqual(result["sent"], [["PUT /tuning", {"free_rounds": 5, "context": 12, "temperature": 1.3}]])
+        self.assertEqual(result["sent"], [["PUT /tuning", {"free_rounds": 5, "context": 12, "temperature": 1.3,
+                                                             "packs": [{"replies": 100, "price_cents": 1250}, {"replies": 500, "price_cents": 3900}]}]])
+        self.assertIn('value="9.9"', result["before"])
         self.assertIn('value="1.3"', result["after"])
+
+    def test_a_pack_with_only_half_filled_in_is_not_silently_dropped(self):
+        result = self.tab("""
+          const empty = {value: ''};
+          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1'},
+            replies0: {value: '100'}, price0: empty, replies1: empty, price1: empty, replies2: empty, price2: empty});
+          return {sent, toasts};
+        """)
+        self.assertEqual(result["sent"], [])
+        self.assertIn("套餐", result["toasts"][0])
 
     def test_ratings_are_listed_by_persona_version_and_can_be_deleted(self):
         result = self.tab("const before = b.find('#cpRatingsBox').innerHTML; await press('unrate', 7); return {before, after: b.find('#cpRatingsBox').innerHTML, sent};",

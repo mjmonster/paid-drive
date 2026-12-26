@@ -11,6 +11,7 @@ window.PDCompanion = (() => {
   const BASE = document.getElementById('editorScript').dataset.base;
   const EMPTY = {root: null, ctx: null, saved: false, version: 0, stage: 'off', tuning: null, model: null, persona: null, fields: [], opening: '', fans: [],
     settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
+  const PACKS = [0, 1, 2];   // rows for message packs (app/companion.py MOST_PACKS)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
   const chosen = new Map();   // slug -> the pretend fan last talked as
   const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(settings|(fans|messages|memories|ratings)\/.)/.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
@@ -97,6 +98,9 @@ window.PDCompanion = (() => {
       ${field('free_rounds', '免费回复条数', 0, 1000, 1, '每位粉丝一共能免费收到几条回复。0 表示没有免费体验。被规则拦下的不算。你的测试粉丝不受限制，只有手机预览会受限')}
       ${field('context', '记住最近几条原话', 6, 60, 1, '双方的消息都算。更早的会变成摘要。越大越连贯，也越贵')}
       ${field('temperature', '温度', 0, 1.3, 0.1, '默认 1.0，实测最稳。1.3 更活泼，但偶尔会说不通；0.5 会总说同样的话')}
+      <fieldset><legend>回复套餐</legend><small>免费体验用完后可以买，最多三种，留空就不显示。目前只在手机预览里模拟，不会收款</small>
+      ${PACKS.map(i => { const pack = s.tuning.packs[i]; return `<div class="cp-pack"><input name="replies${i}" type="number" min="1" max="10000" step="1" value="${esc(pack?.replies)}" aria-label="套餐 ${i + 1} 回复条数"> 条
+        ¥ <input name="price${i}" type="number" min="0.01" max="1000" step="0.01" value="${esc(pack && pack.price_cents / 100)}" aria-label="套餐 ${i + 1} 价格（元）"></div>`; }).join('')}</fieldset>
       <p><button class="btn btn-primary" type="submit">保存设置</button></p></form>` : '');
   }
   /** Not redrawn when something ends, since a key that was just typed must survive a refusal. So its buttons are
@@ -301,8 +305,12 @@ window.PDCompanion = (() => {
     if (s.busy) return;
     if (form.id === 'cpPersona') { await save(); return; }
     if (form.id === 'cpTuning') {
-      const {free_rounds, context, temperature} = form.elements;
-      await tune({free_rounds: Number(free_rounds.value), context: Number(context.value), temperature: Number(temperature.value)});
+      const value = name => Number(form.elements[name].value);
+      const half = PACKS.find(i => !form.elements['replies' + i].value !== !form.elements['price' + i].value);
+      if (half !== undefined) { s.ctx.toast(`套餐 ${half + 1} 的条数和价格要一起填。`, true); return; }
+      const packs = PACKS.filter(i => form.elements['replies' + i].value && form.elements['price' + i].value)
+        .map(i => ({replies: value('replies' + i), price_cents: Math.round(value('price' + i) * 100)}));
+      await tune({free_rounds: value('free_rounds'), context: value('context'), temperature: value('temperature'), packs});
       return;
     }
     if (form.id === 'cpSettings') {

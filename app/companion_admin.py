@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model, field_validator
 
 from . import companion, companion_chat as chat, companion_fans as fans, companion_memory as memory, companion_ratings as ratings, companion_rules as rules, page as pages
 from .access import audit
@@ -38,11 +38,30 @@ def _between(name):
     return Field(ge=least, le=most)
 
 
+class Pack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replies: int = Field(strict=True, ge=companion.PACK["replies"][0], le=companion.PACK["replies"][1])
+    price_cents: int = Field(strict=True, ge=companion.PACK["price_cents"][0], le=companion.PACK["price_cents"][1])
+
+
+class PackRequest(Pack):
+    """The pack as the buyer saw it: refused if it is no longer on offer at that price."""
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
 class TuningRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    packs: list[Pack] = Field(default=[], max_length=companion.MOST_PACKS)
     free_rounds: int = _between("free_rounds")
     context: int = _between("context")
     temperature: float = _between("temperature")
+
+    @field_validator("packs")
+    @classmethod
+    def each_once(cls, packs):
+        if len({p.replies for p in packs}) != len(packs):
+            raise ValueError("two packs with the same number of replies")
+        return packs
 
 
 class SettingsRequest(BaseModel):
@@ -89,8 +108,9 @@ def register(application, *, base, db, catalog, model, current_admin, collection
 
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
+        tuning = companion.tuning(con, fan["creator_id"])
         return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")},
-                "left": chat.left(fan, companion.tuning(con, fan["creator_id"])), "summary": fan["summary"],
+                "left": chat.left(fan, tuning), "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
     def page_of(con, fan):
@@ -234,6 +254,19 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         with db.connection() as con:
             return fan_state(con, fan_id)
 
+    @application.post(base + "/fans/{fan_id}/packs", include_in_schema=False)
+    def simulate_pack(fan_id: str, payload: PackRequest, request: Request):
+        """What buying a pack will feel like. Nothing is charged: real payment waits for docs/AI_COMPANION.md."""
+        current_admin(request, write=True)
+        with db.transaction() as con:
+            fan, pack = fan_for(con, fan_id), payload.model_dump(exclude={"id"})
+            if not fan["on_trial"] or fan["underage"]:
+                raise HTTPException(409, "这位粉丝不能购买回复。")
+            if pack not in companion.tuning(con, fan["creator_id"])["packs"]:
+                raise HTTPException(409, "这个套餐已经更新，请刷新后再选。")
+            fans.add_pack(con, fan_id, payload.id, pack)
+            return fan_state(con, fan_id)
+
     @application.put(base + "/fans/{fan_id}/greetings", include_in_schema=False)
     def switch_greetings(fan_id: str, payload: GreetingsRequest, request: Request):
         current_admin(request, write=True)
@@ -250,7 +283,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
                 later.add_task(memory.learn, db, model, speaker.page, fan_id)
             with db.connection() as con:
                 fan = fans.get(con, fan_id) or fan
-            return {**result, "left": chat.left(fan, speaker.tuning)}
+            return {**result, "left": chat.left(fan, speaker.tuning), "paid": fan["paid_left"]}
         return await talk(request, fan_id, step)
 
     @application.post(base + "/fans/{fan_id}/retry", include_in_schema=False)

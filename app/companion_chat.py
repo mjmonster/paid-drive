@@ -66,8 +66,8 @@ ENDED = {"guard": "trial", "reply": "", "id": None}   # said by the page, not in
 
 
 def left(fan, tuning) -> int | None:
-    """Free replies this fan still has; None when they are not on the trial."""
-    return max(0, tuning["free_rounds"] - fan["rounds"]) if fan["on_trial"] else None
+    """Replies this fan still has, free and paid; None when they have no limit."""
+    return max(0, tuning["free_rounds"] - fan["rounds"]) + fan["paid_left"] if fan["on_trial"] else None
 
 
 def _keep(con, fan, speaker, model, result) -> dict:

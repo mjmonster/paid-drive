@@ -5,7 +5,7 @@
   const el = id => document.getElementById(id);
   const [BASE, slug] = location.pathname.split('/companion-preview/');
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`.replace('&#60;', '&lt;').replace('&#62;', '&gt;'));
-  const s = {csrf: '', fan: '', talk: [], left: null, busy: false};
+  const s = {csrf: '', fan: '', talk: [], left: null, paid: 0, packs: [], purchase: '', busy: false};
 
   async function api(path, method = 'GET', body) {
     let response;
@@ -21,7 +21,11 @@
   function draw(problem = '') {
     el('log').innerHTML = s.talk.map(m => `<p class="${m.role === 'user' ? 'me' : ''}">${esc(m.content)}</p>`).join('')
       + (s.busy ? '<p class="wait">正在输入…</p>' : '') + (problem ? `<p class="wait">${esc(problem)}</p>` : '');
-    el('left').textContent = s.left == null ? '' : s.left ? `免费体验还剩 ${s.left} 条回复` : '免费体验已用完';
+    el('left').textContent = s.left == null ? '' : !s.left ? '回复已用完' : s.left > s.paid ? `免费体验还剩 ${s.left - s.paid} 条回复` : `还剩 ${s.left} 条回复`;
+    // Offered only when nothing is left, and by the page, not by her: she never sells or asks anyone to stay.
+    el('packs').innerHTML = s.left === 0 && s.packs.length ? `<p>想继续聊的话，可以购买回复：</p>
+      ${s.packs.map((p, i) => `<button type="button" data-pack="${i}"><strong>${p.replies} 条</strong>¥${p.price_cents / 100}</button>`).join('')}
+      <small>预览：模拟购买，不会扣款</small>` : '';
     el('log').scrollTop = el('log').scrollHeight;
   }
   /** The page instead of the chat: why it cannot be opened, or that it was left. */
@@ -43,14 +47,14 @@
     try { s.csrf = (await api('/api/me')).csrf_token; } catch (error) { el('gate').hidden = true; say(error.status === 401 || error.status === 404 ? '请先在后台登录，再打开这个预览。' : error.message); return; }
     try {
       const shown = await api(`/api/companion/preview?slug=${encodeURIComponent(slug)}`, 'POST');
-      Object.assign(s, {fan: shown.fan.id, talk: shown.messages, left: shown.left});
+      Object.assign(s, {fan: shown.fan.id, talk: shown.messages, left: shown.left, paid: shown.paid, packs: shown.packs});
       el('name').textContent = shown.name;
       el('face').innerHTML = shown.avatar ? `<img src="${BASE}/api/page-media/${encodeURIComponent(shown.avatar)}?size=avatar" alt="">` : esc([...shown.name][0]);
       el('notice').hidden = true;
       el('gate').hidden = false;
     } catch (error) { say(error.message); }
   }
-  const reopen = async () => { const {messages, left} = await api(`/api/companion/fans/${s.fan}/open`, 'POST'); Object.assign(s, {talk: messages, left}); };
+  const reopen = async () => { const {messages, left, paid, packs} = await api(`/api/companion/fans/${s.fan}/open`, 'POST'); Object.assign(s, {talk: messages, left, paid, packs}); };
   el('agree').addEventListener('click', async () => {
     el('gate').hidden = true;
     el('chat').hidden = false;
@@ -64,15 +68,25 @@
     el('text').value = '';
     await busy(async () => {
       try {
-        const {reply, guard, left} = await api(`/api/companion/fans/${s.fan}/chat`, 'POST', {text});
-        s.left = left;
-        if (guard === 'trial') throw new Error('免费体验已经用完，这条没有发送。之前的聊天还在，可以随时复制或清空。');
+        const {reply, guard, left, paid} = await api(`/api/companion/fans/${s.fan}/chat`, 'POST', {text});
+        Object.assign(s, {left, paid});
+        if (guard === 'trial') throw new Error(s.bought ? '回复已经用完，这条没有发送。' : '免费体验已经用完，这条没有发送。之前的聊天还在，可以随时复制或清空。');
         s.talk = [...s.talk, {role: 'assistant', content: reply}];
       } catch (error) {
         s.talk = before;   // nothing was answered: give the words back
         el('text').value = text;
         throw error;
       }
+    });
+  });
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-pack]');
+    if (!button || s.busy) return;
+    // One id per purchase, kept until it succeeds: trying again after a lost connection cannot buy twice.
+    s.purchase ||= [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
+    await busy(async () => {
+      const {left, paid} = await api(`/api/companion/fans/${s.fan}/packs`, 'POST', {id: s.purchase, ...s.packs[Number(button.dataset.pack)]});
+      Object.assign(s, {left, paid, purchase: '', bought: true});
     });
   });
   el('leave').addEventListener('click', () => say('已退出。刷新页面可以重新打开。'));

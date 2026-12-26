@@ -99,9 +99,13 @@ TUNING = {   # name: (usual value, least, most)
     "temperature": (1.0, 0.0, 1.3)}     # how varied her replies are; tried on DeepSeek, 1.5 turns into nonsense
 
 
+MOST_PACKS = 3
+PACK = {"replies": (1, 10000), "price_cents": (1, 100_000)}   # least, most
+
+
 def tuning(con, creator_id) -> dict:
     row = con.execute("SELECT tuning_json FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
-    return {**{name: usual for name, (usual, _, _) in TUNING.items()}, **(json.loads(row["tuning_json"]) if row else {})}
+    return {**{name: usual for name, (usual, _, _) in TUNING.items()}, "packs": [], **(json.loads(row["tuning_json"]) if row else {})}
 
 
 def tune(con, creator_id, values) -> bool:

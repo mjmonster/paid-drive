@@ -51,8 +51,17 @@ def say(con, fan_id, role, content, model=None, persona_version=None) -> int:
 
 
 def use_round(con, fan_id, free_rounds) -> bool:
-    """Count one reply. False when a fan on the free trial has none left (e.g. two messages sent at once)."""
-    return con.execute("UPDATE companion_fans SET rounds=rounds+1 WHERE id=? AND (on_trial=0 OR rounds<?)", (fan_id, free_rounds)).rowcount > 0
+    """Take one reply, free ones first. False when none is left (e.g. two messages sent at once)."""
+    return any(con.execute(f"UPDATE companion_fans SET {change} WHERE id=? AND {allowed}", (fan_id, *values)).rowcount
+               for change, allowed, values in (("rounds=rounds+1", "(on_trial=0 OR rounds<?)", (free_rounds,)),
+                                               ("paid_left=paid_left-1", "paid_left>0", ())))
+
+
+def add_pack(con, fan_id, purchase_id, pack):
+    """The browser makes the id, so tapping twice adds it once."""
+    if con.execute("INSERT OR IGNORE INTO companion_packs(id,fan_id,replies,price_cents,created_at) VALUES(?,?,?,?,?)",
+                   (purchase_id, fan_id, pack["replies"], pack["price_cents"], now())).rowcount:
+        con.execute("UPDATE companion_fans SET paid_left=paid_left+? WHERE id=?", (pack["replies"], fan_id))
 
 
 def heard(con, fan_id):

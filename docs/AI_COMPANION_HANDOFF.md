@@ -46,7 +46,11 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
   admin only. There is deliberately no public stage; adding one means finishing [AI_COMPANION.md](AI_COMPANION.md) first.
 - **Free trial:** each uploader has a number of free replies per fan (default 20), in total, not per day. Only the phone preview's fan is
   limited; the admin's test fans are not. Messages a rule stopped are free, 换一个 counts, clearing the chat gives none back. At the end the
-  page says so plainly, not in her voice; nobody is greeted back, and signs of self-harm are still answered. What comes after the trial is undecided.
+  page says so plainly, not in her voice; nobody is greeted back, and signs of self-harm are still answered.
+- **Message packs** (chosen by the owner on 2026-12-26 for after the trial): up to three per uploader, replies and price. Offered by the page
+  only when nothing is left. **Buying is simulated**: it adds replies to the preview's fan and creates no order, payment or `purchases` row.
+  Free replies are used first; paid ones are kept apart (`paid_left`), so changing the trial never takes them. The server only accepts a pack
+  on offer at that exact price, once per purchase id. Someone marked under 18 cannot buy.
 - **Tuning per uploader:** how many recent messages are sent word for word (default 20) and temperature (default 1.0, at most 1.3).
   Tried on `deepseek-flash`, 15 replies each: 0.5 repeats itself, 1.0 is best, 1.3 sometimes makes no sense, 1.5 often does not.
 - **Ratings:** each keeps the message, reply, model and persona version. The version goes up only when the persona text changes. 换一个 replaces the last reply; if the new one fails or breaks a rule, the old one stays.
