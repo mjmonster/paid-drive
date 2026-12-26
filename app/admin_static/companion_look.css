@@ -1,4 +1,4 @@
-/* Look of an uploader's AI chat, shared by the phone page and the portal's previews. Design: docs/ai-companion-design. */
+/* Look of an uploader's AI chat, shared by the phone page and the portal's previews. */
 :root{--ai-night:#1b1d26;--ai-peach:#ffd4c2;--ai-peach-ink:#2b1710;--ai-bar:rgba(20,22,30,.76);--grad-deep:linear-gradient(135deg,#d23c0d,#d91a55);--sub-deep:#656b75}
 .ac-icon{display:block;flex:none}
 /* background */

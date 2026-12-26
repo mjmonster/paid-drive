@@ -36,7 +36,7 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/chat_model.py` | Adapter for any "chat completions" provider |
 | `app/companion_settings.py` | Provider, model and encrypted API key, entered in the portal; the fixed list of providers |
 | `app/secret_box.py` | Encrypts what the database keeps; its secret is a file outside the database |
-| `app/admin_static/companion_preview.*` | The phone page: her page, the notice, the chat, packs, help page, menu. Admin-only. Design: `docs/ai-companion-design/` |
+| `app/admin_static/companion_preview.*` | The phone page: her page, the notice, the chat, packs, help page, menu. Admin-only. |
 | `app/companion_look.py` | How her chat looks and what its page says: checks, usual values, storage (`personas.look_json`) |
 | `app/admin_static/companion_look.*` | Draws the background and the small box, for the phone page and the portal's previews alike |
 | `app/admin_static/companion_look_editor.js`, `chat_terms_editor.js` | The tab's screens for the look and for the terms |
