@@ -217,10 +217,10 @@
       item: id => map.get(id), itemUrl: id => map.get(id)?.url || '',
     };
   }
-  function draw() {
+  function draw(reference) {   // an order number, for the 「订单」 tab
     // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
     // (style, not the hidden attribute: .btn sets display, which wins over [hidden])
-    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators', 'settlements', 'stats', 'companion'].includes(state.view) ? 'none' : '';
+    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators', 'orders', 'settlements', 'stats', 'companion'].includes(state.view) ? 'none' : '';
     if (state.view === 'ab') {
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
@@ -232,6 +232,12 @@
       $('#app').classList.remove('editing');
       window.PDCreators.open($('#app'), {api, toast, base: BASE, edit: editCreator, changed: creatorsChanged,
         active: () => state.view === 'creators'});
+      return;
+    }
+    if (state.view === 'orders') {
+      $('#hint').hidden = true;
+      $('#app').classList.remove('editing');
+      window.PDOrders.open($('#app'), {api, toast, active: () => state.view === 'orders'}, reference);
       return;
     }
     if (state.view === 'settlements') {
@@ -380,11 +386,11 @@
     document.execCommand('insertText', false, text);
   }
 
-  function showView(view) {
+  function showView(view, reference) {
     state.view = view;
     $$('.seg [data-view]').forEach(b => b.classList.toggle('is-on', b.dataset.view === view));
     window.scrollTo(0, 0);
-    draw();
+    draw(reference);
   }
 
   // ---- structural edits ----------------------------------------------------
@@ -400,6 +406,8 @@
       showView(viewBtn.dataset.view);
       return;
     }
+    const {openOrder} = event.target.closest('[data-open-order]')?.dataset || {};   // an order number in any tab
+    if (openOrder) { showView('orders', openOrder); return; }
     const target = event.target.closest('[data-edit]');
     if (!target || !$('#app').contains(target)) {
       // In edit mode, page buttons (purchase, lightbox…) do nothing.

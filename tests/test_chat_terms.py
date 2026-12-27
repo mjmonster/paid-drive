@@ -120,6 +120,41 @@ class ChatTermsTests(LookHarness):
         self.call("PUT", "/api/companion/terms", offered)
         self.assertNotRegex(shown() + advice(), self.NEVER)
 
+    def test_a_saved_privacy_policy_that_leaves_out_the_address_is_pointed_out_and_corrected_with_one_save(self):
+        self.finish_setup()
+        old = chat_terms.PRIVACY.replace(chat_terms.KEPT, chat_terms.OLD_KEPT)
+        self.assertNotIn("IP", old)
+        self.execute("UPDATE chat_terms SET content_json=json_set(content_json,'$.privacy',?)", (old,))
+        advice = lambda: " ".join(self.companion()["advice"])
+        self.assertIn("隐私政策", advice())
+        self.assertEqual([i["id"] for i in self.companion()["ready"] if not i["done"]], [])   # nobody is closed because of it
+        offered = self.terms()
+        self.assertIn("IP", offered["privacy"])
+        self.call("PUT", "/api/companion/terms", offered)
+        self.assertNotIn("隐私政策", advice())
+
+    def test_a_new_release_puts_the_address_into_the_saved_privacy_policy_and_fans_agree_again(self):
+        self.finish_setup()
+        old = "我自己的开头。\n" + chat_terms.PRIVACY.replace(chat_terms.KEPT, chat_terms.OLD_KEPT)
+        self.execute("UPDATE chat_terms SET content_json=json_set(content_json,'$.privacy',?)", (old,))
+        version = lambda: self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["terms_version"]
+        self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
+        before = version()
+        self.start_app(self.settings)
+        self.csrf = self.login()
+        after = version()
+        self.assertGreater(after, before)
+        self.assertEqual(self.terms()["privacy"], old.replace(chat_terms.OLD_KEPT, chat_terms.KEPT))   # her own words stay
+        self.start_app(self.settings)
+        self.csrf = self.login()
+        self.assertEqual(version(), after)   # once, not at every start
+
+    def test_a_new_release_confirms_nothing_the_admin_never_confirmed(self):
+        self.start_app(self.settings)
+        self.csrf = self.login()
+        self.save_persona()
+        self.assertIn("terms", [i["id"] for i in self.companion()["ready"] if not i["done"]])
+
     def test_a_phrase_is_found_wherever_a_fan_can_read_it(self):
         self.save_persona("beta-collection")
         self.save()

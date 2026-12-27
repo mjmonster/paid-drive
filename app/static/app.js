@@ -280,6 +280,7 @@
       <p class="m-label">支付方式</p>
       <div class="pay-method">${icons.alipay}支付宝</div>
       <form data-form="checkout" data-tier="${tier}">
+        <label class="buyer-email">邮箱（选填）<input class="text-input" name="email" type="email" inputmode="email" autocomplete="email" maxlength="254" placeholder="方便客服找到这笔订单"></label>
         <button class="btn btn-primary btn-block" type="submit">去支付宝付款 ${esc(amount)}</button>
         <p class="fine center">将在新页面打开支付宝，付款完成后本页自动解锁。</p>
       </form>`}));
@@ -590,6 +591,8 @@
       if (kind === 'checkout') {
         const payWindow = window.open('', '_blank'); // claim the tab while the click still counts as user activation
         const body = {collection_id: state.data.collection.id, tier: form.dataset.tier === 'content' ? 'content' : 'wechat'};
+        const email = form.elements.email?.value.trim();
+        if (email) body.email = email;
         let order;
         try { order = await request('/api/orders', {method: 'POST', body}); }
         catch (error) { payWindow?.close(); throw error; }

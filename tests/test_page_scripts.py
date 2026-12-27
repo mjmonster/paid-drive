@@ -20,7 +20,7 @@ def run(script, **data):
               % (json.dumps(str(ROOT / "tests/browser_stub.js")), script))
     files = {name: str(ROOT / "app" / path) for name, path in (
         ("render", "static/render.js"), ("app", "static/app.js"), ("creators", "admin_static/creators.js"),
-        ("settlements", "admin_static/settlements.js"), ("stats", "admin_static/stats.js"),
+        ("settlements", "admin_static/settlements.js"), ("orders", "admin_static/orders.js"), ("stats", "admin_static/stats.js"),
         ("editor", "admin_static/editor.js"))}
     out = subprocess.run([NODE, "-e", source], input=json.dumps({"files": files, "base": ADMIN, **data}),
                          capture_output=True, text=True, timeout=30)
@@ -394,6 +394,34 @@ class ParkedOrderTests(CreatorHarness):
     def test_a_parked_order_that_was_paid_opens_what_was_bought(self):
         order = {"id": "o1", "reference": "R1", "status": "paid", "collection_slug": "alpha-collection", "pay_url": None}
         self.assertEqual(self.visit_beta_with_parked_order(order)["bootstraps"], 2)
+
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class CheckoutEmailTests(CreatorHarness):
+    def pay(self, email):
+        page = self.visit("alpha-collection").json()
+        page["site"]["mode"] = "live"
+        return run("""
+          location.pathname = '/c/alpha-collection';
+          window.open = () => ({close() {}, location: {}});
+          b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {},
+            'POST /api/orders': {id: 'o1', reference: 'R1', status: 'pending', collection_slug: 'alpha-collection', pay_url: 'https://pay/1'}});
+          await b.load(data.files.render, data.files.app);
+          await b.click('action', {action: 'purchase', tier: 'wechat'});
+          const shown = b.find('#modalContent').innerHTML;
+          const form = {dataset: {form: 'checkout', tier: 'wechat'}, elements: {email: {value: data.email}}, reportValidity: () => true, querySelector: () => b.find("#payButton")};
+          form.closest = () => form;
+          await b.fire(document, 'submit', {target: form});
+          return {shown, sent: b.calls.find(c => c.key === 'POST /api/orders').body};
+        """, page=page, email=email)
+
+    def test_a_buyer_may_leave_an_email_and_does_not_have_to(self):
+        given = self.pay(" fan@example.com ")
+        self.assertIn('name="email"', given["shown"])
+        self.assertIn("选填", given["shown"])
+        self.assertEqual(given["sent"]["email"], "fan@example.com")
+        self.assertNotIn("email", self.pay("")["sent"])
 
 
 if __name__ == "__main__":

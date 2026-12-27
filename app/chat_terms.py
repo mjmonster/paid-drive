@@ -44,11 +44,14 @@ AI 分身可能调整、暂停或停止，我们会在页面上说明。
 八、投诉和帮助
 发现不当内容、付款问题或其他意见，请通过页面上的「联系客服」告诉我们。如果你正处在危险中，请立即拨打 120 或 110，心理援助热线是 12356。"""
 
+# Since orders keep who placed them (app/order_clients.py). Saved policies may still have the older sentence.
+OLD_KEPT = "如果你留下邮箱，也会保存邮箱。"
+KEPT = "下单时，我们会保存 IP 地址（用来推算所在城市）、设备和浏览器类型，以及你从哪个渠道来到本站。如果你留下邮箱，也会保存邮箱。"
 PRIVACY = """一、我们保存什么
-你和 AI 分身的聊天内容，AI 从聊天里记下的事（例如爱好、宠物），你的评分，使用次数，以及购买记录。如果你留下邮箱，也会保存邮箱。
+你和 AI 分身的聊天内容，AI 从聊天里记下的事（例如爱好、宠物），你的评分，使用次数，以及购买记录。""" + KEPT + """
 
 二、用来做什么
-让聊天能接着上次继续、统计有多少人使用、处理付款，以及在你联系客服时找到订单。邮箱只用来帮你找回订单。
+让聊天能接着上次继续、统计有多少人使用、处理付款，在你联系客服时找到订单，以及核对异常付款。邮箱只用来帮你找回订单。
 
 三、谁会看到
 聊天内容会发给 AI 模型服务商，由它生成回复。付款由支付平台处理。除此之外，我们不会把聊天内容提供给别人，法律另有规定的除外。UP主本人看不到你们的聊天。
@@ -126,11 +129,29 @@ def load(con) -> dict:
 def draft(con) -> dict:
     """What the admin's form opens with: as saved, with a paragraph the owner has since withdrawn replaced."""
     terms = load(con)
-    return {**terms, "agreement": terms["agreement"].replace(NO_REFUND_PAYING, PAYING)}
+    privacy = terms["privacy"] if KEPT in terms["privacy"] else terms["privacy"].replace(OLD_KEPT, KEPT)
+    return {**terms, "agreement": terms["agreement"].replace(NO_REFUND_PAYING, PAYING), "privacy": privacy}
 
 
 def outdated(con) -> bool:
-    return draft(con) != load(con)
+    return draft(con)["agreement"] != load(con)["agreement"]
+
+
+def add_address(con):
+    """At each start: a saved policy with the older sentence gets today's (owner, 2026-12-27). It is a new version, so
+    fans agree again. Every other word stays, and terms nobody has confirmed stay unconfirmed."""
+    terms = load(con)
+    if confirmed(con) is None or KEPT in terms["privacy"] or OLD_KEPT not in terms["privacy"]:
+        return
+    try:
+        store(con, ChatTerms(**{**terms, "privacy": terms["privacy"].replace(OLD_KEPT, KEPT)}))
+    except ValueError:   # saved under older rules: the portal's reminder asks the admin to do it
+        pass
+
+
+def leaves_out_address(con) -> bool:
+    """The saved privacy policy does not say that an order keeps the buyer's IP address."""
+    return "IP" not in load(con)["privacy"]
 
 
 def confirmed(con) -> int | None:

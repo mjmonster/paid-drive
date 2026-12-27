@@ -50,7 +50,7 @@ window.PDSettlements = (() => {
       </form>
       <h3>打款记录</h3>${payouts.length ? `<ul>${payouts.map(payout).join('')}</ul>` : '<p class="stats-note">还没有打款记录。</p>'}
       <h3>成交订单${orders.length === limit ? `（最近 ${limit} 笔）` : ''}</h3>${orders.length
-        ? `<ul class="st-orders">${orders.map(o => `<li><span>${when(o.paid_at)}</span><span>${esc(o.reference)}</span><strong>${yuan(o.amount_cents)}</strong></li>`).join('')}</ul>`
+        ? `<ul class="st-orders">${orders.map(o => `<li><span>${when(o.paid_at)}</span><button type="button" class="od-link" data-open-order="${esc(o.reference)}">${esc(o.reference)}</button><strong>${yuan(o.amount_cents)}</strong></li>`).join('')}</ul>`
         : '<p class="stats-note">还没有成交订单。</p>'}`;
   }
   const payout = p => `<li class="${p.cancelled_at ? 'is-cancelled' : ''}"><span>${when(p.created_at)}</span><span>${esc(p.note || '无备注')} · ${esc(p.created_by)}</span><strong>${yuan(p.amount_cents)}</strong>

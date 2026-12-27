@@ -218,6 +218,8 @@ dialog#modal.lightbox #modalContent{max-width:720px}
 .pay-method{display:flex;align-items:center;justify-content:center;gap:7px;height:40px;border-radius:var(--r-sm);background:#fff;border:1.5px solid #8cb8ff;color:var(--ali);font-size:13px;font-weight:600}
 .pay-method svg{width:16px;height:16px}
 .text-input{width:100%;height:44px;border:1px solid var(--line);border-radius:var(--r-sm);padding:0 12px;font:inherit;font-size:16px;background:#fafbfc}
+.buyer-email{display:block;margin:12px 0;font-size:13px;color:var(--sub)}
+.buyer-email .text-input{margin-top:6px}
 .text-input:focus{outline:2px solid #ffb199;border-color:transparent;background:#fff}
 form .btn-block{margin-top:14px}
 .fine{font-size:11.5px;color:var(--sub-2);margin-top:8px;line-height:1.7}

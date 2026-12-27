@@ -181,6 +181,24 @@ body.admin{padding-top:0;padding-bottom:60px}
   .st-table{display:table}
   .st-table tr:not(.st-detail)>:nth-child(n+2):nth-child(-n+5){display:none}
 }
+/* 「订单」 tab */
+.od{max-width:1000px}
+.od .cr-add{margin:0 0 12px}
+.od-dates{font-size:13px;color:var(--sub);white-space:nowrap}
+.od-dates input{height:32px;border-radius:8px;border:1px solid var(--line);padding:0 8px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}
+.od-table th,.od-table td{text-align:left}
+.od-table td small{display:block;color:var(--sub);font-size:11.5px}
+.od-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 28px}
+.od-cols dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+.od-cols dt{color:var(--sub)}
+.od-cols dd{margin:0;overflow-wrap:anywhere;user-select:text}
+.od-cols a,.od-link{color:#1d5fc4}
+.od-link{text-align:left;font-size:inherit}
+@media (max-width:640px){   /* a phone shows when, what, how much and the button; the rest is in the details */
+  .od-table{display:table}
+  .od-table tr:not(.st-detail)>:is(:nth-child(2),:nth-child(5),:nth-child(6)){display:none}
+  .od-table td:nth-child(3){white-space:normal}
+}
 /* 「AI 分身」 tab */
 .cp-notice{background:#fff7e6;border:1px solid #ffd591;border-radius:10px;padding:10px 12px;font-size:13px;color:#7a4100}
 .cp-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;align-items:start}

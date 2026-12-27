@@ -6,15 +6,17 @@ exist. The admin cookie is scoped to that path, so browsers never send it to
 the public site, and buyer sessions grant nothing here.
 """
 import asyncio
+from datetime import date
 import hmac
 from pathlib import Path
+from typing import Literal
 import uuid
 
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import auth, bpage, companion_admin, creators, earnings, experiments, page as pages, stats, videos as video_rules
+from . import auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -66,6 +68,17 @@ class PayoutRequest(BaseModel):
     creator_id: str = Field(max_length=100)
     amount_cents: int = Field(strict=True, gt=0, le=10**11)
     note: str = Field(default="", max_length=200)
+
+
+class OrderSearch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    q: str = Field(default="", max_length=254)
+    feature: Literal[orders.FEATURES] | None = None
+    status: Literal["paid", "pending"] | None = None
+    creator_id: str | None = Field(default=None, max_length=100)
+    since: date | None = None   # first and last day the order was placed, Beijing time
+    until: date | None = None
+    offset: int = Field(default=0, ge=0)
 
 
 class CreatorOrder(BaseModel):
@@ -129,6 +142,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/settlements.js", include_in_schema=False)
     def settlements_js():
         return static("settlements.js", "text/javascript")
+
+    @application.get(base + "/orders.js", include_in_schema=False)
+    def orders_js():
+        return static("orders.js", "text/javascript")
 
     @application.get(base + "/stats.js", include_in_schema=False)
     def stats_js():
@@ -266,6 +283,22 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             # Name each page by its persona (profile name) when it has one.
             choices = [{"id": c["id"], "slug": c["slug"], "title": pages.load(con, c)["profile"].get("name") or c["title"]} for c in listed]
             return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page)}
+
+    @application.post(base + "/api/orders/search", include_in_schema=False)
+    def search_orders(payload: OrderSearch, request: Request):
+        """A POST, because an email in an address ends up in server logs."""
+        current_admin(request, write=True)
+        with db.connection() as con:
+            return orders.search(con, settings.app_mode, **payload.model_dump())
+
+    @application.get(base + "/api/orders/{reference}", include_in_schema=False)
+    def one_order(reference: str, request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            found = orders.detail(con, settings.app_mode, reference)
+        if not found:
+            raise HTTPException(404, "未找到这笔订单。")
+        return found
 
     @application.get(base + "/api/earnings", include_in_schema=False)
     def get_earnings(request: Request):
