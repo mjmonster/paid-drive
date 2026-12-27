@@ -135,7 +135,8 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
                 "model": model.name, "stage": companion.stage(con, creator_id), "ready": ready.checklist(con, creator_id, model.name), "missing_for_fans": site.missing_for_fans(con, catalog.get(creator_id)),
-                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "intro": intros.load(con, creator_id, page), "usual_intro": intros.draft(page), "advice": (["保存过的服务协议里还写着「不退款」和「一直有效」。请打开「协议和法律文字」的「协议」，看过新的写法再保存一次。粉丝会重新同意。"] if chat_terms.outdated(con) else []) + ([] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"]),
+                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "intro": intros.load(con, creator_id, page), "usual_intro": intros.draft(page), "advice": (["保存过的服务协议里还写着「不退款」和「一直有效」。请打开「协议和法律文字」的「协议」，看过新的写法再保存一次。粉丝会重新同意。"] if chat_terms.outdated(con) else [])
+                + (["保存过的隐私政策里没有写「下单时会保存 IP 地址和设备」。请打开「协议和法律文字」的「协议」，看过新的写法再保存一次。粉丝会重新同意。"] if chat_terms.leaves_out_address(con) else []) + ([] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"]),
                 "terms": chat_terms.load(con), "terms_fields": chat_terms.FIELDS, "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     @application.get(base, include_in_schema=False)

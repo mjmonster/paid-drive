@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, bpage, companion_public, companion_talks, creators, experiments, pack_orders, page as pages, sources, stats
+from . import admin_web, auth, bpage, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats
 from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -94,6 +94,8 @@ def create_app(settings: Settings | None = None):
     # A disposable cache: it lives beside the database, outside backups and content.
     variants = ImageVariants(settings.database_path.parent / "variants")
     videos = Videos(settings.database_path.parent / "videos", db)
+    with db.transaction() as con:
+        chat_terms.add_address(con)
     for collection in catalog.all_current():
         try:
             pages.import_seed(db, collection, settings.content_root)
@@ -422,9 +424,7 @@ def create_app(settings: Settings | None = None):
                 price = content.get("content_price_cents")
                 if not price:
                     raise HTTPException(422, "这个价格选项暂未开放，请刷新页面。")
-        email = normalize_email(payload.email)
-        if email and not settings.email_enabled:
-            raise HTTPException(503, "邮箱恢复暂不可用。你可以不填邮箱继续购买，需要帮助时联系微信客服。")
+        email = normalize_email(payload.email)   # kept for customer service even when the site sends no mail
         with db.connection() as con:
             # Refuse only what this browser already has: a content buyer may still buy WeChat (full price).
             owned = access_level(con, sid, collection["id"], settings.app_mode, version=collection["version"])
@@ -435,7 +435,7 @@ def create_app(settings: Settings | None = None):
                 (sid, collection["id"], collection["version"], price, payload.offer_id, tier)).fetchone()
         if existing:
             # The buyer may have paid before the notify reached us: settle instead of re-billing.
-            if not await settle_if_paid(existing):
+            if not await settle_if_paid(existing) and email:   # asked again without one: the one given before stays
                 with db.transaction() as con:
                     con.execute("UPDATE orders SET email=? WHERE id=? AND status='pending'", (email, existing["id"]))
             return public_order(owned_order(existing["id"], sid))
@@ -446,6 +446,7 @@ def create_app(settings: Settings | None = None):
             con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at,ab_page,variant,offer_id,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now(),
                          page["id"] if variant else None, variant, payload.offer_id, tier))
+            order_clients.remember(con, settings.app_mode, reference, request)
             audit(con, "order_created", reference)
         if settings.app_mode == "demo":
             fulfil_order(db, settings, order_id, "demo-" + order_id)
@@ -574,6 +575,7 @@ def create_app(settings: Settings | None = None):
                 con.execute("INSERT OR IGNORE INTO session_purchases(session_id,purchase_id) VALUES(?,?)", (sid, purchase["id"]))
             # Rotate only this browser's session, preserving other devices.
             con.execute("UPDATE orders SET session_id=? WHERE session_id=?", (sid, request.state.sid))
+            order_clients.moved(con, request.state.sid, sid)
             con.execute("DELETE FROM session_purchases WHERE session_id=?", (request.state.sid,))
             con.execute("UPDATE sessions SET expires_at=0 WHERE id=?", (request.state.sid,))
             con.execute("UPDATE recovery_tokens SET used_at=? WHERE token_hash=?", (now(), token["token_hash"]))

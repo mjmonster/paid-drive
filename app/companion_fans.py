@@ -6,7 +6,7 @@ admin makes up to test with.
 """
 import uuid
 
-from . import companion_stats
+from . import companion_stats, order_clients
 from .access import now
 
 MAX_NAME = 20
@@ -188,6 +188,7 @@ def delete_memory(con, memory_id):
 def erase(con, fan_id):
     """The fan and everything about them: messages, memories and ratings go with the row. What they paid stays on
     record without them, and so do the counts in the statistics."""
+    order_clients.forget(con, fan_id)
     con.execute("UPDATE pack_orders SET fan_id=NULL,email=NULL WHERE fan_id=?", (fan_id,))
     companion_stats.forget(con, fan_id)
     con.execute("DELETE FROM companion_fans WHERE id=?", (fan_id,))

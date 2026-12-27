@@ -12,7 +12,7 @@ from typing import Annotated, Any, Callable, Literal
 from fastapi import BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_rules as rules, companion_stats as stats, companion_visitors as visitors, pack_orders, page as pages
+from . import chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_rules as rules, companion_stats as stats, companion_visitors as visitors, order_clients, pack_orders, page as pages
 from .access import normalize_email
 from .chat_model import ModelError
 
@@ -275,6 +275,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
                 return {**fan_state(con, fan_id, caller), "order": None}
             asked_before = pack_orders.waiting(con, fan_id, app_mode)
             order = pack_orders.place(con, app_mode, fan, payload.id, payload.kind, pack, email)
+            order_clients.remember(con, app_mode, order["reference"], request)
         if app_mode != "live":
             pack_orders.settle(db, order["id"], "demo-" + order["id"])
         elif asked_before and asked_before["id"] == order["id"]:

@@ -322,6 +322,16 @@ CREATE TABLE IF NOT EXISTS pack_orders (
     paid_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_pack_orders_fan ON pack_orders(fan_id, created_at);
+-- Who placed an order of either kind (app/order_clients.py). None for orders from before this existed.
+CREATE TABLE IF NOT EXISTS order_clients (
+    reference TEXT PRIMARY KEY,
+    ip TEXT,
+    user_agent TEXT,
+    browser TEXT,
+    source TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_order_clients_browser ON order_clients(browser);
 -- What visitors of the AI chat did, per day (app/companion_stats.py). Counts only, never words.
 CREATE TABLE IF NOT EXISTS companion_activity (
     day TEXT NOT NULL,
