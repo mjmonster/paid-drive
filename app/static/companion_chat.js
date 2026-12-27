@@ -1,11 +1,13 @@
-/* The phone page of an uploader's AI chat, for a logged-in admin only (app/companion_admin.py checks every request).
+/* The page of an uploader's AI chat: for fans at /c/<her page>/chat, and for a logged-in admin as the phone preview, with
+ * her page under it. The address says which; the server checks every request either way (app/companion_talks.py).
  * Her page with the small box, the notice, then the chat. Always labelled AI, easy to leave, copy and clear.
  * What the site says (packs, help, the end of the trial) never sounds like her: she neither sells nor holds anyone back. */
 (() => {
   'use strict';
   const {esc} = window.PDPage, L = window.PDLook;
   const el = id => document.getElementById(id);
-  const [BASE, slug] = location.pathname.split('/companion-preview/');
+  const FANS = !location.pathname.includes('/companion-preview/');
+  const [BASE, slug] = FANS ? ['', location.pathname.split('/')[2]] : location.pathname.split('/companion-preview/');
   const BREAK = 3 * 3600, REST = 2 * 3600 * 1000;   // a gap in the talk worth a time (s); a reminder to rest (ms)
   // The random wait before a reply, in ms. The model's own time counts towards it. Nothing a rule answers waits.
   const WAIT = {quiet: [400, 1500], typing: [800, 2000], letter: [40, 90], typingMost: 6000};
@@ -22,11 +24,13 @@
     if (!response.ok) throw Object.assign(new Error(typeof result.detail === 'string' ? result.detail : '操作失败，请重试。'), {status: response.status});
     return result;
   }
-  const media = (id, size = 'display') => `${BASE}/api/page-media/${encodeURIComponent(id)}?size=${size}`;
+  const herPage = `/c/${slug}`;
+  const media = (id, size = 'display') => `${FANS ? '/api/companion/media' : BASE + '/api/page-media'}/${encodeURIComponent(id)}?size=${size}`;
   const mine = tail => `/api/companion/fans/${s.fan}${tail}`;
   const UNDERAGE = '这个聊天只对成年人开放，我们就聊到这里吧。有烦心事的话，可以找爸爸妈妈或老师说说。';
   /** What the server knows about this fan replaces what the page thought. */
   function learn(state) {
+    if (FANS) s.agreed = state.agreed;   // kept by the site, with the time
     Object.assign(s, {talk: state.messages, left: state.left, unlocked: state.unlocked, unlock: state.unlock, trial: state.trial_rounds, packs: state.packs, memories: state.memories || [], greetings: Boolean(state.fan.greetings), simulated: state.simulated, order: state.order?.status === 'pending' ? state.order : null});
     if (state.fan.underage) Object.assign(s, {closed: UNDERAGE, minor: true});
   }
@@ -83,7 +87,13 @@
     toastTimer = setTimeout(() => { el('toast').hidden = true; }, 2600);
   }
   /** The page instead of everything else: why it cannot be opened. */
-  function say(text) { el('chat').hidden = el('gate').hidden = true; Object.assign(el('notice'), {textContent: text, hidden: false}); }
+  function say(text) {
+    el('chat').hidden = el('gate').hidden = true;
+    if (FANS) Object.assign(el('notice'), {innerHTML: `${esc(text)}<a href="${herPage}">返回主页</a>`, hidden: false});
+    else Object.assign(el('notice'), {textContent: text, hidden: false});
+  }
+  /** Out of the chat: to her page, which for the admin's preview lies under it. */
+  const home = () => FANS ? location.assign(herPage) : hideAll();
 
   // ---- waiting like someone who types ----
   const between = ([least, most]) => least + Math.random() * (most - least);
@@ -138,7 +148,7 @@
   }
   // 18+: asked once per device, before anything about the chat. Someone who said no is not asked again on this visit.
   function adult() { try { return s.adult || localStorage.getItem('chatAdult') === '1'; } catch { return Boolean(s.adult); } }
-  function consented() { try { return s.agreed || (s.termsVersion && localStorage.getItem('chatAgreed') === String(s.termsVersion)); } catch { return s.agreed; } }
+  function consented() { if (FANS) return s.agreed; try { return s.agreed || (s.termsVersion && localStorage.getItem('chatAgreed') === String(s.termsVersion)); } catch { return s.agreed; } }
   /** The rules come once before anything is paid or said, and again when the agreements change. */
   function agreed(next) { if (consented()) { tell('agreed'); return next(); } s.next = next; el('gate').hidden = false; }
   async function enter() {
@@ -161,7 +171,7 @@
   async function meet(whom) {
     if (whom !== s.slug) {
       if (s.busy) { toast('正在回复，稍等一下'); return; }   // the answer belongs to the one being left
-      wear(await api(`/api/companion/preview?slug=${encodeURIComponent(whom)}`, 'POST'));
+      wear(await api(`/api/companion/enter?slug=${encodeURIComponent(whom)}`, 'POST'));
     } else learn(await api(mine('')));
     if (s.minor) { hideAll(); await enter(); return; }
     introduce();
@@ -192,9 +202,9 @@
     sheet('');
     s.help = false;
     el('chat').hidden = true;
-    if (s.minor) { hideAll(); return; }
+    if (s.minor) { home(); return; }
     if (s.choosing) return browse();
-    el('detail').hidden = true;
+    home();
   }
   const row = (name, mark, label, extra = L.icon('right', 17), more = '') => `<button type="button" data-do="${name}" ${more}>${L.icon(mark)}<span>${label}</span>${extra}</button>`;
   const menu = () => sheet('聊天选项', `<div class="ap-rows">${row('memories', 'book', 'AI 记得的事')}
@@ -282,10 +292,10 @@
   }
   const DO = {
     enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => agreed(unlock), talk: () => agreed(talk),
-    quit: hideAll, back: () => s.choosing ? browse() : hideAll(), pay: startPaying, paid, check: () => check(),
+    quit: home, back: () => s.choosing ? browse() : home(), pay: startPaying, paid, check: () => check(),
     reopen: () => cashier(window.open('', '_blank')),
     adult: () => { s.adult = true; try { localStorage.setItem('chatAdult', '1'); } catch { /* asked again next time */ } el('age').hidden = true; return enter(); },
-    minor: () => { s.minor = true; el('age').hidden = true; },
+    minor: () => { s.minor = true; try { sessionStorage.setItem('chatMinor', '1'); } catch { /* asked again */ } el('age').hidden = true; home(); },
     agreement: () => sheet('服务协议', `<p class="ap-paper">${esc(s.terms.agreement)}</p>`),
     privacy: () => sheet('隐私政策', `<p class="ap-paper">${esc(s.terms.privacy)}</p>`),
     decline: () => { el('gate').hidden = true; s.next = null; },
@@ -311,7 +321,7 @@
     },
     about: () => sheet('关于 AI 分身', `<p class="ap-paper">${esc(s.look.texts.about.replaceAll('{名字}', s.name))}</p>${support}`),
     support: () => sheet(s.support.title, `<p class="ap-paper">${esc(s.support.text)}</p>${s.support.qr ? `<img class="ap-qr" src="${esc(s.support.qr)}" alt="客服二维码"><p class="ap-fine">可以截图保存，在微信扫一扫里从相册识别。</p>`
-      : '<p class="ap-keep">客服二维码还没有设置。请在后台「编辑」页面最下方的客服弹窗上传。</p>'}`),
+      : `<p class="ap-keep">${FANS ? '客服暂时联系不上，请晚点再来。' : '客服二维码还没有设置。请在后台「编辑」页面最下方的客服弹窗上传。'}</p>`}`),
   };
 
   // ---- starting ----
@@ -331,11 +341,24 @@
     L.place(el('smallBox'), shown.look.box, shown.gradients);
   }
   async function start() {
-    try { s.csrf = (await api('/api/me')).csrf_token; } catch (error) { say(error.status === 401 || error.status === 404 ? '请先在后台登录，再打开这个预览。' : error.message); return; }
+    try { s.csrf = (await api(FANS ? '/api/companion/session' : '/api/me')).csrf_token; } catch (error) { say(FANS ? error.message : error.status === 401 || error.status === 404 ? '请先在后台登录，再打开这个预览。' : error.message); return; }
+    document.body.classList.toggle('is-public', FANS);
+    const moving = FANS && /^#move=(.+)/.exec(location.hash || '');   // customer service's link for a new phone
+    if (moving) {
+      history.replaceState(null, '', location.pathname);
+      try { await api('/api/companion/move', 'POST', {code: moving[1]}); toast('已经恢复到这部手机'); } catch (error) { say(error.message); return; }
+    }
     let shown;
-    try { shown = await api(`/api/companion/preview?slug=${encodeURIComponent(slug)}`, 'POST'); } catch (error) { say(error.message); return; }
+    try { shown = await api(`/api/companion/enter?slug=${encodeURIComponent(slug)}`, 'POST'); } catch (error) { say(error.message); return; }
     wear(shown);
     s.entry = s.fan;   // the one whose page this is: the entrance and the choosing page count as hers
+    document.title = `${shown.name} · AI 分身`;
+    if (FANS) {
+      try { s.minor ||= sessionStorage.getItem('chatMinor') === '1'; } catch { /* asked again */ }
+      await enter();
+      el('notice').hidden = true;
+      return;
+    }
     drawPage(shown);
     el('notice').hidden = true;
     tell('seen');
@@ -363,6 +386,7 @@
 
   el('agree').addEventListener('click', async () => {
     const {next} = s;
+    if (FANS) try { await api('/api/companion/agree', 'POST', {version: s.termsVersion}); } catch (error) { toast(error.message); return; }
     Object.assign(s, {agreed: true, next: null});
     try { localStorage.setItem('chatAgreed', String(s.termsVersion)); } catch { /* asked again next time */ }
     tell('agreed');
@@ -393,5 +417,5 @@
     if (button) { try { await DO[button.dataset.do]?.(button.dataset.id); } catch (error) { toast(error.message); } return; }
     if (event.target.closest('#page [data-action]')) toast('这是预览，只能试 AI 聊天');
   });
-  start();
+  start().catch(error => say(error.message));
 })();

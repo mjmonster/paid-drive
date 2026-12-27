@@ -64,6 +64,21 @@ class StatsPageTests(unittest.TestCase):
         self.assertIn("2026777", result["html"])
         self.assertIn("fan@example.com", result["html"])
 
+    def test_customer_service_can_help_a_buyer_from_their_order(self):
+        result = self.stats("""
+          const real = ctx.api; ctx.api = async (path, options = {}) => options.method && !path.endsWith('/find') ? (asked.push([options.method, path]), {url: 'https://x/c/a/chat#move=1', days: 3}) : real(path, options);
+          report.orders[0] = {...report.orders[0], status: 'paid', person: 1, underage: 1}; await b.click('cs-days', {csDays: '7'});
+          const html = b.find('#cpStatsBox').innerHTML; window.confirm = () => true;
+          for (const act of ['move', 'adult', 'erase']) await b.click('cs-order', {csOrder: act, id: '2026001'});
+          return {html, asked: asked.slice(-6).filter(x => Array.isArray(x)), link: b.find('#csLink').innerHTML};
+        """)
+        for text in ("恢复到新手机", "解除未成年", "删除资料"):
+            self.assertIn(text, result["html"])
+        self.assertEqual(result["asked"], [["POST", "/api/companion/orders/2026001/move"], ["POST", "/api/companion/orders/2026001/adult"], ["DELETE", "/api/companion/orders/2026001/person"]])
+
+    def test_a_test_order_offers_no_customer_service(self):
+        self.assertNotIn("恢复到新手机", self.stats("return root.innerHTML;"))
+
     def test_what_is_shown_can_be_chosen(self):
         asked = self.stats("""
           await b.click('cs-audience', {csAudience: 'test'}); await b.click('cs-days', {csDays: '7'}); await b.click('cs-scope', {csScope: 'one'});

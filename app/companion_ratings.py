@@ -19,9 +19,21 @@ def rate(con, message_id, vote) -> bool:
     return True
 
 
+def whose(con, message_id) -> str | None:
+    row = con.execute("SELECT fan_id FROM companion_messages WHERE id=?", (message_id,)).fetchone()
+    return row["fan_id"] if row else None
+
+
+def from_fans(con, creator_id) -> list:
+    """Real fans' votes per persona version. Only counted: what they talked about is theirs."""
+    return [dict(r) for r in con.execute("SELECT r.persona_version version,SUM(r.vote='up') up,SUM(r.vote='down') down FROM companion_ratings r JOIN companion_fans f ON f.id=r.fan_id "
+                                         "WHERE f.creator_id=? AND f.visitor IS NOT NULL GROUP BY 1 ORDER BY 1 DESC", (creator_id,))]
+
+
 def listing(con, creator_id, limit=200) -> list:
+    """The admin's own test chats, word for word."""
     rows = con.execute("SELECT r.id,r.vote,r.said,r.reply,r.model,r.persona_version,r.created_at,f.name fan FROM companion_ratings r "
-                       "JOIN companion_fans f ON f.id=r.fan_id WHERE f.creator_id=? ORDER BY r.id DESC LIMIT ?", (creator_id, limit))
+                       "JOIN companion_fans f ON f.id=r.fan_id WHERE f.creator_id=? AND f.visitor IS NULL ORDER BY r.id DESC LIMIT ?", (creator_id, limit))
     return [dict(r) for r in rows]
 
 

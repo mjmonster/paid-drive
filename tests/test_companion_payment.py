@@ -44,7 +44,7 @@ class LivePacks(ChatHarness):
         return self.client.post(ADMIN + "/api/login", json={"username": "owner", "password": self.password}, headers={"Origin": self.settings.app_url}).json()["csrf_token"]
 
     def shown(self):
-        return self.call("POST", "/api/companion/preview?slug=alpha-collection").json()
+        return self.call("POST", "/api/companion/enter?slug=alpha-collection").json()
 
     def order(self, order_id="a" * 32, pack=PACK, fan=None, **options):
         return self.call("POST", f"/api/companion/fans/{fan or self.visitor}/orders", {"id": order_id, **pack}, **options)

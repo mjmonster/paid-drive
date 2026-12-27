@@ -1,8 +1,7 @@
 """「AI 分身」 statistics: does anyone want this? A funnel of people, how much they talk, and whether they come back.
 
 One row per day, fan and kind of thing they did, with a count. Never what was said. Erasing a fan swaps their id for
-a random one: the numbers stay true and lead to nobody. Admin tests and customers are counted apart; today there are
-only tests, because no customer can reach the chat.
+a random one: the numbers stay true and lead to nobody. Admin tests and customers are counted apart.
 """
 from datetime import datetime, timedelta
 from statistics import median
@@ -20,13 +19,13 @@ AUDIENCES = ("customer", "test")
 
 
 def audience_of(fan) -> str:
-    """Whose doing it is. The only visitors so far are admins trying the phone preview."""
-    return "test"
+    """Whose doing it is: a real fan's, or an admin's trying the phone preview."""
+    return "customer" if fan["visitor"] else "test"
 
 
 def visitor_of(fan) -> str:
     """The person behind the fan. The phone preview is one visitor, whichever uploader it is looking at."""
-    return "preview"
+    return fan["visitor"] or "preview"
 
 
 def record(con, mode, fan, kind):
@@ -35,6 +34,13 @@ def record(con, mode, fan, kind):
         con.execute("INSERT INTO companion_activity(day,mode,audience,creator_id,fan_id,kind,visitor,n) VALUES(?,?,?,?,?,?,?,1) "
                     "ON CONFLICT(day,mode,audience,creator_id,fan_id,kind) DO UPDATE SET n=n+1",
                     (day_of(now()), mode, audience_of(fan), fan["creator_id"], fan["id"], kind, visitor_of(fan)))
+
+
+def passed_by(con, mode, creator_id, session):
+    """Someone saw the entrance on her page. They are nobody to the chat yet, so only their browser visit is counted."""
+    who = "s-" + session[:30]
+    con.execute("INSERT INTO companion_activity(day,mode,audience,creator_id,fan_id,kind,visitor,n) VALUES(?,?,'customer',?,?,'seen',?,1) "
+                "ON CONFLICT(day,mode,audience,creator_id,fan_id,kind) DO UPDATE SET n=n+1", (day_of(now()), mode, creator_id, who, who))
 
 
 def forget(con, fan_id):

@@ -28,7 +28,7 @@ window.PDLookEditor = (() => {
     ${look.source === 'upload' ? `<label class="btn btn-ghost lk-file">${look.media ? '更换图片' : '选择图片'}<input type="file" data-look-file="${part}" accept="image/png,image/jpeg,image/webp,image/gif"></label>` : ''}
     ${radio(part + '.source', 'gradient', look.source, '纯色渐变', '不用图片')}
     ${look.source === 'gradient' ? `<div class="lk-colours">${Object.entries(s.about.gradients).map(([name, g]) => `<label><input name="${part}.gradient" type="radio" value="${name}" ${look.gradient === name ? 'checked' : ''}><i data-gradient="${name}"></i>${g.label}</label>`).join('')}</div>` : ''}</fieldset>`;
-  const TITLES = {box: ['主页小方框', '在手机上直接拖动，拖右下角的圆点改大小。目前只在手机预览里出现，粉丝看不到。'],
+  const TITLES = {box: ['主页小方框', '在手机上直接拖动，拖右下角的圆点改大小。对粉丝开放后，会出现在她的主页上。'],
     background: ['聊天背景', '右边就是粉丝在手机上会看到的样子。'], texts: ['聊天文字', '开场白在「人设」里改。允许试聊时，写 {免费条数} 会换成试聊的条数。']};
   const FORMS = {
     box: ({box}) => `${tick('box.on', '显示小方框', box.on, '默认关闭')}

@@ -63,7 +63,7 @@ class UnlockTests(TuningHarness):
         self.finish_setup("beta-collection")
         self.call("PUT", "/api/companion/stage?slug=beta-collection", {"stage": "preview"})
         self.unlock()
-        other = self.call("POST", "/api/companion/preview?slug=beta-collection").json()
+        other = self.call("POST", "/api/companion/enter?slug=beta-collection").json()
         self.assertEqual((other["unlocked"], other["left"]), (False, 0))
 
     # ---- a few free messages first: the admin's switch

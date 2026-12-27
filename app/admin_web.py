@@ -20,6 +20,7 @@ from .variants import Size
 from .videos import VideoError
 
 ADMIN_STATIC = Path(__file__).resolve().parent / "admin_static"
+STATIC = Path(__file__).resolve().parent / "static"
 COOKIE = "paiddrive_admin"
 NOINDEX = {"X-Robots-Tag": "noindex, nofollow, noarchive"}
 SANDBOX = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
@@ -72,8 +73,8 @@ class CreatorOrder(BaseModel):
     ids: list[str]
 
 
-def register(application, *, settings, db, catalog, variants, videos, companion_model, converted_video, poster_response,
-             limit, check_origin, gateway, settle_if_paid):
+def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
+             limit, check_origin, chat_site):
     base = settings.admin_path
     if not base:
         return
@@ -137,24 +138,10 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
     def companion_js():
         return static("companion.js", "text/javascript")
 
-    preview_html = (ADMIN_STATIC / "companion_preview.html").read_text("utf-8").replace("__BASE__", base)
-
     @application.get(base + "/companion-preview/{slug}", include_in_schema=False)
     def companion_preview(slug: str):
-        """Like the portal page itself: holds nothing until the browser proves it is a logged-in admin."""
-        return HTMLResponse(preview_html, headers=NOINDEX)
-
-    @application.get(base + "/companion-preview.js", include_in_schema=False)
-    def companion_preview_js():
-        return static("companion_preview.js", "text/javascript")
-
-    @application.get(base + "/companion-preview.css", include_in_schema=False)
-    def companion_preview_css():
-        return static("companion_preview.css", "text/css")
-
-    @application.get(base + "/companion-look.js", include_in_schema=False)
-    def companion_look_js():
-        return static("companion_look.js", "text/javascript")
+        """The fans' own chat page. Under this address it asks the admin routes, which want a logged-in admin."""
+        return FileResponse(STATIC / "companion_chat.html", media_type="text/html", headers=NOINDEX)
 
     @application.get(base + "/companion-look-editor.js", include_in_schema=False)
     def companion_look_editor_js():
@@ -171,10 +158,6 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
     @application.get(base + "/companion-stats.js", include_in_schema=False)
     def companion_stats_js():
         return static("companion_stats.js", "text/javascript")
-
-    @application.get(base + "/companion-look.css", include_in_schema=False)
-    def companion_look_css():
-        return static("companion_look.css", "text/css")
 
     @application.get(base + "/editor.css", include_in_schema=False)
     def editor_css():
@@ -331,9 +314,7 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
             audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
             return settlement(con, creator_id)
 
-    companion_admin.register(application, base=base, db=db, catalog=catalog, model=companion_model, current_admin=current_admin,
-                             collection_for=collection_for, limit=limit, app_mode=settings.app_mode, gateway=gateway, settle_if_paid=settle_if_paid,
-                             site_support_qr=settings.support_qr_path is not None)
+    companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, collection_for=collection_for, app_url=settings.app_url)
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):

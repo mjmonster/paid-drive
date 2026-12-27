@@ -10,7 +10,7 @@ window.PDCompanion = (() => {
   const s = {};
   const BASE = document.getElementById('editorScript').dataset.base;
   const EMPTY = {root: null, ctx: null, saved: false, version: 0, stage: 'off', ready: [], tuning: null, model: null, persona: null, fields: [], opening: '', fans: [],
-    settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
+    settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], fromFans: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
   const SUGGESTED = [{replies: 50, price_cents: 600}, {replies: 100, price_cents: 1000}, {replies: 300, price_cents: 2500}];
   const SUGGESTED_FEE = 990, SUGGESTED_TRIAL = 5;
   const PACKS = [0, 1, 2];   // rows for message packs (app/companion.py MOST_PACKS)
@@ -28,11 +28,11 @@ window.PDCompanion = (() => {
       const got = await api();
       if (s.ctx !== ctx) return;   // another uploader was opened meanwhile
       learnPersona(got);
-      const [{ratings}, settings] = await Promise.all([api('/ratings'), api('/settings')]);
+      const [{ratings, from_fans: fromFans = []}, settings] = await Promise.all([api('/ratings'), api('/settings')]);
       const fan = s.fans.find(f => f.id === chosen.get(ctx.slug)) || s.fans[0];
       const state = fan && await api('/fans/' + fan.id);
       if (s.ctx !== ctx) return;
-      Object.assign(s, {ratings, settings});
+      Object.assign(s, {ratings, fromFans, settings});
       if (state) show(state);
       draw();
       greet();
@@ -64,7 +64,6 @@ window.PDCompanion = (() => {
     if (!s.ctx.active()) return;
     s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <nav class="cp-parts" aria-label="AI 分身设置">${PARTS.map(([name, label]) => `<button type="button" data-part="${name}">${label}</button>`).join('')}</nav>
-      <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
       <section id="cpStageBox"></section><section id="cpChooseBox"></section><section id="cpIntroBox"></section><section id="cpLookBox"></section><section id="cpTuningBox"></section><section id="cpTermsBox"></section><section id="cpStatsBox"></section>
       <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
@@ -108,20 +107,22 @@ window.PDCompanion = (() => {
 
   /** The switch and what still has to be set before it can be turned on. The server decides (app/companion_ready.py). */
   function drawStage() {
-    const on = s.stage === 'preview', open = s.ready.filter(item => !item.done), address = `${BASE}/companion-preview/${encodeURIComponent(s.ctx.slug)}`;
-    const name = esc(s.ctx.page().profile.name || '这位UP主'), locked = !on && open.length > 0, paused = on && open.length > 0;
-    box('#cpStageBox', `<div class="cp-master ${paused ? 'is-paused' : on ? 'is-on' : ''}"><div><h2>${name}的 AI 分身</h2>
-        <p class="cp-master-state">${paused ? '已暂停' : on ? '已开启' : '已关闭'}</p>
-        <p>${paused ? `还差 ${open.length} 项设置，现在打不开。补上后自动恢复。` : on ? '可以解锁、聊天和购买回复。' : locked ? `还差 ${open.length} 项设置，完成后才能开启。` : '不能解锁，不能聊天，不能购买。聊天记录和没用完的回复都会保留。'}</p></div>
-      <button type="button" class="cp-master-switch" role="switch" aria-checked="${on}" aria-label="${on ? '关闭' : '开启'}${name}的 AI 分身" data-companion="stage" ${locked ? 'disabled' : ''}><i></i><span>${on ? '开' : '关'}</span></button></div>
-      <p class="cp-master-note">这是${name}的总开关，不影响其他UP主。目前开启后只有登录后台的人能打开，粉丝还看不到。${on && !open.length ? ` <a class="tool-link" href="${esc(address)}" target="_blank" rel="noopener">打开预览页 ↗</a>` : ''}</p>
+    const stage = s.stage || 'off', open = s.ready.filter(item => !item.done), address = `${BASE}/companion-preview/${encodeURIComponent(s.ctx.slug)}`;
+    const name = esc(s.ctx.page().profile.name || '这位UP主'), gaps = s.missing_for_fans || '', paused = stage !== 'off' && (open.length > 0 || (stage === 'public' && gaps));
+    const [state, says] = paused ? ['已暂停', `还差：${esc(open.map(item => item.label).join('、') || gaps)}。补上后自动恢复。`]
+      : {off: ['已关闭', '不能解锁，不能聊天，不能购买。聊天记录和没用完的回复都会保留。'], preview: ['内部测试', '只有登录后台的人能打开，粉丝看不到。'], public: ['已对粉丝开放', '她的主页上有「AI 聊天」按钮，所有粉丝都能解锁、聊天和购买。']}[stage];
+    const position = (to, label, blocked) => `<button type="button" data-companion="stage" data-to="${to}" aria-pressed="${stage === to}" class="${stage === to ? 'is-on' : ''}" ${blocked && stage !== to ? 'disabled' : ''}>${label}</button>`;
+    box('#cpStageBox', `<div class="cp-master ${paused ? 'is-paused' : stage === 'public' ? 'is-on' : stage === 'preview' ? 'is-testing' : ''}"><div><h2>${name}的 AI 分身</h2><p class="cp-master-state">${state}</p><p>${says}</p></div>
+      <div class="cp-stages" role="group" aria-label="${name}的 AI 分身对谁开放">${position('off', '关闭')}${position('preview', '内部测试', open.length > 0)}${position('public', '对粉丝开放', open.length > 0 || gaps)}</div></div>
+      <p class="cp-master-note">只管${name}，不影响其他UP主。${stage !== 'off' && !open.length ? ` <a class="tool-link" href="${esc(address)}" target="_blank" rel="noopener">打开预览页 ↗</a>` : ''}${stage === 'public' && !paused ? ` <a class="tool-link" href="/c/${encodeURIComponent(s.ctx.slug)}/chat" target="_blank" rel="noopener">打开粉丝看到的聊天页 ↗</a>` : ''}</p>
+      ${!open.length && gaps && stage !== 'public' ? `<p class="lk-warn">对粉丝开放前还差：${esc(gaps)}。</p>` : ''}
       ${(s.advice || []).map(text => `<p class="lk-warn">${esc(text)}</p>`).join('')}${open.length ? `<ul class="cp-ready">${s.ready.map(item => `<li class="${item.done ? 'is-done' : ''}"><span>${item.done ? '✓' : '○'} ${esc(item.label)}</span>${item.done ? '<small>已设置</small>' : `<button type="button" class="tool-link" data-part="${esc(item.part)}">去设置</button>`}</li>`).join('')}</ul>
-      <p class="stats-note">每一项都要看过并保存一次，才能开启。</p>` : '<p class="cp-ready is-done">✓ 人设、模型、解锁费、套餐、详情页、聊天文字、18+ 和协议都已设置。</p>'}`);
+      <p class="stats-note">每一项都要看过并保存一次，才能打开。</p>` : '<p class="cp-ready is-done">✓ 人设、模型、解锁费、套餐、详情页、聊天文字、18+ 和协议都已设置。</p>'}`);
   }
   /** Something was saved on one of the screens: ask what is still missing. */
   async function recheck() {
-    const {ctx} = s, {ready, stage, advice, intro} = await api();
-    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice, intro}); drawStage(); }
+    const {ctx} = s, {ready, stage, advice, intro, missing_for_fans} = await api();
+    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice, intro, missing_for_fans}); drawStage(); }
   }
   function drawTuning() {
     // Never a blank form: until packs are saved, prices to start from.
@@ -212,6 +213,7 @@ window.PDCompanion = (() => {
     const count = (version, vote) => s.ratings.filter(r => r.persona_version === version && r.vote === vote).length;
     box('#cpRatingsBox', `<h2 class="stats-title">回复评分</h2>
       ${versions.map(v => `<p class="stats-note">人设第 ${v} 版：👍 ${count(v, 'up')} · 👎 ${count(v, 'down')}</p>`).join('') || '<p class="stats-note">给回复点 👍 或 👎，会记在这里，方便她本人查看、修改人设。</p>'}
+      ${s.fromFans.map(v => `<p class="stats-note">真实粉丝，第 ${v.version} 版：👍 ${v.up} · 👎 ${v.down}（只统计次数，看不到聊天内容）</p>`).join('')}
       <ul class="cp-list">${s.ratings.map(r => `<li><div><p>${r.vote === 'up' ? '👍' : '👎'} ${r.said ? `粉丝：${esc(r.said)}<br>` : ''}AI：${esc(r.reply)}</p>
         <small>${esc(r.fan)} · ${esc(r.model || '她写的开场白')} · 第 ${r.persona_version} 版</small></div>${button('unrate', '删除', {id: r.id})}</li>`).join('')}</ul>`);
   }
@@ -312,10 +314,16 @@ window.PDCompanion = (() => {
     forget: id => change('/memories/' + id, 'DELETE'),
     summary: () => change(`/fans/${s.fan.id}/summary`, 'PUT', typed('#cpSummary')),
     refresh: () => pickFan(s.fan.id),
-    stage: () => (s.stage === 'off' || window.confirm(`关闭「${s.ctx.page().profile.name}」的 AI 分身？\n\n所有人会立刻不能聊天、不能购买回复。聊天记录和没用完的回复会保留，随时可以再开启。`)) && run('settings', async current => {
-      const {stage} = await api('/stage', 'PUT', {stage: s.stage === 'preview' ? 'off' : 'preview'});
-      if (current()) { s.stage = stage; drawStage(); }
-    }),
+    stage: (_, {to}) => {
+      const {name} = s.ctx.page().profile;
+      if (to === s.stage) return;
+      if (to === 'public' && !window.confirm(`把「${name}」的 AI 分身对所有粉丝开放？\n\n她的主页会出现「AI 聊天」按钮，粉丝可以付款解锁和聊天。`)) return;
+      if (s.stage === 'public' && !window.confirm(`不再对粉丝开放「${name}」的 AI 分身？\n\n粉丝会立刻不能聊天、不能购买，包括已经付过钱的。聊天记录和没用完的回复会保留，随时可以再开放。`)) return;
+      return run('settings', async current => {
+        const {stage, missing_for_fans} = await api('/stage', 'PUT', {stage: to});
+        if (current()) { Object.assign(s, {stage, missing_for_fans}); drawStage(); }
+      });
+    },
     settings: () => { s.changing = true; drawSettings(); },
     keep: () => { s.changing = false; drawSettings(); },
     try: () => run('settings', () => tryIt()),
@@ -380,8 +388,8 @@ window.PDCompanion = (() => {
   document.addEventListener('change', async event => { const picker = event.target.closest('#cpFan'); if (picker) await pickFan(picker.value); });
   document.addEventListener('click', event => { const next = event.target.closest('[data-part]')?.dataset.part; if (next && s.root) openPart(next); });
   document.addEventListener('click', async event => {
-    const {companion, id} = event.target.closest('[data-companion]')?.dataset || {};
-    if (companion && !s.busy) await ACTIONS[companion](Number(id));
+    const {companion, id, to} = event.target.closest('[data-companion]')?.dataset || {};
+    if (companion && !s.busy) await ACTIONS[companion](Number(id), {to});
   });
   return {open};
 })();

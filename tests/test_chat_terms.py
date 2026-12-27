@@ -35,7 +35,7 @@ class ChatTermsTests(LookHarness):
         self.save(title="未满 18 岁请勿进入聊天")
         self.finish_setup()
         self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
-        shown = self.call("POST", "/api/companion/preview?slug=alpha-collection").json()
+        shown = self.call("POST", "/api/companion/enter?slug=alpha-collection").json()
         self.assertEqual(shown["terms"], self.terms())
         self.assertEqual(shown["terms"]["title"], "未满 18 岁请勿进入聊天")
 

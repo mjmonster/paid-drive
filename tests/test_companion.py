@@ -900,7 +900,7 @@ class SwitchTests(ChatHarness):
         return self.call("PUT", f"/api/companion/stage?slug={slug}", {"stage": stage}, **options)
 
     def preview(self, slug="alpha-collection", client=None):
-        return self.call("POST", f"/api/companion/preview?slug={slug}", client=client)
+        return self.call("POST", f"/api/companion/enter?slug={slug}", client=client)
 
     def test_it_is_off_until_switched_on_for_that_uploader_only(self):
         self.assertEqual(self.companion()["stage"], "off")
@@ -911,8 +911,8 @@ class SwitchTests(ChatHarness):
         self.switch("off")
         self.assertEqual(self.preview().status_code, 409)
 
-    def test_it_cannot_be_opened_to_customers(self):
-        for stage in ("public", "on", ""):
+    def test_testing_it_changes_nothing_for_customers(self):
+        for stage in ("on", ""):
             self.assertEqual(self.switch(stage).status_code, 422)
         visitor = self.other_client()
         seen = lambda: visitor.get("/api/bootstrap", params={"slug": "alpha-collection"}).json()
@@ -979,7 +979,7 @@ class ReadyTests(ChatHarness):
         self.switch()
         self.call("DELETE", "/api/companion/settings")
         self.assertEqual(self.missing(), ["model"])
-        closed = self.call("POST", "/api/companion/preview?slug=alpha-collection")
+        closed = self.call("POST", "/api/companion/enter?slug=alpha-collection")
         self.assertEqual(closed.status_code, 409)
         self.assertIn("模型", closed.json()["detail"])
 
@@ -1005,7 +1005,7 @@ class TuningHarness(ChatHarness):
         """The phone preview's fan, who gets what a customer would get. Unlocked by hand, without the replies a fee brings."""
         self.finish_setup()
         self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
-        fan = self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["fan"]["id"]
+        fan = self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["fan"]["id"]
         self.execute("UPDATE companion_fans SET unlocked=? WHERE id=?", (unlocked, fan))
         return fan
 
@@ -1172,14 +1172,12 @@ class PackTests(TuningHarness):
 
 
 class NotLaunchedTests(ChatHarness):
-    def test_customers_have_no_way_to_reach_it(self):
+    def test_customers_have_no_way_to_reach_her_before_she_is_opened_to_them(self):
         visitor = self.other_client()
         page = visitor.get("/api/bootstrap", params={"slug": "alpha-collection"})
         self.assertNotIn("橘猫", page.text)
-        self.assertNotIn("companion", page.text)
+        self.assertIsNone(page.json()["companion"])
         self.assertEqual(self.chat(self.fan(), "在吗", client=visitor).status_code, 401)
-        public = [r.path for r in self.app.routes if "companion" in getattr(r, "path", "") and not r.path.startswith(ADMIN)]
-        self.assertEqual(public, [])
         self.assertEqual(self.sent, [])
 
 
@@ -1190,7 +1188,7 @@ class CompanionTabTests(CompanionHarness):
       const root = b.find('#root');
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
-      await b.load(data.files.render, data.dir + '/companion_look.js', data.dir + '/companion_look_editor.js', data.dir + '/companion_choose_editor.js', data.dir + '/chat_terms_editor.js', data.dir + '/companion_stats.js', data.companion);
+      await b.load(data.files.render, data.assets + '/companion_look.js', data.dir + '/companion_look_editor.js', data.dir + '/companion_choose_editor.js', data.dir + '/chat_terms_editor.js', data.dir + '/companion_stats.js', data.companion);
       const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {unlock_cents: 1990, unlock_replies: 20, trial_rounds: 0, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, intro: data.intro, usual_intro: data.intro, model: data.model, persona,
         fans: data.fans, look: data.look, usual_look: data.look, gradients: data.gradients, ready: data.checklist});
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
@@ -1218,7 +1216,7 @@ class CompanionTabTests(CompanionHarness):
         await b.fire(document, 'submit', {target});
       };
       const say = text => submit('cpForm', {text: {value: text}});
-      const press = (name, id) => b.click('companion', {companion: name, id: String(id ?? '')});
+      const press = (name, id, more = {}) => b.click('companion', {companion: name, id: String(id ?? ''), ...more});
       const chatBox = () => b.find('#cpChatBox').innerHTML, form = () => b.find('#cpPersonaBox').innerHTML;
     """
     READY = {"provider": "deepseek", "model": "cn-model", "key_hint": "9876", "ready": True}
@@ -1267,7 +1265,7 @@ class CompanionTabTests(CompanionHarness):
               "created_at": 1766620800}
 
     def tab(self, script, **data):
-        return run(self.OPEN + script, companion=str(ROOT / "app/admin_static/companion.js"), dir=str(ROOT / "app/admin_static"),
+        return run(self.OPEN + script, companion=str(ROOT / "app/admin_static/companion.js"), assets=str(ROOT / "app/static"), dir=str(ROOT / "app/admin_static"),
                    look=Look().model_dump(), intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(),
                    checklist=data.pop("checklist", [{"id": "packs", "label": "套餐和价格", "done": True, "part": "tuning"}]),
                    **{"saved": True, "model": "cn-model", "persona": PERSONA, "fields": self.companion()["fields"], "messages": [],
@@ -1399,16 +1397,17 @@ class CompanionTabTests(CompanionHarness):
           const box = () => b.find('#cpStageBox').innerHTML, before = box();
           server['PUT /stage'] = async body => ({...about(data.persona), stage: body.stage});
           let question = ''; window.confirm = text => { question = text; return false; };
-          await press('stage'); const on = box(), asked = question;
-          await press('stage'); const kept = sent.length;
-          window.confirm = () => true; await press('stage');
+          await press('stage', 0, {to: 'preview'}); await press('stage', 0, {to: 'preview'}); const on = box(), asked = question;
+          window.confirm = () => true; await press('stage', 0, {to: 'public'});
+          window.confirm = text => { question = text; return false; }; await press('stage', 0, {to: 'off'}); const kept = sent.length;
+          window.confirm = () => true; await press('stage', 0, {to: 'off'});
           return {before, on, asked, question, kept, sent: sent.map(s => s[1].stage), after: box()};
         """)
-        for text in ("小阿", "已关闭", 'role="switch"', 'aria-checked="false"'):
+        for text in ("小阿", "已关闭", 'data-to="off" aria-pressed="true"'):
             self.assertIn(text, result["before"])
-        self.assertIn("已开启", result["on"])
-        self.assertIn('aria-checked="true"', result["on"])
-        self.assertEqual((result["asked"], result["kept"], result["sent"]), ("", 1, ["preview", "off"]))
+        self.assertIn('data-to="preview" aria-pressed="true"', result["on"])
+        self.assertEqual((result["asked"], result["kept"], result["sent"]), ("", 2, ["preview", "public", "off"]))
+        self.assertIn("已经付过钱", result["question"])
         self.assertIn("小阿", result["question"])
         self.assertIn("已关闭", result["after"])
 
@@ -1417,13 +1416,13 @@ class CompanionTabTests(CompanionHarness):
                         checklist=[{"id": "terms", "label": "协议", "done": False, "part": "terms"}])
         self.assertIn("已暂停", html)
         self.assertNotIn("可以聊天", html)
-        self.assertNotRegex(html, r'data-companion="stage"[^>]*disabled')   # it can still be switched off
+        self.assertNotRegex(html, r'data-to="off"[^>]*disabled')   # it can still be switched off
 
     def test_the_phone_preview_is_switched_on_from_the_tab(self):
         result = self.tab("""
           const box = () => b.find('#cpStageBox').innerHTML, before = box();
           server['PUT /stage'] = async body => ({...about(data.persona), stage: body.stage});
-          await press('stage');
+          await press('stage', 0, {to: 'preview'});
           return {before, after: box(), sent};
         """)
         self.assertNotIn("companion-preview", result["before"])
@@ -1442,8 +1441,8 @@ class CompanionTabTests(CompanionHarness):
         """, checklist=[{"id": "packs", "label": "套餐和价格", "done": False, "part": "tuning"}])
         self.assertIn("套餐和价格", result["before"])
         self.assertIn('data-part="tuning"', result["before"])
-        self.assertRegex(result["before"], r'data-companion="stage"[^>]*disabled')
-        self.assertNotRegex(result["after"], r'data-companion="stage"[^>]*disabled')
+        self.assertRegex(result["before"], r'data-to="preview"[^>]*disabled')
+        self.assertNotRegex(result["after"], r'data-to="preview"[^>]*disabled')
         self.assertIn("都已设置", result["after"])
         self.assertNotIn("去设置", result["after"])
 
@@ -1460,6 +1459,27 @@ class CompanionTabTests(CompanionHarness):
                                                              "packs": [{"replies": 100, "price_cents": 1250}, {"replies": 500, "price_cents": 3900}]}]])
         self.assertIn('value="9.9"', result["before"])
         self.assertIn('value="1.3"', result["after"])
+
+    def test_the_switch_has_three_positions_and_opening_to_fans_is_asked_twice(self):
+        result = self.tab("""
+          const box = () => b.find('#cpStageBox').innerHTML, asked = []; window.confirm = text => { asked.push(text); return data.sure; };
+          server['GET '] = async () => ({...about(data.persona), stage: 'preview', missing_for_fans: ''}); await PDCompanion.open(root, ctx); await b.settle();
+          server['PUT /stage'] = async body => ({...about(data.persona), stage: body.stage, missing_for_fans: ''});
+          const testing = box(); await press('stage', 0, {to: 'public'}); return {testing, after: box(), sent, asked};
+        """, checklist=[{"id": "persona", "label": "人设", "done": True, "part": "talk"}], sure=True)
+        for label in ("关闭", "内部测试", "对粉丝开放"):
+            self.assertIn(label, result["testing"])
+        self.assertIn("粉丝看不到", result["testing"])
+        self.assertEqual(result["sent"], [["PUT /stage", {"stage": "public"}]])
+        self.assertIn("所有粉丝", result["asked"][0])
+        self.assertIn("已对粉丝开放", result["after"])
+        self.assertNotIn("内部测试：", result["after"])
+
+    def test_opening_to_fans_is_locked_with_the_reason_while_something_is_missing(self):
+        html = self.tab("server['GET '] = async () => ({...about(data.persona), stage: 'preview', missing_for_fans: '客服二维码'}); await PDCompanion.open(root, ctx); await b.settle(); return b.find('#cpStageBox').innerHTML;",
+                        checklist=[{"id": "persona", "label": "人设", "done": True, "part": "talk"}])
+        self.assertRegex(html, r'data-to="public"[^>]*disabled')
+        self.assertIn("客服二维码", html)
 
     def test_a_blank_fee_is_not_saved_as_free(self):
         result = self.tab("""

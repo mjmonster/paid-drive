@@ -36,7 +36,7 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/chat_model.py` | Adapter for any "chat completions" provider |
 | `app/companion_settings.py` | Provider, model and encrypted API key, entered in the portal; the fixed list of providers |
 | `app/secret_box.py` | Encrypts what the database keeps; its secret is a file outside the database |
-| `app/admin_static/companion_preview.*` | The phone page: her page, the notice, the chat, packs, help page, menu. Admin-only. |
+| `app/static/companion_chat.*` | The phone page: her page, the notice, the chat, packs, help page, menu. Served to fans at `/c/<slug>/chat` and to the admin as the phone preview |
 | `app/companion_look.py` | How her chat looks and what its page says: checks, usual values, storage (`personas.look_json`) |
 | `app/admin_static/companion_look.*` | Draws the background and the small box, for the phone page and the portal's previews alike |
 | `app/admin_static/companion_look_editor.js`, `chat_terms_editor.js` | The tab's screens for the look and for the terms |
@@ -120,8 +120,19 @@ A visitor is never told about keys, balances, models or settings: the preview fa
 
 ## Counting people who move between uploaders
 
-A visitor is a separate fan of each uploader, so `companion_activity.visitor` says who it was across them; today every visitor is the phone
-preview (`companion_stats.visitor_of`), which must change with real customers. The entrance and the choosing page (`listed`) count for the
+A visitor is a separate fan of each uploader, so `companion_activity.visitor` says who it was across them; a visitor is the phone
+preview (`companion_stats.visitor_of`) or a real person. The entrance and the choosing page (`listed`) count for the
 uploader whose page it was, everything after the choice (`picked`) for the one chosen. Free messages before unlocking are `tried`, and
 running out of them is not `ended`. The choosing page's switch is `on` in `companion_chooser`; off, a fan goes straight to that uploader's
 introduction with her unlock button.
+
+## Fans and the admin share one conversation
+
+`app/companion_talks.py` holds every route of the conversation once. A `Desk` says who is asking: `AdminDesk` in `app/companion_admin.py`,
+`FanDesk` in `app/companion_public.py`. Add a route there, not in one of the two, and always go through `fan_for`.
+
+- **Who a fan is** (`app/companion_visitors.py`): a cookie of its own, kept as a hash, leads to a visitor; a visitor is one fan per uploader.
+- **Closed to the admin:** a real fan's chat, memories and ratings text. The admin sees counts and orders only.
+- **Consent** is stored with its time and the version of the terms. Saving the terms again asks everyone again.
+- **`closed` and `shut`:** a missing setting closes the door to newcomers; only the admin's switch, or hiding her page, ends talks in progress.
+- **Customer service** works from an order number: a link for a new phone, undoing an under-18 mistake, erasing someone.

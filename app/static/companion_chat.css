@@ -1,11 +1,9 @@
-/* The phone page of an uploader's AI chat (admin only). Shared parts are in companion_look.css. */
+/* The page of an uploader's AI chat, for fans and for the admin's phone preview. Shared parts are in companion_look.css. */
 [hidden]{display:none!important}
 body{padding-bottom:0}
 .ap-notice{padding:40vh 24px 0;text-align:center;color:var(--sub-deep)}
 .ap-notice:empty{display:none}
 #page{position:relative;max-width:430px;margin:0 auto}
-.ap-follow{position:fixed;inset:0;z-index:20;max-width:430px;margin:0 auto;pointer-events:none}
-.ap-follow>*{pointer-events:auto}
 .ap-over{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:rgba(16,18,22,.55)}
 .ap-chat{position:fixed;inset:0;z-index:40;max-width:430px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--ai-night);animation:rise .28s cubic-bezier(.32,.72,0,1)}
 .ap-chat>*:not(.ac-back){position:relative;z-index:1}
@@ -45,3 +43,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #1f6feb;outline-offset:2p
 .ap-full{position:fixed;inset:0;z-index:30;max-width:430px;margin:0 auto;overflow-y:auto;overscroll-behavior:contain;background:var(--ai-night);color:#fff;animation:rise .28s cubic-bezier(.32,.72,0,1)}
 #choose{padding-top:env(safe-area-inset-top,0px)}
 .ap-packs .ac-main{margin-bottom:12px}
+/* on the public page nothing lies under the chat */
+.is-public{background:#1b1d26}
+.is-public .ap-notice{color:#dfe1e8;font-size:15px;line-height:25px}
+.ap-notice a{display:block;width:max-content;margin:18px auto 0;padding:0 22px;height:48px;line-height:48px;border-radius:14px;background:#fff;color:#14161a;font-weight:600;text-decoration:none}

@@ -9,7 +9,7 @@ class FunnelTests(ChooseHarness):
     def setUp(self):
         super().setUp()
         self.open_up()
-        self.alpha, self.beta = (self.call("POST", f"/api/companion/preview?slug={slug}-collection").json()["fan"]["id"] for slug in ("alpha", "beta"))
+        self.alpha, self.beta = (self.call("POST", f"/api/companion/enter?slug={slug}-collection").json()["fan"]["id"] for slug in ("alpha", "beta"))
 
     def did(self, fan, *kinds):
         for kind in kinds:

@@ -12,7 +12,7 @@ ADMIN_JS = ROOT / "app/admin_static"
 class ChooseEditorTests(ChooseHarness):
     OPEN = """
       const toasts = [], sent = [], root = b.find('#box');
-      await b.load(data.files.render, data.dir + '/companion_look.js', data.dir + '/companion_choose_editor.js');
+      await b.load(data.files.render, data.assets + '/companion_look.js', data.dir + '/companion_choose_editor.js');
       const ctx = {slug: 'alpha-collection', toast: (m, bad) => toasts.push([m, Boolean(bad)]), media: id => '/m/' + id, upload: async file => 'new-' + file.name, saved: async () => sent.push(['told']),
         api: async (path, {method = 'GET', body} = {}) => { if (method !== 'GET') sent.push([method, path.split('?')[0], JSON.parse(JSON.stringify(body))]); return path.includes('chooser') ? data.chooser : {...data.about, intro: body}; }};
       const input = (form, name, value, type = 'text') => { const target = {name, value, type, checked: value === true, closest: s => s === form ? target : null}; return b.fire(document, 'input', {target}); };
@@ -20,7 +20,7 @@ class ChooseEditorTests(ChooseHarness):
     """
 
     def editor(self, script, **data):
-        return run(self.OPEN + script, dir=str(ADMIN_JS), **data)
+        return run(self.OPEN + script, dir=str(ADMIN_JS), assets=str(ROOT / "app/static"), **data)
 
     def test_the_introduction_opens_filled_in_and_what_is_typed_is_what_the_server_accepts(self):
         about = self.companion()
