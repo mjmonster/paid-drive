@@ -86,7 +86,8 @@ window.PDCompanion = (() => {
     if (!['intro', 'box', 'background', 'texts'].includes(name)) return;
     if (!s.saved) { box(name === 'intro' ? '#cpIntroBox' : '#cpLookBox', '<p class="stats-note">先保存人设。</p>'); return; }
     const {profile, cover} = s.ctx.page();
-    if (name === 'intro') { window.PDIntroEditor.open(s.root.querySelector('#cpIntroBox'), s.ctx, {intro: s.intro, usual: s.usual_intro, name: profile.name, avatar: profile.avatar, tuning: s.tuning, saved: s.ready.find(item => item.id === 'intro')?.done}); return; }
+    if (name === 'intro') { window.PDIntroEditor.open(s.root.querySelector('#cpIntroBox'), s.ctx, {intro: s.intro, usual: s.usual_intro, name: profile.name, avatar: profile.avatar, tuning: s.tuning, saved: s.ready.find(item => item.id === 'intro')?.done,
+      retuned: tuning => { s.tuning = tuning; drawTuning(); }}); return; }
     window.PDLookEditor.open(s.root.querySelector('#cpLookBox'), s.ctx, {look: s.look, usual_look: s.usual_look, gradients: s.gradients, tuning: s.tuning, name: profile.name, avatar: profile.avatar, cover: cover.image});
     window.PDLookEditor.show(name);
   }

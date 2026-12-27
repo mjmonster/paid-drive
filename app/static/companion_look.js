@@ -69,16 +69,38 @@ window.PDLook = (() => {
       <em class="${c.unlocked ? 'is-open' : ''}">${icon(c.unlocked ? 'chat' : 'lock', 14)}${c.unlocked ? '已解锁 · ' + rest(c.left) : price(c.unlock)}</em></span></button>`;
   const chooser = ({title, text}, cards, media, live = true) => `<header class="ac-choose-head"><p>都是 AI 分身，不是本人</p><button type="button" ${live ? 'data-do="quit"' : 'tabindex="-1"'} aria-label="关闭">${icon('close', 21)}</button></header>
     <div class="ac-choose-words"><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="ac-people">${cards.map(c => card(c, media, live)).join('')}</div>`;
-  /** Her introduction. `at`: where this fan stands with her: {unlocked, left, unlock, trial, talked}. */
-  function detail({name, avatar, intro}, at, media, live = true) {
-    const act = what => live ? `data-do="${what}"` : 'tabindex="-1"', shown = intro.media || avatar;
+  /** Her introduction. `at`: where this fan stands with her: {unlocked, left, unlock, trial, talked}.
+   * `mode`: true = for a fan; false = a picture of it; 'edit' = the portal's editor, where the texts are typed on the page. */
+  function detail({name, avatar, intro}, at, media, mode = true) {
+    const editing = mode === 'edit', act = what => mode === true ? `data-do="${what}"` : 'tabindex="-1"', shown = intro.media || avatar;
+    const text = (tag, field, value, hint, extra = '') => editing ? `<${tag} ${extra.replace('class="', 'class="editable ') || 'class="editable"'} data-intro-field="${field}" data-placeholder="${hint}" aria-label="${hint}" role="textbox" contenteditable="plaintext-only" spellcheck="false">${esc(value)}</${tag}>` : `<${tag} ${extra}>${esc(value)}</${tag}>`;
+    const {unlock} = at, fee = unlock?.price_cents == null ? '' : yuan(unlock.price_cents);
+    // In the editor it is not a button: a space or Enter typed into it would press it.
+    const main = editing ? `<div class="ac-main ac-priced">¥${text('span', 'price', fee, '填价格')} ${text('span', 'button', intro.button, '按钮文字')}</div>`
+      : `<button class="ac-main" type="button" ${act('unlock')}>${esc(price(unlock, intro.button))}</button>`;
     const foot = at.unlocked ? `<p>已解锁 · ${rest(at.left)}</p><button class="ac-main" type="button" ${act('talk')}>继续聊天</button>`
-      : `<p>${at.unlock?.price_cents ? '一次解锁，一直有效' : '解锁后就能聊天'} · 含 ${at.unlock?.replies ?? 0} 条回复</p><button class="ac-main" type="button" ${act('unlock')}>${esc(price(at.unlock, intro.button))}</button>
+      : `<p>${editing || unlock?.price_cents ? '一次解锁，一直有效' : '解锁后就能聊天'} · 含 ${editing ? text('span', 'replies', unlock?.replies ?? '', '几条') : unlock?.replies ?? 0} 条回复</p>${main}
         ${at.left ? `<button class="ac-quiet" type="button" ${act('talk')}>先免费聊 ${at.left} 条</button>` : at.talked ? `<button class="ac-quiet" type="button" ${act('talk')}>看之前的聊天</button>` : ''}`;
+    const tool = (what, label, more = '') => `<button type="button" data-intro="${what}" ${more}>${label}</button>`;
+    /** Under her summary: a sample chat, or what the admin put in its place. */
+    function below() {
+      const kinds = editing ? `<div class="ac-kinds" role="group" aria-label="这里展示什么">${[['chat', '聊天'], ['text', '文字'], ['picture', '图片'], ['none', '不展示']].map(([kind, label]) => tool('show', label, `data-show="${kind}" aria-pressed="${intro.show === kind}"`)).join('')}</div>` : '';
+      if (intro.show === 'none') return kinds;
+      const heading = kinds + text('h3', 'heading', intro.heading, '小标题');
+      if (intro.show === 'text') return heading + text('p', 'note', intro.note, '写点什么', 'class="ac-detail-bio ac-detail-note"');
+      if (intro.show === 'picture') return heading + (intro.picture ? `<img class="ac-detail-picture" src="${esc(media(intro.picture))}" alt="">` : '')
+        + (editing ? `<label class="ac-pick">${intro.picture ? '换图' : '上传图片'}<input type="file" id="introExtra" accept="image/png,image/jpeg,image/webp,image/gif"></label>` : '');
+      const lines = intro.chat.map(({me, text: said}, n) => {
+        const bubble = text('p', 'chat.' + n, said, me ? '粉丝说' : '她说', `class="ac-msg ${me ? 'is-me' : ''}"`);
+        return editing ? `<div class="ac-line-edit ${me ? 'is-me' : ''}">${bubble}<span>${tool('side', me ? '换成她说' : '换成粉丝说', `data-n="${n}"`)}${intro.chat.length > 1 ? tool('drop', '✕', `data-n="${n}" aria-label="删除这句"`) : ''}</span></div>` : bubble;
+      }).join('');
+      return `${heading}<div class="ac-detail-talk">${lines}</div>${editing && intro.chat.length < 6 ? `<div class="ac-kinds">${tool('say', '+ 粉丝说', 'data-me="1"')}${tool('say', '+ 她说', 'data-me=""')}</div>` : ''}`;
+    }
     return `<div class="ac-detail"><div class="ac-detail-top">${portrait(shown, intro.y, media, name)}</div>
       <button class="ac-detail-back" type="button" ${act('back')} aria-label="返回">${icon('back', 21)}</button>
-      <div class="ac-detail-body"><h2>${esc(name)}<i>AI</i></h2><p class="ac-detail-line">${esc(intro.line)}</p><p class="ac-tags">${intro.tags.map(tag => `<i>${esc(tag)}</i>`).join('')}</p>
-        <p class="ac-detail-bio">${esc(intro.bio)}</p><h3>和她聊天，大概是这样</h3><div class="ac-detail-talk">${intro.talk.map((said, i) => `<p class="ac-msg ${i % 2 ? '' : 'is-me'}">${esc(said)}</p>`).join('')}</div></div>
+      <div class="ac-detail-body"><h2>${esc(name)}<i>AI</i></h2>${text('p', 'line', intro.line, '一句话介绍', 'class="ac-detail-line"')}
+        <p class="ac-tags">${intro.tags.map((tag, n) => text('i', 'tags.' + n, tag, '标签')).join('')}${editing && intro.tags.length < 5 ? '<button type="button" class="ac-tag-add" data-intro="tag">+ 标签</button>' : ''}</p>
+        ${text('p', 'bio', intro.bio, '简介', 'class="ac-detail-bio"')}${below()}</div>
       <footer>${foot}</footer></div>`;
   }
 

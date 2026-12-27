@@ -5,7 +5,7 @@ public bio; her page's tags are not used, because they were written for another 
 """
 import json
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -18,13 +18,23 @@ PAYING = re.compile(r"收款|付款|付费|私信|微信")   # what her page say
 ON_CARD = 2   # tags shown on her card
 
 
+class Said(Part):
+    me: bool          # the fan's side; otherwise hers
+    text: words(40)
+
+
 class Intro(Part):
     media: str | None = Field(None, max_length=64)   # her own picture; none = her avatar
     y: int = Field(50, ge=0, le=100)                 # which part of it survives the crop
     line: words(20) = "什么都能聊，也爱听你说"
     tags: Annotated[list[words(10)], Field(min_length=1, max_length=5)] = ["好奇心强", "会讲冷笑话", "爱聊吃的"]
     bio: words(120) = "想聊天的时候，来找她的 AI 分身。吃的、天气、宠物、电影，想到什么说什么。"
-    talk: Annotated[list[words(40)], Field(min_length=3, max_length=3)] = ["我今天做饭了", "真的假的，厨房还在吗", "还在，就是有点糊"]
+    # Under her summary: a short sample of talking to her, or a text, a picture or nothing in its place. What is not shown is kept.
+    show: Literal["chat", "text", "picture", "none"] = "chat"
+    heading: words(20) = "和她聊天，大概是这样"
+    chat: Annotated[list[Said], Field(min_length=1, max_length=6)] = [Said(me=True, text="我今天做饭了"), Said(me=False, text="真的假的，厨房还在吗"), Said(me=True, text="还在，就是有点糊")]
+    note: words(200) = "想到什么说什么，不用准备开场白。"
+    picture: str | None = Field(None, max_length=64)
     button: words(6) = "解锁"
 
 
@@ -43,11 +53,13 @@ def draft(page) -> dict:
 
 def clean(intro: Intro, page, media_ids) -> dict:
     """What may be stored, or ValueError with a message for the admin."""
-    if intro.media and intro.media not in media_ids:
+    if intro.show == "picture" and not intro.picture:
+        raise ValueError("还没有上传要展示的图片。")
+    if any(media and media not in media_ids for media in (intro.media, intro.picture)):
         raise ValueError("找不到这张图片，请重新上传。")
     if len(set(intro.tags)) != len(intro.tags):
         raise ValueError("标签重复了。")
-    texts = [intro.line, *intro.tags, intro.bio, *intro.talk, intro.button]
+    texts = [intro.line, *intro.tags, intro.bio, intro.heading, *(said.text for said in intro.chat), intro.note, intro.button]
     for text in texts:
         if YOUNG.search(text):
             raise ValueError(f"「{text[:12]}」会让人觉得她未成年，不能用在 18+ 的聊天里。")
@@ -59,7 +71,11 @@ def clean(intro: Intro, page, media_ids) -> dict:
 
 def load(con, creator_id, page) -> dict:
     row = con.execute("SELECT intro_json FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
-    return {**draft(page), **(json.loads(row["intro_json"]) if row else {})}
+    saved = json.loads(row["intro_json"]) if row else {}
+    talk = saved.pop("talk", None)   # until 2026-12-27: three texts, the fan speaking first
+    if talk and "chat" not in saved:
+        saved["chat"] = [{"me": n % 2 == 0, "text": text} for n, text in enumerate(talk)]
+    return {**draft(page), **saved}
 
 
 def store(con, creator_id, intro) -> bool:

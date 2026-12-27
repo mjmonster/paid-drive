@@ -331,3 +331,28 @@ p.cp-ready{max-width:none;font-size:14px}
 @media (max-width:760px){.cp-master{flex-wrap:wrap}}
 .cs-help{white-space:nowrap}.cs-help button{min-height:36px;margin-right:10px;font-size:13px;color:#1d5fc4}
 #csLink input{width:100%;box-sizing:border-box;height:44px;margin:6px 0;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:14px}
+.in-bar{position:sticky;top:0;z-index:8;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 0;background:rgba(236,237,241,.94)}
+.in-bar>div{flex:1;min-width:180px}.in-bar .stats-title,.in-bar .stats-note{margin:0}.in-bar .tool-link{min-height:44px}
+.in-phone{position:relative;width:390px;max-width:100%;margin:14px auto 0;border-radius:26px;overflow:hidden;box-shadow:0 20px 50px rgba(20,22,26,.22);background:#1b1d26}
+.in-phone .ac-detail{min-height:844px}.in-phone .ac-detail-back{display:none}
+.in-phone .ac-detail footer{position:static}
+.in-phone .editable:hover{outline-color:#ffb199}
+.in-phone .editable:focus{outline:2px solid #ff7a45;background:rgba(0,0,0,.35)}
+.in-phone .ac-msg.editable:focus{background:#fff}.in-phone .ac-msg.is-me.editable:focus{background:var(--ai-peach)}
+.in-phone .editable:empty::before{color:inherit;opacity:.6}
+.in-phone .editable.is-long{outline:2px solid #ff4d4f}
+.in-phone .ac-msg{min-width:3em}
+.ac-tag-add{padding:4px 11px;border-radius:9px;border:1px dashed rgba(255,255,255,.5);color:#fff;font-size:13px;line-height:19px}
+.in-picture{position:absolute;z-index:3;right:12px;top:12px;display:flex;align-items:center;gap:6px}
+.in-picture label,.in-picture button{display:flex;align-items:center;gap:8px;height:36px;padding:0 13px;border-radius:18px;background:rgba(20,22,26,.78);color:#fff;font-size:13px;cursor:pointer;white-space:nowrap}
+.in-picture input[type=range]{width:84px;accent-color:#ffb199}
+.in-phone .ac-msg.editable{border-radius:18px 18px 18px 5px}.in-phone .ac-msg.is-me.editable{border-radius:18px 18px 5px 18px}
+.in-phone .ac-tags .editable{border-radius:9px}
+.ac-kinds{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 0}.ac-detail-talk+.ac-kinds{margin-top:10px}
+.ac-kinds button,.ac-pick{display:inline-flex;align-items:center;min-height:34px;padding:0 13px;border-radius:9px;border:1px dashed rgba(255,255,255,.5);color:#fff;font-size:13px;cursor:pointer}
+.ac-kinds button[aria-pressed=true]{background:#fff;border-style:solid;color:#14161a;font-weight:600}
+.ac-pick{margin-top:8px}.ac-pick input{position:absolute;width:1px;height:1px;opacity:0}
+.ac-line-edit{display:flex;align-items:center;gap:8px}.ac-line-edit.is-me{flex-direction:row-reverse}
+.ac-line-edit .ac-msg{max-width:64%}
+.ac-line-edit span{display:flex;gap:4px}.ac-line-edit button{min-height:30px;padding:0 8px;border-radius:8px;background:rgba(255,255,255,.12);color:#dfe1e8;font-size:12px;white-space:nowrap}
+.in-phone h3.editable{width:max-content;max-width:100%}
