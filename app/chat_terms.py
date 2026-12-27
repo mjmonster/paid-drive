@@ -1,4 +1,5 @@
-"""What everyone meets before the AI chat: the 18+ notice, the service agreement and the privacy policy.
+"""The words around the AI chat that a lawyer may want changed: the 18+ notice, the service agreement, the privacy policy,
+and every sentence of the site about paying, age, safety and privacy. None of them stands in the page's code.
 
 One set for every uploader, because the site offers the chat, not she. The 18+ notice belongs to the chat; the website
 itself has none. It asks and checks nothing: whether that is enough is an open question in docs/AI_COMPANION.md.
@@ -13,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from .access import now
 
-PAYING = """每位UP主的 AI 分身需要分别解锁。解锁费一次付清，解锁后一直有效，并包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"""
+PAYING = """每位UP主的 AI 分身需要分别解锁。解锁费一次付清，包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款或使用中遇到问题，请联系客服。"""
+# Until 2026-12-27. Still true to what a fan agreed to, so it stays for them until the admin saves the new one.
+NO_REFUND_PAYING = "每位UP主的 AI 分身需要分别解锁。解锁费一次付清，解锁后一直有效，并包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"
 # Before the unlock fee. Not true any more, so an agreement that still says it has to be confirmed again.
 OLD_PAYING = "每位用户有一定条数的免费回复，用完后可以购买回复套餐。套餐一次付清，不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"
 
@@ -76,6 +79,42 @@ class ChatTerms(BaseModel):
     farewell: _words(100) = "AI 聊天只对成年人开放。你可以继续浏览主页。"
     agreement: _words(10000) = AGREEMENT
     privacy: _words(10000) = PRIVACY
+    # Around the chat. Changing these asks nobody to agree again.
+    consent: _words(40) = "点按钮表示同意"
+    label: _words(20) = "AI 分身 · 非本人"
+    choose_label: _words(40) = "都是 AI 分身，不是本人"
+    pay_scope: _words(120) = "只能和{名字}的 AI 分身聊，不含微信和付费动态。"
+    pay_once: _words(40) = "一次付清"
+    pay_help: _words(120) = "付款遇到问题，可以随时联系客服。"
+    pay_after: _words(120) = "将在新页面打开支付宝，付款完成后自动到账。"
+    keep_order: _words(300) = "请截图保存，或复制订单号。本站没有账号，换手机或清除浏览器后，需要凭订单号或你留的邮箱联系客服找回。"
+    pack_fine: _words(80) = "付一次，不会自动续费 · 有问题请联系客服"
+    none_left: _words(200) = "回复用完了。\n之前的聊天还在，可以复制或清空。"
+    clear_warning: _words(200) = "清空后不能恢复。已经用掉的回复不会退回，没用完的还在。"
+    memory_note: _words(200) = "删除后，她不会再提起。健康、证件、住址和钱的事不会被记下。"
+    underage: _words(200) = "这个聊天只对成年人开放，我们就聊到这里吧。有烦心事的话，可以找爸爸妈妈或老师说说。"
+    rest: _words(120) = "你在和 AI 聊天，已经两个小时了，休息一下吧。"
+    crisis_title: _words(60) = "听到你这么说，我们很担心你。"
+    crisis_text: _words(300) = "AI 帮不上最要紧的忙。请现在就联系你信任的人，或者拨打下面的电话。"
+    crisis_fine: _words(200) = "12356 各地的服务时间不同。打不通又很危急时，请直接拨打 120 或 110。"
+
+
+AGREED = ("title", "text", "enter", "leave", "farewell", "agreement", "privacy")   # what a fan accepts: a change asks them again
+_LABELS = {   # name: (the page of the form, after what a fan is looking at; label; rows of the field; help)
+    "title": ("18+ 提示", "标题", 2, "必须写明 18 岁"), "text": ("18+ 提示", "说明", 3, ""), "enter": ("18+ 提示", "进入按钮", 0, "必须写明 18 岁"),
+    "leave": ("18+ 提示", "返回按钮", 0, "必须写明 18 岁"), "farewell": ("18+ 提示", "未满 18 岁的人再点聊天时看到", 2, ""),
+    "consent": ("协议", "协议链接前的一句话", 0, "后面自动接《服务协议》和《隐私政策》"), "agreement": ("协议", "服务协议", 16, ""), "privacy": ("协议", "隐私政策", 16, ""),
+    "pay_scope": ("付款窗口", "买到什么", 2, "{名字} 会换成她的名字"),
+    "pay_once": ("付款窗口", "价格旁边", 0, ""), "pay_help": ("付款窗口", "价格下面", 2, ""), "pay_after": ("付款窗口", "付款按钮下面", 2, ""),
+    "keep_order": ("付款窗口", "提醒保存订单号", 3, "付款时和付款后都会出现"),
+    "pack_fine": ("回复用完", "套餐下面的小字", 0, "上面那句「回复用完了…」在「聊天文字」里改，每位UP主可以不同"), "none_left": ("回复用完", "没有套餐可买时", 2, ""),
+    "label": ("聊天窗口", "名字下面", 0, "必须写明是 AI"), "choose_label": ("聊天窗口", "选人页最上面", 0, "必须写明是 AI"),
+    "memory_note": ("聊天窗口", "「AI 记得的事」下面", 2, ""), "clear_warning": ("聊天窗口", "清空聊天前的提醒", 2, ""),
+    "crisis_title": ("安全", "求助页：标题", 0, "有人说到伤害自己时出现。电话号码 12356、120、110 固定，不能改"), "crisis_text": ("安全", "求助页：说明", 2, ""),
+    "crisis_fine": ("安全", "求助页：电话下面的小字", 2, ""), "underage": ("安全", "说自己未成年时，结束聊天的话", 3, ""), "rest": ("安全", "聊满两小时的提醒", 2, "")}
+FIELDS = [{"name": name, "group": group, "label": label, "rows": rows, "help": help,
+           "longest": next(m.max_length for m in ChatTerms.model_fields[name].metadata if getattr(m, "max_length", None))}
+          for name, (group, label, rows, help) in _LABELS.items()]
 
 
 def load(con) -> dict:
@@ -84,8 +123,18 @@ def load(con) -> dict:
     return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING)}
 
 
+def draft(con) -> dict:
+    """What the admin's form opens with: as saved, with a paragraph the owner has since withdrawn replaced."""
+    terms = load(con)
+    return {**terms, "agreement": terms["agreement"].replace(NO_REFUND_PAYING, PAYING)}
+
+
+def outdated(con) -> bool:
+    return draft(con) != load(con)
+
+
 def confirmed(con) -> int | None:
-    """When the admin last saved them; None if never, or if what was saved is no longer true."""
+    """The version of what a fan agrees to: when it was last changed. None if never, or if what was saved is no longer true."""
     row = con.execute("SELECT content_json,updated_at FROM chat_terms WHERE id=1").fetchone()
     return row["updated_at"] if row and OLD_PAYING not in json.loads(row["content_json"])["agreement"] else None
 
@@ -94,6 +143,16 @@ def store(con, terms: ChatTerms):
     """ValueError when it no longer says who may enter."""
     if not all(re.search(r"18|十八", text) for text in (terms.title, terms.enter, terms.leave)):
         raise ValueError("标题和两个按钮都要写明 18 岁。")
+    if not all(re.search(r"AI|人工智能", text, re.I) for text in (terms.label, terms.choose_label)):
+        raise ValueError("名字下面和选人页最上面，都必须写明是 AI。")
+    before = con.execute("SELECT content_json,updated_at FROM chat_terms WHERE id=1").fetchone()
+    old, new = json.loads(before["content_json"]) if before else {}, terms.model_dump()
+    same = all(old.get(name) == new[name] for name in AGREED)
+    version = before["updated_at"] if same else max(now(), before["updated_at"] + 1 if before else 0)
+    if not same:   # kept for good: a fan's consent names a version, which has to be readable later
+        for number, words in ([(before["updated_at"], old)] if before else []) + [(version, new)]:   # the old one may be from before this was kept
+            con.execute("INSERT OR IGNORE INTO chat_terms_versions(version,content_json) VALUES(?,?)",
+                        (number, json.dumps({name: words.get(name) for name in AGREED}, ensure_ascii=False)))
     con.execute("INSERT INTO chat_terms(id,content_json,updated_at) VALUES(1,?,?) "
                 "ON CONFLICT(id) DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
-                (json.dumps(terms.model_dump(), ensure_ascii=False), now()))
+                (json.dumps(new, ensure_ascii=False), version))

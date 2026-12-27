@@ -15,7 +15,7 @@ window.PDCompanion = (() => {
   const SUGGESTED_FEE = 990, SUGGESTED_TRIAL = 5;
   const PACKS = [0, 1, 2];   // rows for message packs (app/companion.py MOST_PACKS)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
-  const PARTS = [['choose', '选人页（共用）'], ['intro', '详情页'], ['talk', '人设和试聊'], ['box', '主页小方框'], ['background', '聊天背景'], ['texts', '聊天文字'], ['tuning', '解锁和套餐'], ['terms', '18+ 和协议（共用）'], ['stats', '效果数据']];
+  const PARTS = [['choose', '选人页（共用）'], ['intro', '详情页'], ['talk', '人设和试聊'], ['box', '主页小方框'], ['background', '聊天背景'], ['texts', '聊天文字'], ['tuning', '解锁和套餐'], ['terms', '协议和法律文字（共用）'], ['stats', '效果数据']];
   let part = 'talk';   // the screen that is open; kept when another uploader is picked
   const chosen = new Map();   // slug -> the pretend fan last talked as
   const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(settings|(fans|messages|memories|ratings)\/.)/.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
@@ -64,6 +64,7 @@ window.PDCompanion = (() => {
     if (!s.ctx.active()) return;
     s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <nav class="cp-parts" aria-label="AI 分身设置">${PARTS.map(([name, label]) => `<button type="button" data-part="${name}">${label}</button>`).join('')}</nav>
+      <form id="cpFind" class="cr-add"><input name="q" type="search" maxlength="40" autocomplete="off" aria-label="查找粉丝看到的文字" placeholder="不知道在哪改？输入粉丝看到的文字，例如：联系客服"><button class="btn btn-ghost" type="submit">查找</button></form><div id="cpFound" role="status"></div>
       <section id="cpStageBox"></section><section id="cpChooseBox"></section><section id="cpIntroBox"></section><section id="cpLookBox"></section><section id="cpTuningBox"></section><section id="cpTermsBox"></section><section id="cpStatsBox"></section>
       <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
@@ -76,20 +77,35 @@ window.PDCompanion = (() => {
     openPart(part);
   }
   /** Show one screen. The look and the terms are drawn by their own editors when first needed. */
-  function openPart(name) {
+  async function openPart(name) {
     part = name;
     s.root.querySelector('.cp').dataset.open = name;   // not data-part: that marks the buttons
     for (const button of s.root.querySelectorAll('[data-part]')) button.setAttribute('aria-current', String(button.dataset.part === name));
-    if (name === 'choose') window.PDChooserEditor.open(s.root.querySelector('#cpChooseBox'), s.ctx);
-    if (name === 'terms') window.PDTermsEditor.open(s.root.querySelector('#cpTermsBox'), s.ctx);
+    if (name === 'choose') await window.PDChooserEditor.open(s.root.querySelector('#cpChooseBox'), s.ctx, s.terms);
+    if (name === 'terms') await window.PDTermsEditor.open(s.root.querySelector('#cpTermsBox'), s.ctx, s.terms_fields);
     if (name === 'stats') window.PDCompanionStats.open(s.root.querySelector('#cpStatsBox'), s.ctx);
     if (!['intro', 'box', 'background', 'texts'].includes(name)) return;
     if (!s.saved) { box(name === 'intro' ? '#cpIntroBox' : '#cpLookBox', '<p class="stats-note">先保存人设。</p>'); return; }
     const {profile, cover} = s.ctx.page();
-    if (name === 'intro') { window.PDIntroEditor.open(s.root.querySelector('#cpIntroBox'), s.ctx, {intro: s.intro, usual: s.usual_intro, name: profile.name, avatar: profile.avatar, tuning: s.tuning, saved: s.ready.find(item => item.id === 'intro')?.done,
+    if (name === 'intro') { window.PDIntroEditor.open(s.root.querySelector('#cpIntroBox'), s.ctx, {intro: s.intro, usual: s.usual_intro, name: profile.name, avatar: profile.avatar, tuning: s.tuning, terms: s.terms, saved: s.ready.find(item => item.id === 'intro')?.done,
       retuned: tuning => { s.tuning = tuning; drawTuning(); }}); return; }
     window.PDLookEditor.open(s.root.querySelector('#cpLookBox'), s.ctx, {look: s.look, usual_look: s.usual_look, gradients: s.gradients, tuning: s.tuning, name: profile.name, avatar: profile.avatar, cover: cover.image});
     window.PDLookEditor.show(name);
+  }
+  /** From a text a fan can read to where it is changed. */
+  function drawFound(places, phrase) {
+    s.found = places;
+    box('#cpFound', !places.length ? `<p class="stats-note">没有找到「${esc(phrase)}」。试试更短的词；个别按钮文字是固定的。</p>` : `<p class="stats-note">「${esc(phrase)}」出现在 ${places.length} 处。如果是法律要求，记得一起改：</p>
+      <ul class="tm-found">${places.map((p, i) => `<li><b>${p.who ? esc(p.who) : '共用'} · ${esc(p.where)}</b><span>${esc(p.text)}</span>${!p.part ? '' : p.who && p.slug !== s.ctx.slug ? '<small>先切换到这位UP主</small>' : `<button type="button" class="tool-link" data-goto="${i}">去改</button>`}</li>`).join('')}</ul>`);
+  }
+  async function goTo({part: name, field}) {
+    if (name === 'terms') await window.PDTermsEditor.turnTo(field);
+    await openPart(name);
+    const at = s.root.querySelector('.cp').querySelector(`[name="${field}"], [data-intro-field="${field}"]`);
+    if (!at) return;
+    at.scrollIntoView({block: 'center'});
+    at.focus();
+    at.classList.add('is-found');
   }
   const box = (id, html) => { const part = s.ctx.active() && s.root.querySelector(id); if (part) part.innerHTML = html; };
   const off = () => s.busy ? 'disabled' : '';
@@ -122,8 +138,8 @@ window.PDCompanion = (() => {
   }
   /** Something was saved on one of the screens: ask what is still missing. */
   async function recheck() {
-    const {ctx} = s, {ready, stage, advice, intro, missing_for_fans} = await api();
-    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice, intro, missing_for_fans}); drawStage(); }
+    const {ctx} = s, {ready, stage, advice, intro, terms, missing_for_fans} = await api();
+    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice, intro, terms, missing_for_fans}); drawStage(); }
   }
   function drawTuning() {
     // Never a blank form: until packs are saved, prices to start from.
@@ -133,7 +149,7 @@ window.PDCompanion = (() => {
     const {unlock_cents: fee, trial_rounds: trial} = s.tuning;
     box('#cpTuningBox', s.saved ? `<div class="lk"><form id="cpTuning" class="cp-settings"><h2 class="stats-title">解锁和套餐 <small>只对这位UP主</small></h2>
       <p class="stats-note">粉丝要先解锁她，才能和她聊天。</p>${fee == null || !s.tuning.packs.length ? '<p class="lk-warn">下面是建议价格，改成你们的价格，再保存。</p>' : ''}
-      <h3>解锁</h3><label>解锁费（元）<small>付一次，一直有效。0 表示不收费</small><input name="unlock_yuan" type="number" inputmode="decimal" min="0" max="1000" step="0.01" value="${esc((fee ?? SUGGESTED_FEE) / 100)}" required></label>
+      <h3>解锁</h3><label>解锁费（元）<small>每位粉丝付一次。0 表示不收费</small><input name="unlock_yuan" type="number" inputmode="decimal" min="0" max="1000" step="0.01" value="${esc((fee ?? SUGGESTED_FEE) / 100)}" required></label>
       ${field('unlock_replies', '解锁后含几条回复', 1, 1000, 1, '用完后，再买下面的套餐。被规则拦下的不算')}
       <h3>试聊</h3><label class="lk-tick"><span>允许试聊<small>关闭时，不解锁就不能聊天。打开后，详情页会多一个「先免费聊」按钮</small></span><input name="trial" type="checkbox" ${trial ? 'checked' : ''}></label>
       <label id="tuTrial" ${trial ? '' : 'hidden'}>试聊几条<small>每位粉丝只有一次，不是每天</small><input name="trial_rounds" type="number" min="1" max="50" step="1" value="${trial || SUGGESTED_TRIAL}"></label>
@@ -362,6 +378,12 @@ window.PDCompanion = (() => {
     s.root.querySelector('#cpState').textContent = UNSAVED;
   });
   document.addEventListener('submit', async event => {
+    const search = event.target.closest('#cpFind'), q = search?.elements.q.value.trim();
+    if (search) {
+      event.preventDefault();
+      if (q) try { drawFound((await api('/terms/find', 'POST', {q})).places, q); } catch (error) { s.ctx.toast(error.message, true); }
+      return;
+    }
     const form = ['#cpPersona', '#cpTuning', '#cpSettings', '#cpForm', '#cpFanForm'].map(id => event.target.closest(id)).find(Boolean);
     if (!form) return;
     event.preventDefault();
@@ -387,6 +409,7 @@ window.PDCompanion = (() => {
     if (text) await (form.id === 'cpForm' ? say(text) : addFan(text));
   });
   document.addEventListener('change', async event => { const picker = event.target.closest('#cpFan'); if (picker) await pickFan(picker.value); });
+  document.addEventListener('click', event => { const i = event.target.closest('[data-goto]')?.dataset.goto; if (i !== undefined) return goTo(s.found[Number(i)]); });
   document.addEventListener('click', event => { const next = event.target.closest('[data-part]')?.dataset.part; if (next && s.root) openPart(next); });
   document.addEventListener('click', async event => {
     const {companion, id, to} = event.target.closest('[data-companion]')?.dataset || {};

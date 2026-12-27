@@ -45,7 +45,7 @@ window.PDLookEditor = (() => {
       ${field('texts.button', '按钮', texts.button, {longest: 16})}<h3>聊天窗口</h3>
       ${field('texts.placeholder', '输入框里的提示', texts.placeholder, {longest: 20})}${field('texts.ended', '回复用完时', texts.ended, {rows: 2})}
       <h3>菜单</h3>${field('texts.about', '关于 AI 分身', texts.about, {rows: 4, longest: 500, help: '必须写明她是 AI。{名字} 会换成她的名字'})}
-      <p class="stats-note">不能改的：「AI 分身 · 非本人」、求助页和「付款后不退款」。每位UP主都一样。</p>`,
+      <p class="stats-note">AI 标识、付款说明、求助页是所有UP主共用的，在「协议和法律文字」里改。</p>`,
   };
 
   // ---- the phone beside the form ----

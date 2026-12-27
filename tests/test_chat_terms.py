@@ -1,5 +1,8 @@
 """What everyone meets before the AI chat, the same for every uploader: the 18+ notice, the service agreement and the
 privacy policy. They belong to the chat; the website itself has no such notice."""
+import re
+
+from app import chat_terms
 from test_companion_look import LookHarness
 from test_page_admin import ADMIN
 
@@ -19,7 +22,7 @@ class ChatTermsTests(LookHarness):
         self.assertIn("聊天", terms["title"])
         self.assertIn("18", terms["title"])
         self.assertIn("违法", terms["text"])
-        for name, words in (("agreement", ("AI", "18", "不退款", "违法", "客服")), ("privacy", ("保存", "模型服务商", "删除", "邮箱"))):
+        for name, words in (("agreement", ("AI", "18", "违法", "客服")), ("privacy", ("保存", "模型服务商", "删除", "邮箱"))):
             for word in words:
                 self.assertIn(word, terms[name])
         self.assertEqual(self.call("PUT", "/api/companion/terms", terms).status_code, 200)   # usable as it stands
@@ -45,6 +48,90 @@ class ChatTermsTests(LookHarness):
                 refused = self.save(**{field: "欢迎"})
                 self.assertEqual(refused.status_code, 422)
                 self.assertIn("18", refused.json()["detail"])
+
+    # ---- wording a lawyer may correct
+    def test_every_word_about_paying_age_and_safety_can_be_changed_and_reaches_the_chat(self):
+        words = {"pack_fine": "单次付款", "pay_scope": "仅限{名字}", "pay_once": "付一次", "pay_help": "七天内可申请退款", "pay_after": "去支付宝付款", "keep_order": "请保存订单号",
+                 "none_left": "没有了", "clear_warning": "清空就没了", "underage": "未成年人不能使用", "rest": "休息一下", "crisis_title": "你还好吗", "crisis_text": "请联系家人", "crisis_fine": "随时可以拨打",
+                 "label": "人工智能，不是本人", "choose_label": "全部是 AI", "memory_note": "可以删除", "consent": "继续即同意"}
+        self.assertEqual(self.save(**words).status_code, 200)
+        self.finish_setup()
+        self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
+        shown = self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["terms"]
+        self.assertEqual({name: shown[name] for name in words}, words)
+
+    def test_whatever_is_written_she_is_still_called_an_ai(self):
+        for name in ("label", "choose_label"):
+            with self.subTest(name=name):
+                refused = self.save(**{name: "本人在线"})
+                self.assertEqual(refused.status_code, 422)
+                self.assertIn("AI", refused.json()["detail"])
+
+    def version(self):
+        return self.rows("SELECT updated_at FROM chat_terms")[0]["updated_at"]
+
+    def test_only_a_change_to_what_was_agreed_asks_everyone_again(self):
+        self.save()
+        first = self.version()
+        self.save()
+        self.save(pack_fine="付一次 · 七天内可退")
+        self.assertEqual(self.version(), first)
+        self.save(privacy=self.terms()["privacy"] + "\n新的一条")
+        self.assertGreater(self.version(), first)
+
+    def test_every_version_that_was_agreed_to_can_be_read_later(self):
+        self.save(agreement="第一版协议")
+        self.save(agreement="第二版协议")
+        kept = [(r["version"], r["content_json"]) for r in self.rows("SELECT version,content_json FROM chat_terms_versions ORDER BY version")]
+        self.assertEqual((len(kept), len({v for v, _ in kept}), kept[-1][0]), (2, 2, self.version()))
+        self.assertIn("第一版协议", kept[0][1])
+
+    def test_terms_agreed_to_before_versions_were_kept_are_not_lost_either(self):
+        self.save(agreement="很早的协议")
+        first = self.version()
+        self.execute("DELETE FROM chat_terms_versions")
+        self.save(agreement="新的协议")
+        kept = {r["version"]: r["content_json"] for r in self.rows("SELECT version,content_json FROM chat_terms_versions")}
+        self.assertEqual(len(kept), 2)
+        self.assertIn("很早的协议", kept[first])
+
+    NEVER = re.compile("不退|退款|一直有效")
+
+    def test_nothing_the_site_says_by_itself_refuses_refunds_or_promises_access_for_ever(self):
+        """Decided by the owner on 2026-12-27: someone with a problem is led to customer service."""
+        self.assertNotRegex(str(self.terms()) + str(self.look()) + str(self.companion()["intro"]), self.NEVER)
+        for name in ("pay_help", "pack_fine", "agreement"):
+            self.assertIn("客服", self.terms()[name])
+        for script in ("companion_chat.js", "companion_look.js", "companion_chat.html"):
+            self.assertNotRegex(self.other_client().get("/assets/" + script).text, self.NEVER)
+
+    def test_a_saved_agreement_that_still_says_so_is_pointed_out_and_corrected_with_one_save(self):
+        self.finish_setup()
+        old = chat_terms.AGREEMENT.replace(chat_terms.PAYING, chat_terms.NO_REFUND_PAYING)
+        self.execute("UPDATE chat_terms SET content_json=json_set(content_json,'$.agreement',?)", (old,))
+        advice = lambda: " ".join(self.companion()["advice"])
+        self.assertIn("不退款", advice())
+        self.assertEqual([i["id"] for i in self.companion()["ready"] if not i["done"]], [])   # nobody is closed because of it
+        self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
+        shown = lambda: self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["terms"]["agreement"]
+        self.assertEqual(shown(), old)            # what fans agreed to does not change behind their backs
+        offered = self.terms()
+        self.assertNotRegex(offered["agreement"], self.NEVER)
+        self.call("PUT", "/api/companion/terms", offered)
+        self.assertNotRegex(shown() + advice(), self.NEVER)
+
+    def test_a_phrase_is_found_wherever_a_fan_can_read_it(self):
+        self.save_persona("beta-collection")
+        self.save()
+        self.call("PUT", "/api/companion/intro?slug=beta-collection", {**self.companion("beta-collection")["intro"], "note": "有事请联系客服哦"})
+        found = self.call("POST", "/api/companion/terms/find", {"q": "联系客服"}).json()["places"]
+        labels = [(p["who"], p["where"]) for p in found]
+        for place in ((None, "协议：服务协议"), (None, "回复用完：套餐下面的小字"), (None, "付款窗口：价格下面")):
+            self.assertIn(place, labels)
+        self.assertTrue(any(who and "第四条" in where for who, where in labels))
+        self.assertTrue(any(who and "详情页" in where for who, where in labels))
+        self.assertTrue(all("联系客服" in p["text"] for p in found))
+        self.assertEqual(self.call("POST", "/api/companion/terms/find", {"q": "没有这个词"}).json()["places"], [])
 
     def test_only_an_admin_with_csrf_can_change_it(self):
         self.assertEqual(self.other_client().get(ADMIN + "/api/companion/terms").status_code, 401)

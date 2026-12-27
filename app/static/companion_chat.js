@@ -27,12 +27,11 @@
   const herPage = `/c/${slug}`;
   const media = (id, size = 'display') => `${FANS ? '/api/companion/media' : BASE + '/api/page-media'}/${encodeURIComponent(id)}?size=${size}`;
   const mine = tail => `/api/companion/fans/${s.fan}${tail}`;
-  const UNDERAGE = '这个聊天只对成年人开放，我们就聊到这里吧。有烦心事的话，可以找爸爸妈妈或老师说说。';
   /** What the server knows about this fan replaces what the page thought. */
   function learn(state) {
     if (FANS) s.agreed = state.agreed;   // kept by the site, with the time
     Object.assign(s, {talk: state.messages, left: state.left, unlocked: state.unlocked, unlock: state.unlock, trial: state.trial_rounds, packs: state.packs, memories: state.memories || [], greetings: Boolean(state.fan.greetings), simulated: state.simulated, order: state.order?.status === 'pending' ? state.order : null});
-    if (state.fan.underage) Object.assign(s, {closed: UNDERAGE, minor: true});
+    if (state.fan.underage) Object.assign(s, {closed: s.terms.underage, minor: true});
   }
 
   // ---- drawing ----
@@ -70,11 +69,9 @@
     `<button type="button" data-do="${name}" ${name === 'retry' ? '' : `aria-pressed="${m.vote === name}"`}><span>${L.icon(name === 'retry' ? 'redo' : name, 15)}${label}</span></button>`).join('')}</div>`;
   function offer() {
     if (!s.unlocked) return `<section class="ap-packs" aria-label="解锁"><p><b>试聊结束了。</b>解锁${esc(s.name)}，接着刚才的话聊。</p><button class="ac-main" type="button" data-do="unlock">${esc(L.price(s.unlock))}，含 ${s.unlock?.replies ?? 0} 条回复</button></section>`;
-    if (!s.packs.length) return `<section class="ap-packs"><p>回复用完了。\n之前的聊天还在，可以复制或清空。</p><footer>${support}</footer></section>`;
+    if (!s.packs.length) return `<section class="ap-packs"><p>${esc(s.terms.none_left)}</p><footer>${support}</footer></section>`;
     const head = s.cancelled ? (s.simulated ? '还没有付款，也没有扣款。' : '还没有收到付款。如果已经付了，稍等会自动到账，不用重复付。') + '\n想继续聊的话，可以购买回复：' : s.look.texts.ended;
-    return `<section class="ap-packs" aria-label="购买回复"><p>${esc(head)}</p><div>${s.packs.map((p, i) =>
-      `<button type="button" data-pack="${i}"><b>${p.replies} 条</b>¥${yuan(p.price_cents)}</button>`).join('')}</div>
-      <footer><span>付一次，不会自动续费 · 不退款${s.simulated ? '<br>预览：模拟购买，不会扣款' : ''}</span>${support}</footer></section>`;
+    return L.offer(head, s.packs, s.terms, support, s.simulated ? '<br>预览：模拟购买，不会扣款' : '');
   }
   function sheet(title, body, close = 'close') {
     el('sheet').hidden = !title;
@@ -131,7 +128,7 @@
       if ('left' in result) s.left = result.left;
       if (result.guard === 'trial') { giveBack(); s.note = '回复已经用完，这条没有发送。'; return; }
       if (result.guard === 'crisis') { s.talk = before; s.help = true; return; }
-      if (result.guard === 'minor') { Object.assign(s, {closed: result.reply, minor: true}); return; }
+      if (result.guard === 'minor') { Object.assign(s, {closed: s.terms.underage, minor: true}); return; }
       s.talk = [...s.talk, {role: 'assistant', content: result.reply, id: result.id}];
     });
   }
@@ -161,7 +158,7 @@
     const {chooser, cards} = await api(`/api/companion/choose?slug=${encodeURIComponent(slug)}`, 'POST');
     s.choosing = chooser.on && cards.length > 1;
     if (!s.choosing) return meet(slug);
-    el('choose').innerHTML = L.chooser(chooser, cards, media);
+    el('choose').innerHTML = L.chooser({...chooser, label: s.terms.choose_label}, cards, media);
     L.aim(el('choose'));
     el('detail').hidden = el('chat').hidden = true;
     el('choose').hidden = false;
@@ -189,7 +186,7 @@
   const hideAll = () => { for (const id of ['choose', 'detail', 'chat', 'gate']) el(id).hidden = true; };
   async function talk() {
     sheet('');
-    if (!s.resting) { s.resting = true; setInterval(() => { s.talk = [...s.talk, {rest: '你在和 AI 聊天，已经两个小时了，休息一下吧。'}]; draw(); }, REST); }
+    if (!s.resting) { s.resting = true; setInterval(() => { s.talk = [...s.talk, {rest: s.terms.rest}]; draw(); }, REST); }
     el('leave').innerHTML = L.icon(s.choosing ? 'back' : 'close', 22);
     el('leave').ariaLabel = s.choosing ? '返回选人' : '关闭聊天';
     el('chat').hidden = false;
@@ -211,17 +208,16 @@
     ${row('greetings', 'bell', '主动问候', '<i class="ap-switch"></i>', `role="switch" aria-checked="${s.greetings}"`)}${row('copy', 'copy', '复制聊天', '')}
     ${row('ask-clear', 'trash', '清空聊天', '', 'class="is-risky"')}${row('about', 'info', '关于 AI 分身')}${row('agreement', 'book', '服务协议')}${row('privacy', 'book', '隐私政策')}${row('support', 'chat', '联系客服')}</div>`);
   const listMemories = () => sheet('AI 记得的事', s.memories.length ? `<ul class="ap-rows">${s.memories.map(m => `<li><span>${esc(m.text)}</span><button type="button" data-do="forget" data-id="${m.id}" aria-label="删除：${esc(m.text)}">${L.icon('trash')}</button></li>`).join('')}</ul>
-    <p class="ap-fine">删除后，她不会再提起。健康、证件、住址和钱的事不会被记下。</p>` : '<p>还没有。聊到爱好、宠物、近况时会记下。</p>');
+    <p class="ap-fine">${esc(s.terms.memory_note)}</p>` : '<p>还没有。聊到爱好、宠物、近况时会记下。</p>');
   /** The site writes down what it learnt only after a reply, so ask again. */
   async function memories() { s.memories = (await api(mine(''))).memories || []; listMemories(); }
   function pay() {
     const {kind, replies, price_cents} = s.pack, unlocking = kind === 'unlock';
-    sheet(unlocking ? `解锁${s.name}` : `购买 ${replies} 条回复`, `<p>${unlocking ? `含 ${replies} 条回复，` : ''}只能和${esc(s.name)}的 AI 分身聊，不含微信和付费动态。</p>
-      <div class="ap-price"><b><small>¥</small>${yuan(price_cents)}</b><span>一次付清<br><strong>付款后不退款，请确认后再购买。</strong></span></div>
+    sheet(unlocking ? `解锁${s.name}` : `购买 ${replies} 条回复`, `${L.conditions(s.pack, s.name, s.terms)}
       <label class="ap-email">邮箱（选填）<input id="email" type="email" inputmode="email" autocomplete="email" maxlength="254" value="${esc(s.email)}" placeholder="方便以后找回这笔订单"></label>
       <p class="ap-fine">支付方式</p><div class="ap-method">支付宝</div>
       <button class="ac-main" type="button" data-do="pay">去支付宝付款 ¥${yuan(price_cents)}</button>
-      <p class="ap-fine">${s.simulated ? '预览：模拟购买，不会打开支付宝，也不会扣款。' : '将在新页面打开支付宝，付款完成后自动到账。'}</p>${support}`, 'cancel');
+      <p class="ap-fine">${s.simulated ? '预览：模拟购买，不会打开支付宝，也不会扣款。' : esc(s.terms.pay_after)}</p>${support}`, 'cancel');
   }
   /** The same pack again keeps its purchase id: an earlier try may have gone through unseen. */
   function choose(pack) { if (JSON.stringify(pack) !== JSON.stringify(s.pack)) Object.assign(s, {pack, purchase: ''}); }
@@ -236,10 +232,10 @@
   }
   /** There is no account to log in to, so the order number is the buyer's only proof. Said before Alipay and after. */
   const keep = order => `<div class="ap-order"><span>订单号<b>${esc(order.reference)}</b></span><button type="button" data-do="copy-order">复制订单号</button></div>
-    <p class="ap-keep"><b>请截图保存，或复制订单号。</b>本站没有账号，换手机或清除浏览器后，需要凭订单号${s.email ? '或你留的邮箱' : ''}联系客服找回。</p>`;
+    <p class="ap-keep">${esc(s.terms.keep_order)}</p>`;
   const waiting = () => sheet('正在等待付款确认', s.simulated ? `<p>正式环境里，这时会打开支付宝。</p>
     <button class="ac-main" type="button" data-do="paid">模拟：我已完成付款</button><button class="ac-quiet" type="button" data-do="cancel">模拟：没有付款</button>${support}`
-    : `<p>在支付宝完成付款后，这里会自动更新，不用重复支付。</p><div class="ap-price"><b><small>¥</small>${yuan(s.order.amount_cents)}</b><span>${s.order.kind === 'unlock' ? `解锁${esc(s.name)}，含 ` : ''}${s.order.replies} 条回复<br>一次付清</span></div>${keep(s.order)}
+    : `<p>在支付宝完成付款后，这里会自动更新，不用重复支付。</p><div class="ap-price"><b><small>¥</small>${yuan(s.order.amount_cents)}</b><span>${s.order.kind === 'unlock' ? `解锁${esc(s.name)}，含 ` : ''}${s.order.replies} 条回复<br>${esc(s.terms.pay_once)}</span></div>${keep(s.order)}
     <button class="ac-main" type="button" data-do="check">我已完成付款，刷新状态</button><button class="ac-quiet" type="button" data-do="reopen">重新打开支付宝</button>${support}`, 'cancel');
   function placeOrder() {
     // One id per purchase, kept until it succeeds, so trying again after a lost connection cannot buy twice.
@@ -314,7 +310,7 @@
     'copy-order': async () => {
       try { await navigator.clipboard.writeText(s.order?.reference || s.receipt); toast('订单号已复制'); } catch { toast('这个浏览器不允许复制，请截图保存'); }
     },
-    'ask-clear': () => sheet('清空全部聊天？', '<p>清空后不能恢复。已经用掉的回复不会退回，没用完的还在。</p><button class="ac-dark" type="button" data-do="clear">清空</button><button class="ac-quiet" type="button" data-do="close">取消</button>'),
+    'ask-clear': () => sheet('清空全部聊天？', `<p>${esc(s.terms.clear_warning)}</p><button class="ac-dark" type="button" data-do="clear">清空</button><button class="ac-quiet" type="button" data-do="close">取消</button>`),
     clear: async () => {
       sheet('');
       await busy(async () => { await api(mine('/messages'), 'DELETE'); learn(await api(mine('/open'), 'POST')); toast('聊天已清空'); });
@@ -372,6 +368,7 @@
     el('gateTitle').textContent = texts.title;
     el('gateLines').innerHTML = texts.lines.filter(line => shown.trial_rounds || !line.includes('{免费条数}')).map(line => `<li>${L.words(line, shown.trial_rounds)}</li>`).join('');
     el('agree').textContent = texts.button;
+    for (const [id, name] of [['consent', 'consent'], ['label', 'label'], ['crisisTitle', 'crisis_title'], ['crisisText', 'crisis_text'], ['crisisFine', 'crisis_fine']]) el(id).textContent = shown.terms[name];
     Object.assign(el('text'), {placeholder: texts.placeholder, value: ''});
     el('name').textContent = shown.name;
     el('face').innerHTML = L.face(shown.name, shown.avatar, id => media(id, 'avatar'));

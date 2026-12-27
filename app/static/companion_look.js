@@ -67,7 +67,7 @@ window.PDLook = (() => {
     ${c.picture ? `<img class="ac-person-far" src="${esc(media(c.picture))}" alt="">` : ''}<span class="ac-person-face">${portrait(c.picture, c.y, media, c.name)}</span>
     <span class="ac-person-words"><strong>${esc(c.name)}</strong><small>${esc(c.line)}</small><span class="ac-tags">${c.tags.map(tag => `<i>${esc(tag)}</i>`).join('')}</span>
       <em class="${c.unlocked ? 'is-open' : ''}">${icon(c.unlocked ? 'chat' : 'lock', 14)}${c.unlocked ? '已解锁 · ' + rest(c.left) : price(c.unlock)}</em></span></button>`;
-  const chooser = ({title, text}, cards, media, live = true) => `<header class="ac-choose-head"><p>都是 AI 分身，不是本人</p><button type="button" ${live ? 'data-do="quit"' : 'tabindex="-1"'} aria-label="关闭">${icon('close', 21)}</button></header>
+  const chooser = ({title, text, label}, cards, media, live = true) => `<header class="ac-choose-head"><p>${esc(label || '都是 AI 分身，不是本人')}</p><button type="button" ${live ? 'data-do="quit"' : 'tabindex="-1"'} aria-label="关闭">${icon('close', 21)}</button></header>
     <div class="ac-choose-words"><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="ac-people">${cards.map(c => card(c, media, live)).join('')}</div>`;
   /** Her introduction. `at`: where this fan stands with her: {unlocked, left, unlock, trial, talked}.
    * `mode`: true = for a fan; false = a picture of it; 'edit' = the portal's editor, where the texts are typed on the page. */
@@ -79,7 +79,7 @@ window.PDLook = (() => {
     const main = editing ? `<div class="ac-main ac-priced">¥${text('span', 'price', fee, '填价格')} ${text('span', 'button', intro.button, '按钮文字')}</div>`
       : `<button class="ac-main" type="button" ${act('unlock')}>${esc(price(unlock, intro.button))}</button>`;
     const foot = at.unlocked ? `<p>已解锁 · ${rest(at.left)}</p><button class="ac-main" type="button" ${act('talk')}>继续聊天</button>`
-      : `<p>${editing || unlock?.price_cents ? '一次解锁，一直有效' : '解锁后就能聊天'} · 含 ${editing ? text('span', 'replies', unlock?.replies ?? '', '几条') : unlock?.replies ?? 0} 条回复</p>${main}
+      : `<p>${editing || unlock?.price_cents ? '' : '解锁后就能聊天 · '}含 ${editing ? text('span', 'replies', unlock?.replies ?? '', '几条') : unlock?.replies ?? 0} 条回复</p>${main}
         ${at.left ? `<button class="ac-quiet" type="button" ${act('talk')}>先免费聊 ${at.left} 条</button>` : at.talked ? `<button class="ac-quiet" type="button" ${act('talk')}>看之前的聊天</button>` : ''}`;
     const tool = (what, label, more = '') => `<button type="button" data-intro="${what}" ${more}>${label}</button>`;
     /** Under her summary: a sample chat, or what the admin put in its place. */
@@ -104,11 +104,19 @@ window.PDLook = (() => {
       <footer>${foot}</footer></div>`;
   }
 
+  // ---- where money is asked for: the same markup on the page and beside the portal's form ----
+  /** The packs, offered when nothing is left. `extra` stands after the small print, e.g. customer service. */
+  const offer = (head, packs, words, extra = '', more = '') => `<section class="ap-packs" aria-label="购买回复"><p>${esc(head)}</p><div>${packs.map((p, i) =>
+      `<button type="button" data-pack="${i}"><b>${p.replies} 条</b>¥${yuan(p.price_cents)}</button>`).join('')}</div><footer><span>${esc(words.pack_fine)}${more}</span>${extra}</footer></section>`;
+  /** What is bought and on which conditions, above the button that pays. */
+  const conditions = ({kind, replies, price_cents}, name, words) => `<p>${kind === 'unlock' ? `含 ${replies} 条回复。` : ''}${esc(words.pay_scope.replaceAll('{名字}', name))}</p>
+      <div class="ap-price"><b><small>¥</small>${yuan(price_cents)}</b><span>${esc(words.pay_once)}<br><strong>${esc(words.pay_help)}</strong></span></div>`;
+
   /** The 18+ notice in front of the chat, and what someone under 18 sees instead of it. */
   const mark = '<p class="ac-18" aria-hidden="true">18<i>+</i></p>';
   const question = t => `<div class="ac-card">${mark}<h2>${esc(t.title)}</h2><p>${esc(t.text)}</p>
     <button class="ac-main" type="button" data-do="adult">${esc(t.enter)}</button><button class="ac-line" type="button" data-do="minor">${esc(t.leave)}</button></div>`;
   const farewell = t => `<div class="ac-card">${mark}<h2>${esc(t.farewell)}</h2><button class="ac-line" type="button" data-do="minor">返回主页</button></div>`;
 
-  return {aim, card, chooser, detail, price, question, farewell, icon, picture, paint, box, place, face, words, style};
+  return {offer, conditions, aim, card, chooser, detail, price, question, farewell, icon, picture, paint, box, place, face, words, style};
 })();
