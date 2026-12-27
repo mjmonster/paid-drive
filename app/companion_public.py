@@ -168,7 +168,8 @@ def register(application, *, site, check_csrf, send_picture):
             allowed = False
             if collection and site.open_to_fans(con, collection):
                 page, look = pages.load(con, collection), looks.load(con, collection["id"])
-                allowed = media_id in {page["profile"].get("avatar"), page["cover"].get("image"), intros.load(con, collection["id"], page)["media"],
+                intro = intros.load(con, collection["id"], page)
+                allowed = media_id in {page["profile"].get("avatar"), page["cover"].get("image"), intro["media"], intro["picture"] if intro["show"] == "picture" else None,
                                        *(look[part]["media"] for part in ("background", "box") if look[part]["source"] == "upload")}
         if not allowed:
             raise HTTPException(404, "未找到这张图片。")

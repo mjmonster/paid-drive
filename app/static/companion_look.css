@@ -134,3 +134,6 @@
 .ap-follow{position:fixed;inset:0;z-index:20;max-width:430px;margin:0 auto;pointer-events:none}
 .ap-follow>*{pointer-events:auto}
 a.ac-box-open{display:block;text-decoration:none}
+.ac-priced{display:flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box}
+.ac-detail-note{margin-top:0;white-space:pre-line}
+.ac-detail-picture{display:block;width:100%;max-height:480px;object-fit:cover;border-radius:16px}

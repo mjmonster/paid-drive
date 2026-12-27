@@ -110,13 +110,32 @@ class IntroTests(ChooseHarness):
 
     def test_what_makes_no_sense_or_is_not_hers_is_refused(self):
         theirs = self.picture("beta-collection")
-        for change in ({"line": ""}, {"line": "长" * 21}, {"tags": []}, {"tags": ["一", "二", "三", "四", "五", "六"]}, {"tags": ["同", "同"]}, {"bio": "长" * 121}, {"talk": ["只有一句"]},
+        for change in ({"line": ""}, {"line": "长" * 21}, {"tags": []}, {"tags": ["一", "二", "三", "四", "五", "六"]}, {"tags": ["同", "同"]}, {"bio": "长" * 121}, {"chat": []}, {"chat": [{"me": True, "text": ""}]}, {"chat": [{"me": True, "text": "长" * 41}]}, {"chat": [{"me": True, "text": "一"}] * 7}, {"heading": ""}, {"show": "video"}, {"show": "picture"}, {"note": "长" * 201}, {"show": "picture", "picture": theirs},
                        {"media": theirs}, {"y": 101}, {"button": "长" * 7}, {"bio": "加微信号 abc12345"}, {"line": "我就是本人"}):
             with self.subTest(change=change):
                 self.assertEqual(self.write(**change).status_code, 422)
 
+    def test_the_sample_chat_can_be_any_few_messages_or_something_else(self):
+        chat = [{"me": False, "text": "你先说"}, {"me": False, "text": "我听着呢"}]
+        self.assertEqual(self.write(heading="先听听她怎么说", chat=chat).status_code, 200)
+        intro = self.companion()["intro"]
+        self.assertEqual((intro["show"], intro["heading"], intro["chat"]), ("chat", "先听听她怎么说", chat))
+        picture = self.picture()
+        for change in ({"show": "text", "note": "晚上十点后\n聊得最久。"}, {"show": "picture", "picture": picture}, {"show": "none"}):
+            self.assertEqual(self.write(**change).status_code, 200)
+            self.assertEqual(self.companion()["intro"]["show"], change["show"])
+        self.assertEqual(self.companion()["intro"]["note"], "晚上十点后\n聊得最久。")   # kept while something else is shown
+
+    def test_three_messages_saved_before_are_still_there(self):
+        self.write()
+        self.execute("UPDATE personas SET intro_json=?", ('{"media": null, "y": 40, "line": "旧的", "tags": ["一"], "bio": "旧简介", "talk": ["甲", "乙", "丙"], "button": "解锁"}',))
+        intro = self.companion()["intro"]
+        self.assertEqual(intro["chat"], [{"me": True, "text": "甲"}, {"me": False, "text": "乙"}, {"me": True, "text": "丙"}])
+        self.assertNotIn("talk", intro)
+        self.assertEqual(self.write().status_code, 200)
+
     def test_nothing_may_make_her_sound_underage(self):
-        for change in ({"bio": "放学路上看到一只猫"}, {"tags": ["高中生"]}, {"line": "软萌萝莉"}):
+        for change in ({"bio": "放学路上看到一只猫"}, {"tags": ["高中生"]}, {"line": "软萌萝莉"}, {"note": "还在上高中"}, {"heading": "放学后聊"}, {"chat": [{"me": False, "text": "刚放学"}]}):
             with self.subTest(change=change):
                 refused = self.write(**change)
                 self.assertEqual(refused.status_code, 422)

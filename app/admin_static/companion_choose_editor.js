@@ -8,79 +8,146 @@
   const phone = id => `<div class="lk-phone"><div class="lk-screen lk-dark" id="${id}" inert></div></div><p class="stats-note">用的是左边还没保存的内容</p>`;
   const foot = state => `<p class="lk-save"><button class="btn btn-primary" type="submit">保存</button><span class="stats-note">${state}</span></p>`;
 
+  /** Her introduction is typed on the page itself, like the profile page in editor.js: click a text, change it, save. */
   window.PDIntroEditor = (() => {
-    const s = {root: null, ctx: null, about: null, intro: null, unlocked: false};
+    const s = {root: null, ctx: null, about: null, intro: null, money: null, unlocked: false, saving: false};
     const drafts = new Map();   // slug -> unsaved, so another tab or uploader does not lose it
-    const field = (name, label, value, longest, help = '', rows = 0) => `<label>${label}${help ? `<small>${help}</small>` : ''}${rows
-      ? `<textarea name="${name}" rows="${rows}" maxlength="${longest}">${esc(value)}</textarea>` : `<input name="${name}" type="text" maxlength="${longest}" value="${esc(value)}">`}</label>`;
+    const TEXTS = {line: ['一句话介绍', 20], bio: ['简介', 120], button: ['解锁按钮', 6], tags: ['标签', 10], chat: ['聊天示例', 40], heading: ['小标题', 20], note: ['文字', 200]};   // as in app/companion_intro.py
+    const moneyOf = ({unlock_cents, unlock_replies}) => ({unlock_cents, unlock_replies});
+    const fee = cents => cents == null ? '' : String(cents / 100);
 
     function open(root, ctx, about) {
-      Object.assign(s, {root, ctx, about, intro: drafts.get(ctx.slug) || structuredClone(about.intro)});
+      const draft = drafts.get(ctx.slug);
+      Object.assign(s, {root, ctx, about, intro: draft?.intro || structuredClone(about.intro), money: draft?.money || moneyOf(about.tuning)});
       draw();
     }
     function draw() {
-      const {intro, about} = s, picture = intro.media || about.avatar;
-      s.root.innerHTML = `<div class="lk"><form id="introForm" class="cp-settings"><h2 class="stats-title">详情页 <small>只对这位UP主</small></h2><p class="stats-note">粉丝选了她以后、解锁之前看到的介绍。</p>
+      const {intro, about} = s;
+      s.root.innerHTML = `<div class="in"><div class="in-bar"><div><h2 class="stats-title">详情页 <small>只对这位UP主</small></h2><p class="stats-note" id="introState"></p></div>
+          <button type="button" class="tool-link" data-intro="view">${s.unlocked ? '看还没解锁' : '看已解锁'}</button><button type="button" class="tool-link" data-intro="reset">恢复草稿</button>
+          <button type="button" class="btn btn-primary" data-intro="save">保存</button></div>
         ${about.saved ? '' : '<p class="lk-warn">下面已经用她的主页写好一份草稿。看过并保存一次，才能打开她的 AI 分身。</p>'}
-        <fieldset><legend>大图</legend><small>${intro.media ? '正在用上传的图片。' : '现在跟着主页头像。'}至少 780 像素宽才清楚</small>
-          ${picture ? '' : '<p class="stats-note">还没有头像，先用名字代替。</p>'}<label class="btn btn-ghost lk-file">上传图片<input type="file" id="introFile" accept="image/png,image/jpeg,image/webp,image/gif"></label>
-          ${intro.media ? '<button type="button" class="tool-link" data-intro="avatar">改回头像</button>' : ''}
-          <label class="lk-range"><span>上下位置</span><input name="y" type="range" min="0" max="100" value="${intro.y}"><output>${intro.y}%</output></label></fieldset>
-        ${field('line', '一句话介绍', intro.line, 20, '选人页的卡片上也用这句，11 个字以内只占一行')}
-        ${field('tags', '标签', intro.tags.join('，'), 60, '用逗号分开，最多 5 个，每个最多 10 个字。卡片上只显示前 2 个')}
-        ${field('bio', '简介', intro.bio, 120, '她是什么样的人，适合聊什么', 4)}
-        <fieldset><legend>聊天示例</legend><small>让粉丝解锁前知道她怎么说话。写成她平时的语气</small>${['粉丝', '她', '粉丝'].map((who, i) => field('talk.' + i, who, intro.talk[i], 40)).join('')}</fieldset>
-        ${field('button', '解锁按钮', intro.button, 6, '价格会自动写在前面')}
-        ${foot(drafts.has(s.ctx.slug) ? '有未保存的修改。' : '')}<p><button class="tool-link" type="button" data-intro="reset">恢复草稿</button></p></form>
-        <div class="lk-side"><p class="lk-seen"><button type="button" class="tool-link" data-intro="locked">看还没解锁</button><button type="button" class="tool-link" data-intro="open">看已解锁</button></p>${phone('introScreen')}</div></div>`;
-      preview();
+        <p class="stats-note">点文字直接修改，包括价格和回复条数。名字在「编辑」里改。选人页的卡片也用这句介绍和前 2 个标签。</p>
+        <div class="in-phone editing"><div id="introPage"></div>
+          <div class="in-picture"><label class="lk-file">${intro.media || about.avatar ? '换图' : '上传图片'}<input type="file" id="introFile" aria-label="上传大图" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+            ${intro.media ? '<button type="button" data-intro="avatar">用头像</button>' : ''}<label>上下<input id="introY" type="range" min="0" max="100" value="${intro.y}" aria-label="图片上下位置"></label></div></div></div>`;
+      page();
+      note();
     }
-    function preview() {
-      const {intro, about, unlocked} = s, {tuning} = about;
-      el('introScreen').innerHTML = L.detail({name: about.name, avatar: about.avatar, intro}, {unlocked, left: unlocked ? 12 : tuning.trial_rounds, unlock: {replies: tuning.unlock_replies, price_cents: tuning.unlock_cents ?? 990}}, s.ctx.media, false);
-      L.aim(el('introScreen'));
+    function page() {
+      const {intro, about, money, unlocked} = s;
+      el('introPage').innerHTML = L.detail({name: about.name, avatar: about.avatar, intro}, {unlocked, left: unlocked ? 12 : about.tuning.trial_rounds, unlock: {replies: money.unlock_replies, price_cents: money.unlock_cents}}, s.ctx.media, 'edit');
+      L.aim(el('introPage'));
     }
-    const changed = () => { drafts.set(s.ctx.slug, s.intro); };
+    const note = (text = drafts.has(s.ctx.slug) ? '有未保存的修改。' : '') => { const at = el('introState'); if (at) at.textContent = text; };
+    const changed = () => { drafts.set(s.ctx.slug, {intro: s.intro, money: s.money}); note(); };
+    const typed = field => field.dataset.introField === 'note' ? field.innerText.replace(/\n{3,}/g, '\n\n').trim() : field.innerText.replace(/\s+/g, ' ').trim();   // only the free text has lines
+    const limit = name => TEXTS[name.split('.')[0]];
+    const put = (name, value) => { const [key, n] = name.split('.'); if (n === undefined) s.intro[key] = value; else if (key === 'chat') s.intro.chat[Number(n)].text = value; else s.intro[key][Number(n)] = value; };
+
+    /** A price or a number is read when the field is left. What makes no sense is put back, and an empty price is not a free one. */
+    function putMoney(field) {
+      const name = field.dataset.introField, raw = field.innerText.replace(/[¥,\s]/g, ''), number = Number(raw);
+      const [key, value, right, says] = name === 'price' ? ['unlock_cents', Math.round(number * 100), number >= 0 && number <= 1000, '解锁费请填 0 到 1000。不想收费就填 0。'] : ['unlock_replies', number, Number.isInteger(number) && number >= 1 && number <= 1000, '回复条数请填 1 到 1000。'];
+      if (!raw || !right) { if (raw || s.money[key] != null) s.ctx.toast(says, true); }
+      else if (value !== s.money[key]) { s.money[key] = value; changed(); }
+      field.textContent = name === 'price' ? fee(s.money.unlock_cents) : String(s.money.unlock_replies);
+    }
+    /** The first thing that keeps it from being saved, by the name the admin knows it by. */
+    function wrong() {
+      for (const [name, value] of [['line', s.intro.line], ...s.intro.tags.map(tag => ['tags', tag]), ['bio', s.intro.bio], ...(s.intro.show === 'none' ? [] : [['heading', s.intro.heading]]),
+        ...(s.intro.show === 'chat' ? s.intro.chat.map(said => ['chat', said.text]) : s.intro.show === 'text' ? [['note', s.intro.note]] : []), ['button', s.intro.button]]) {
+        const [label, most] = TEXTS[name], length = [...value].length;
+        if (!length) return `「${label}」还没有填。`;
+        if (length > most) return `「${label}」最多 ${most} 个字，现在 ${length} 个。`;
+      }
+      if (s.intro.show === 'picture' && !s.intro.picture) return '还没有上传要展示的图片。';
+      return s.intro.tags.length ? '' : '至少要有一个标签。';
+    }
+    async function save() {
+      if (s.saving) return;
+      const {ctx, about} = s, problem = wrong();
+      if (problem) { ctx.toast(problem, true); return; }
+      const at = `?slug=${encodeURIComponent(ctx.slug)}`, money = {...s.money}, before = moneyOf(about.tuning);
+      s.saving = true;
+      try {
+        const {intro} = await ctx.api('/api/companion/intro' + at, {method: 'PUT', body: s.intro});
+        Object.assign(about, {intro, saved: true});
+        if (money.unlock_cents != null && (money.unlock_cents !== before.unlock_cents || money.unlock_replies !== before.unlock_replies)) {
+          const {tuning} = await ctx.api('/api/companion/tuning' + at, {method: 'PUT', body: {...about.tuning, ...money}});
+          about.tuning = tuning;
+          about.retuned?.(tuning);
+        }
+        drafts.delete(ctx.slug);
+        if (s.ctx === ctx) { Object.assign(s, {intro: structuredClone(intro), money: moneyOf(about.tuning)}); draw(); }
+        ctx.toast('已保存。');
+        await ctx.saved?.();
+      } catch (error) { ctx.toast(error.message, true); } finally { s.saving = false; }
+    }
+
+    const fieldOf = event => event.target.closest?.('[data-intro-field]');
     document.addEventListener('input', event => {
-      const {target} = event;
-      if (!target.closest('#introForm') || !target.name) return;
-      const {name, value} = target;
-      if (name === 'y') { s.intro.y = Math.round(Number(value)); const shown = target.closest('.lk-range')?.querySelector('output'); if (shown) shown.textContent = value + '%'; }
-      else if (name === 'tags') s.intro.tags = value.split(/[,，、]/).map(tag => tag.trim()).filter(Boolean).slice(0, 5);
-      else if (name.startsWith('talk.')) s.intro.talk[Number(name.slice(5))] = value;
-      else s.intro[name] = value;
+      const slide = event.target.closest('#introY');
+      if (slide) { s.intro.y = Math.round(Number(slide.value)); for (const img of el('introPage').querySelectorAll('[data-y]')) img.dataset.y = s.intro.y; L.aim(el('introPage')); changed(); return; }
+      const field = fieldOf(event), name = field?.dataset.introField;
+      if (!field || !limit(name)) return;   // numbers wait until the field is left
+      const value = typed(field), [label, most] = limit(name), length = [...value].length;
+      put(name, value);
       changed();
-      preview();
+      field.classList.toggle('is-long', length > most);
+      if (length > most) note(`「${label}」最多 ${most} 个字，现在 ${length} 个。`);
+    });
+    document.addEventListener('focusout', event => {
+      const field = fieldOf(event), name = field?.dataset.introField;
+      if (!field) return;
+      if (!limit(name)) { putMoney(field); return; }
+      if (name.startsWith('tags.') && !typed(field)) { s.intro.tags = s.intro.tags.filter(Boolean); changed(); page(); }
+      if (name.startsWith('chat.') && !typed(field) && s.intro.chat.length > 1) { s.intro.chat = s.intro.chat.filter(said => said.text); changed(); page(); }
+    });
+    document.addEventListener('keydown', event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && event.target.closest?.('.in')) { event.preventDefault(); event.target.blur(); save(); return; }
+      const field = fieldOf(event);
+      if (field && event.key === 'Enter' && !event.isComposing && field.dataset.introField !== 'note') { event.preventDefault(); field.blur(); }
+    });
+    // Paste as plain text: formatting from other sites never reaches the page.
+    document.addEventListener('paste', event => {
+      if (!fieldOf(event)) return;
+      event.preventDefault();
+      document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
     });
     document.addEventListener('change', async event => {
-      const [file] = event.target.closest('#introFile')?.files || [];
+      const extra = event.target.closest('#introExtra'), [file] = (extra || event.target.closest('#introFile'))?.files || [];
       if (!file) return;
       const {ctx, intro} = s;
       try {
         ctx.toast('正在上传…');
-        intro.media = await ctx.upload(file);
+        intro[extra ? 'picture' : 'media'] = await ctx.upload(file);
         if (s.ctx === ctx) { changed(); draw(); }
         ctx.toast('图片已上传，保存后生效。');
       } catch (error) { ctx.toast(error.message, true); }
     });
-    document.addEventListener('click', event => {
-      const what = event.target.closest('[data-intro]')?.dataset.intro;
-      if (what === 'avatar') { s.intro.media = null; changed(); draw(); }
-      if (what === 'reset') { s.intro = structuredClone(s.about.usual); changed(); draw(); }
-      if (what === 'locked' || what === 'open') { s.unlocked = what === 'open'; preview(); }
-    });
-    document.addEventListener('submit', async event => {
-      if (!event.target.closest('#introForm')) return;
-      event.preventDefault();
-      const {ctx} = s;
-      try {
-        const got = await ctx.api(`/api/companion/intro?slug=${encodeURIComponent(ctx.slug)}`, {method: 'PUT', body: s.intro});
-        drafts.delete(ctx.slug);
-        if (s.ctx === ctx) { Object.assign(s.about, {intro: got.intro, saved: true}); s.intro = structuredClone(got.intro); draw(); }
-        ctx.toast('已保存。');
-        await ctx.saved?.();
-      } catch (error) { ctx.toast(error.message, true); }
-    });
+    const cursor = name => el('introPage').querySelector(`[data-intro-field="${name}"]`)?.focus();
+    const DO = {
+      /** What was emptied in the part being left gets its usual words back, or it could not be saved and nobody would see why. */
+      show: ({show}) => {
+        const {intro, about: {usual}} = s;
+        if (!intro.note) intro.note = usual.note;
+        if (!intro.heading) intro.heading = usual.heading;
+        intro.chat = intro.chat.filter(said => said.text);
+        if (!intro.chat.length) intro.chat = structuredClone(usual.chat);
+        intro.show = show;
+        changed();
+        page();
+      },
+      say: ({me}) => { s.intro.chat = [...s.intro.chat.filter(said => said.text), {me: Boolean(me), text: ''}]; page(); cursor('chat.' + (s.intro.chat.length - 1)); },
+      side: ({n}) => { const said = s.intro.chat[Number(n)]; said.me = !said.me; changed(); page(); },
+      drop: ({n}) => { s.intro.chat.splice(Number(n), 1); changed(); page(); },
+      save, view: () => { s.unlocked = !s.unlocked; draw(); },
+      avatar: () => { s.intro.media = null; changed(); draw(); },
+      reset: () => { s.intro = structuredClone(s.about.usual); changed(); draw(); },
+      tag: () => { s.intro.tags = [...s.intro.tags.filter(Boolean), '']; page(); cursor('tags.' + (s.intro.tags.length - 1)); },
+    };
+    document.addEventListener('click', event => { const data = event.target.closest('[data-intro]')?.dataset; if (data) return DO[data.intro]?.(data); });
     return {open};
   })();
 

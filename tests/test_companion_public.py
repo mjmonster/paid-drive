@@ -174,6 +174,8 @@ class WhoIsWhoTests(PublicHarness):
         self.call("PUT", "/api/companion/intro?slug=alpha-collection", {**self.companion()["intro"], "media": used})
         get = lambda media: self.fan1.web.get(f"/api/companion/media/{media}").status_code
         self.assertEqual((get(used), get(other), get("nothing")), (200, 404, 404))
+        self.call("PUT", "/api/companion/intro?slug=alpha-collection", {**self.companion()["intro"], "show": "picture", "picture": other})
+        self.assertEqual(get(other), 200)
         self.stage("off")
         self.assertEqual(get(used), 404)
 
