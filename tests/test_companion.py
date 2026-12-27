@@ -6,13 +6,14 @@ reaches a real provider. No customer can reach any of this yet.
 from dataclasses import replace
 from datetime import datetime
 import json
+import re
 import unittest
 from unittest.mock import patch
 
 import httpx
 
 from app import companion_fans as fans
-from app.chat_terms import ChatTerms
+from app.chat_terms import ChatTerms, FIELDS
 from app.companion_intro import Intro
 from app.companion_look import Look, gradients
 from test_creators import CreatorHarness
@@ -1189,7 +1190,7 @@ class CompanionTabTests(CompanionHarness):
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
       await b.load(data.files.render, data.assets + '/companion_look.js', data.dir + '/companion_look_editor.js', data.dir + '/companion_choose_editor.js', data.dir + '/chat_terms_editor.js', data.dir + '/companion_stats.js', data.companion);
-      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {unlock_cents: 1990, unlock_replies: 20, trial_rounds: 0, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, intro: data.intro, usual_intro: data.intro, model: data.model, persona,
+      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {unlock_cents: 1990, unlock_replies: 20, trial_rounds: 0, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, intro: data.intro, usual_intro: data.intro, terms: data.terms, terms_fields: data.termsFields, model: data.model, persona,
         fans: data.fans, look: data.look, usual_look: data.look, gradients: data.gradients, ready: data.checklist});
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
       const server = {
@@ -1266,7 +1267,7 @@ class CompanionTabTests(CompanionHarness):
 
     def tab(self, script, **data):
         return run(self.OPEN + script, companion=str(ROOT / "app/admin_static/companion.js"), assets=str(ROOT / "app/static"), dir=str(ROOT / "app/admin_static"),
-                   look=Look().model_dump(), intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(),
+                   look=Look().model_dump(), intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(), termsFields=FIELDS,
                    checklist=data.pop("checklist", [{"id": "packs", "label": "套餐和价格", "done": True, "part": "tuning"}]),
                    **{"saved": True, "model": "cn-model", "persona": PERSONA, "fields": self.companion()["fields"], "messages": [],
                       "settings": {**self.client.get(ADMIN + "/api/companion/settings").json(), **self.READY},
@@ -1281,17 +1282,48 @@ class CompanionTabTests(CompanionHarness):
         """)
         self.assertEqual(result, ["talk", ["box", True], ["background", True], ["texts", True], ["tuning", True], ["terms", True], ["talk", True]])
 
-    def test_the_18_notice_and_the_agreements_are_edited_together(self):
-        result = self.tab("""
-          await b.click('part', {part: 'terms'});
-          const html = b.find('#cpTermsBox').innerHTML, names = ['title', 'text', 'enter', 'leave', 'farewell', 'agreement', 'privacy'];
-          await submit('termsForm', Object.fromEntries(names.map(name => [name, {value: name + ' 18'}])));
-          return {html, sent: sent.at(-1)};
+    TERMS = """
+      const type = async (name, value) => { const target = {name, value, closest: s => s === '#termsForm' ? target : null}; await b.fire(document, 'input', {target}); };
+      const page = name => b.click('terms-page', {termsPage: name}), html = () => b.find('#cpTermsBox').innerHTML, phone = () => b.find('#termsShown').innerHTML;
+      await b.click('part', {part: 'terms'});
+    """
+
+    def test_the_legal_words_are_split_by_what_the_fan_sees_and_each_page_has_only_its_own(self):
+        pages = self.tab(self.TERMS + "const out = {}; for (const name of [...new Set(data.termsFields.map(f => f.group))]) { await page(name); out[name] = html(); } return out;")
+        self.assertEqual(list(pages), ["18+ 提示", "协议", "付款窗口", "回复用完", "聊天窗口", "安全"])
+        for name, html in pages.items():
+            with self.subTest(page=name):
+                self.assertEqual(sorted(re.findall(r'<(?:textarea|input) name="(\w+)"', html)), sorted(f["name"] for f in FIELDS if f["group"] == name))
+                self.assertIn(f'aria-current="true">{name}', html)
+        self.assertEqual(sorted(f["name"] for f in FIELDS), sorted(ChatTerms.model_fields))   # nothing is left without a place
+
+    def test_what_is_changed_on_several_pages_is_saved_together(self):
+        result = self.tab(self.TERMS + """
+          await page('付款窗口'); await type('pay_help', '七天内可退'); await page('回复用完'); await type('pack_fine', '付一次 · 七天内可退');
+          await page('付款窗口'); const kept = html(); await submit('termsForm', {}); return {kept, sent: sent.at(-1)};
         """)
-        for text in ("所有UP主共用", "服务协议", "隐私政策", "仅供娱乐", "律师"):
-            self.assertIn(text, result["html"])
+        self.assertIn("七天内可退", result["kept"])
         self.assertEqual(result["sent"][0], "PUT /terms")
-        self.assertEqual((result["sent"][1]["title"], result["sent"][1]["privacy"]), ("title 18", "privacy 18"))
+        self.assertEqual(result["sent"][1], {**ChatTerms().model_dump(), "pay_help": "七天内可退", "pack_fine": "付一次 · 七天内可退"})
+
+    def test_the_phone_shows_the_screen_the_page_is_about(self):
+        shown = self.tab(self.TERMS + "const out = {}; for (const name of ['付款窗口', '回复用完', '安全', '聊天窗口', '协议']) { await page(name); out[name] = phone(); } return out;")
+        for name, text in (("付款窗口", "联系客服"), ("回复用完", "不会自动续费"), ("安全", "我们很担心你"), ("聊天窗口", "非本人"), ("协议", "点按钮表示同意")):
+            self.assertIn(text, shown[name])
+
+    def test_a_phrase_leads_to_the_page_and_the_field_where_it_is_changed(self):
+        result = self.tab("""
+          server['POST /terms/find'] = async () => ({places: [{who: null, slug: null, where: '付款窗口：价格下面', text: '…联系客服…', part: 'terms', field: 'pay_help'}, {who: '小<贝>', slug: 'beta', where: '聊天文字：第四条', text: '联系客服', part: 'texts', field: 'texts.lines.3'}]});
+          const search = {elements: {q: {value: ' 联系客服 '}}, closest: s => s === '#cpFind' ? search : null}; await b.fire(document, 'submit', {target: search});
+          const list = b.find('#cpFound').innerHTML, went = {}; b.find('.cp').querySelector = s => ({scrollIntoView() {}, focus() { went.field = s; }, classList: {add() {}}});
+          await b.click('goto', {goto: '0'}); return {box: root.innerHTML, sent: sent.at(-1), list, field: went.field, page: b.find('#cpTermsBox').innerHTML};
+        """)
+        self.assertIn('id="cpFind"', result["box"])
+        self.assertEqual(result["sent"], ["POST /terms/find", {"q": "联系客服"}])
+        for text in ("2 处", "付款窗口：价格下面", "小&lt;贝&gt;", "先切换到"):
+            self.assertIn(text, result["list"])
+        self.assertIn('aria-current="true">付款窗口', result["page"])
+        self.assertIn("pay_help", result["field"])
 
     def test_the_pack_form_suggests_prices_until_some_are_saved(self):
         html = lambda packs: self.tab("server['GET '] = async () => ({...about(data.persona), tuning: {unlock_cents: data.packs.length ? 100 : null, unlock_replies: 20, trial_rounds: 0, context: 20, temperature: 1, packs: data.packs}}); await PDCompanion.open(root, ctx); await b.settle(); return b.find('#cpTuningBox').innerHTML;", packs=packs)

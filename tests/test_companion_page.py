@@ -55,7 +55,7 @@ class PhonePageTests(unittest.TestCase):
     TRIAL_OVER = {"reply": "", "guard": "trial", "id": None, "left": 0, "paid": 0}
 
     def page(self, script, look=None, **data):
-        return run(self.OPEN + script, dir=str(ADMIN_JS), assets=str(ROOT / "app/static"), look=look or LOOK, intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(), **data)
+        return run(self.OPEN + script, dir=str(ADMIN_JS), assets=str(ROOT / "app/static"), look=look or LOOK, intro=Intro().model_dump(), gradients=gradients(), **{"terms": ChatTerms().model_dump(), **data})
 
     # ---- before the chat
     def test_her_page_comes_first_then_her_introduction_the_notice_and_the_chat(self):
@@ -304,7 +304,7 @@ class PhonePageTests(unittest.TestCase):
 
     def test_a_locked_uploader_offers_only_her_fee(self):
         html = self.page("await act('enter'); return el('detail').innerHTML;", **self.LOCKED)
-        for text in ("¥9.9 解锁", "含 20 条回复", "一直有效", "什么都能聊", "好奇心强"):
+        for text in ("¥9.9 解锁", "含 20 条回复", "什么都能聊", "好奇心强"):
             self.assertIn(text, html)
         self.assertNotIn('data-do="talk"', html)
         self.assertNotIn("免费", html)
@@ -318,7 +318,7 @@ class PhonePageTests(unittest.TestCase):
         """, **self.LOCKED)
         self.assertEqual((result["first"][0], result["pay"][0]), (False, True))
         self.assertNotIn("支付宝", result["first"][1])
-        for text in ("解锁小&lt;阿&gt;", "¥</small>9.9", "含 20 条", "不退款", "支付宝"):
+        for text in ("解锁小&lt;阿&gt;", "¥</small>9.9", "含 20 条", "联系客服", "支付宝"):
             self.assertIn(text, result["pay"][1])
         self.assertEqual((result["again"], result["kept"]), ([True, True], "7"))
 
@@ -385,7 +385,7 @@ class PhonePageTests(unittest.TestCase):
         """, answer=self.TRIAL_OVER)
         self.assertEqual((result["early"], result["box"], result["form"]), ("", "在吗", False))
         self.assertIn("没有发送", result["note"])
-        for text in ("回复用完了", "100 条", "¥9.9", "模拟", "不退款", "联系客服"):
+        for text in ("回复用完了", "100 条", "¥9.9", "模拟", "联系客服"):
             self.assertIn(text, result["offer"])
 
     def test_buying_goes_through_the_payment_window_and_only_then_adds_replies(self):
@@ -396,7 +396,7 @@ class PhonePageTests(unittest.TestCase):
           await act('paid');
           return {pay, waiting, quiet, still, sent: b.calls.at(-1), left: el('left').textContent, packs: el('packs').innerHTML, done: sheet()};
         """, answer=self.TRIAL_OVER)
-        for text in ("100 条", "¥9.9", "不退款", "不含微信", "联系客服", "模拟"):
+        for text in ("100 条", "¥9.9", "不含微信", "联系客服", "模拟"):
             self.assertIn(text, result["pay"])
         self.assertIn("等待付款", result["waiting"])
         self.assertEqual(result["quiet"], result["still"])
@@ -476,6 +476,28 @@ class PhonePageTests(unittest.TestCase):
         self.assertNotIn("购买", result)
 
     # ---- the menu
+    WORDS = {"pack_fine": "单<次>付款", "pay_scope": "仅限{名字}", "pay_help": "七天内可退", "pay_once": "付一次", "keep_order": "请保存好", "underage": "不能使用", "label": "人工智能", "choose_label": "全部是 AI", "consent": "继续即同意", "crisis_title": "你还好吗", "clear_warning": "清空就没了", "memory_note": "可以删除"}
+
+    def words(self, script, **data):
+        return self.page(script, terms={**ChatTerms().model_dump(), **self.WORDS}, **data)
+
+    def test_the_lawyers_words_are_used_where_money_is_asked_for(self):
+        out = self.words("await agree(); const packs = el('packs').innerHTML; await b.click('pack', {pack: '0'}); const pay = sheet(); await act('pay'); return {packs, pay, wait: sheet()};", left=0, live=True)
+        self.assertIn("单&lt;次&gt;付款", out["packs"])
+        for text in ("仅限小&lt;阿&gt;", "七天内可退", "付一次"):
+            self.assertIn(text, out["pay"])
+        self.assertIn("请保存好", out["wait"])
+
+    def test_the_lawyers_words_are_used_for_age_safety_and_privacy(self):
+        out = self.words("""await agree(); const label = el('label').textContent, consent = el('consent').textContent, crisis = el('crisisTitle').textContent;
+          await act('ask-clear'); const clear = sheet(); await act('memories'); const memory = sheet(); await say('我15岁'); return {label, consent, crisis, clear, memory, closed: el('closed').innerHTML};""",
+                         answer={"reply": "旧的话", "guard": "minor", "id": None, "left": 0, "paid": 0})
+        self.assertEqual((out["label"], out["consent"], out["crisis"]), ("人工智能", "继续即同意", "你还好吗"))
+        self.assertIn("清空就没了", out["clear"])
+        self.assertIn("可以删除", out["memory"])
+        self.assertIn("不能使用", out["closed"])
+        self.assertIn("全部是 AI", self.words("await act('enter'); return el('choose').innerHTML;", many=True))
+
     def test_the_menu_shows_and_forgets_what_the_ai_remembers(self):
         result = self.page("""
           await agree(); await act('menu'); const menu = sheet();

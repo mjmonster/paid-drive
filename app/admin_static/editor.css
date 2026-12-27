@@ -356,3 +356,16 @@ p.cp-ready{max-width:none;font-size:14px}
 .ac-line-edit .ac-msg{max-width:64%}
 .ac-line-edit span{display:flex;gap:4px}.ac-line-edit button{min-height:30px;padding:0 8px;border-radius:8px;background:rgba(255,255,255,.12);color:#dfe1e8;font-size:12px;white-space:nowrap}
 .in-phone h3.editable{width:max-content;max-width:100%}
+#cpFind{max-width:640px;margin:14px 0 4px}#cpFind input{flex:1;min-width:0}
+.tm-pages{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 18px}
+.tm-pages button{min-height:44px;padding:0 16px;border-radius:12px;background:#e9ebef;color:#3d434d;font-size:14px}
+.tm-pages button[aria-current=true]{background:#14161a;color:#fff;font-weight:600}
+.tm-wide{width:100%}.ap-help.tm-wide{height:100%;box-sizing:border-box}
+.tm-chat>p{padding:12px 20px;background:#1b1d26;color:#c9ccd6;font-size:13px}.tm-chat .ap-head>div{padding:10px 14px}
+#termsShown [data-word]{outline:1px dashed #ff9a6b;outline-offset:3px;border-radius:4px;cursor:pointer}
+#termsShown [data-word].is-found{outline:2px solid #ff7a45;background:rgba(255,122,69,.14)}
+.cp-settings .is-found,.in-phone .is-found{box-shadow:0 0 0 3px rgba(255,122,69,.55)}
+.tm-found{list-style:none;margin:6px 0 20px;padding:0;border:1px solid var(--line);border-radius:14px;background:#fff}
+.tm-found li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 14px;font-size:13.5px;line-height:21px}
+.tm-found li+li{border-top:1px solid var(--line)}.tm-found span{flex:1;min-width:200px;color:var(--ink-2)}
+.lk-seen{flex-wrap:wrap;justify-content:center}

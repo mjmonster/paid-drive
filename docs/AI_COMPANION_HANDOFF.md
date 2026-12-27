@@ -44,7 +44,8 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/admin_static/companion_choose_editor.js` | The tab's screens for both, drawn by `companion_look.js`. The introduction is typed on the page itself (`detail(…, 'edit')`), with the fee and its replies, which are saved to the tuning. Under her summary it shows a sample chat, a text, a picture or nothing (`show`) |
 | `app/pack_orders.py` | Orders for unlocking and for message packs, apart from `orders`, because settlement, buyer counts and access all read that one |
 | `app/companion_stats.py`, `app/admin_static/companion_stats.js` | 「效果数据」: funnel, return rate, pack income. Counts only, never words. `audience_of` must learn to say `customer` when a public page exists |
-| `app/chat_terms.py` | The 18+ notice, service agreement and privacy policy in front of the chat, one set for every uploader, with templates |
+| `app/chat_terms.py` | Every sentence of the site about paying, age, safety and privacy, one set for every uploader, with templates. `FIELDS` gives the portal its pages and labels. New wording a lawyer may question goes here, never into the page's code |
+| `app/companion_wording.py` | Finds a phrase in everything a fan can read, and the portal field it is changed in |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
 | `personas`, `companion_*` tables in `app/db.py` | Persona with a version number; fans, messages, memories, ratings |
 
@@ -136,3 +137,5 @@ introduction with her unlock button.
 - **Consent** is stored with its time and the version of the terms. Saving the terms again asks everyone again.
 - **`closed` and `shut`:** a missing setting closes the door to newcomers; only the admin's switch, or hiding her page, ends talks in progress.
 - **Customer service** works from an order number: a link for a new phone, undoing an under-18 mistake, erasing someone.
+
+Only a change to `chat_terms.AGREED` (18+ notice, agreement, privacy policy) makes a new version and asks fans again. Every version is kept in `chat_terms_versions`, so what a consent refers to can be read later. The hotline numbers are fixed on purpose.

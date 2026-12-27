@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model, field_validator
 
-from . import companion_talks as talks, companion_visitors as visitors, chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_stats as stats, pack_orders, companion_rules as rules, page as pages
+from . import companion_talks as talks, companion_visitors as visitors, companion_wording as wording, chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_stats as stats, pack_orders, companion_rules as rules, page as pages
 from .access import audit, normalize_email
 from .chat_model import ModelError
 
@@ -55,6 +55,11 @@ class TuningRequest(BaseModel):
         if len({p.replies for p in packs}) != len(packs):
             raise ValueError("two packs with the same number of replies")
         return packs
+
+
+class PhraseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
 
 class FindRequest(BaseModel):
@@ -130,8 +135,8 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
                 "model": model.name, "stage": companion.stage(con, creator_id), "ready": ready.checklist(con, creator_id, model.name), "missing_for_fans": site.missing_for_fans(con, catalog.get(creator_id)),
-                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "intro": intros.load(con, creator_id, page), "usual_intro": intros.draft(page), "advice": [] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"],
-                "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
+                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "intro": intros.load(con, creator_id, page), "usual_intro": intros.draft(page), "advice": (["保存过的服务协议里还写着「不退款」和「一直有效」。请打开「协议和法律文字」的「协议」，看过新的写法再保存一次。粉丝会重新同意。"] if chat_terms.outdated(con) else []) + ([] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"]),
+                "terms": chat_terms.load(con), "terms_fields": chat_terms.FIELDS, "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     @application.get(base, include_in_schema=False)
     def get_companion(request: Request, slug: str | None = None):
@@ -179,7 +184,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
     def get_terms(request: Request):
         current_admin(request)
         with db.connection() as con:
-            return chat_terms.load(con)
+            return chat_terms.draft(con)
 
     @application.put(base + "/terms", include_in_schema=False)
     def put_terms(payload: chat_terms.ChatTerms, request: Request):
@@ -192,6 +197,12 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
                 raise HTTPException(422, str(error)) from None
             audit(con, "chat_terms", f"by {session['username']}")
             return chat_terms.load(con)
+
+    @application.post(base + "/terms/find", include_in_schema=False)
+    def find_phrase(payload: PhraseRequest, request: Request):
+        current_admin(request, write=True)
+        with db.connection() as con:
+            return {"places": wording.find(con, app_mode, catalog, payload.q)}
 
     @application.put(base + "/look", include_in_schema=False)
     def restyle(payload: looks.Look, request: Request, slug: str | None = None):

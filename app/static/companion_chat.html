@@ -30,7 +30,7 @@
       <ul class="ap-lines" id="gateLines"></ul>
       <button class="ac-main" id="agree" type="button"></button>
       <button class="ac-quiet" type="button" data-do="decline">先不聊了</button>
-      <p class="ap-fine">点按钮表示同意<button type="button" data-do="agreement">《服务协议》</button>和<button type="button" data-do="privacy">《隐私政策》</button></p>
+      <p class="ap-fine"><span id="consent"></span><button type="button" data-do="agreement">《服务协议》</button>和<button type="button" data-do="privacy">《隐私政策》</button></p>
     </div>
   </section>
 
@@ -38,19 +38,19 @@
     <div class="ac-back" id="back" aria-hidden="true"></div>
     <header class="ap-head">
       <div><button id="leave" type="button" aria-label="关闭聊天"></button><span id="face"></span>
-        <p><strong id="name"></strong><small>AI 分身 · 非本人</small></p>
+        <p><strong id="name"></strong><small id="label">AI 分身 · 非本人</small></p>
         <button type="button" id="more" data-do="menu" aria-label="更多"></button></div>
       <p class="ap-left" id="left"></p>
     </header>
     <div class="ac-log ap-log" id="log" role="log" aria-live="polite"></div>
     <section class="ap-help" id="help" aria-live="assertive" hidden>
       <p>来自网站，不是 AI 分身</p>
-      <h2>听到你这么说，我们很担心你。</h2>
-      <p>AI 帮不上最要紧的忙。请现在就联系你信任的人，或者拨打下面的电话。</p>
+      <h2 id="crisisTitle">听到你这么说，我们很担心你。</h2>
+      <p id="crisisText">AI 帮不上最要紧的忙。请现在就联系你信任的人，或者拨打下面的电话。</p>
       <a href="tel:12356"><span>全国心理援助热线</span><b>12356</b></a>
       <a href="tel:120"><span>有生命危险，叫救护车</span><b>120</b></a>
       <a href="tel:110"><span>有人身危险，报警</span><b>110</b></a>
-      <p>12356 各地的服务时间不同。打不通又很危急时，请直接拨打 120 或 110。</p>
+      <p id="crisisFine">12356 各地的服务时间不同。打不通又很危急时，请直接拨打 120 或 110。</p>
     </section>
     <div class="ap-closed" id="closed" hidden></div>
     <div class="ap-jump"><button id="newest" type="button" data-do="newest" hidden>↓ 回到最新</button></div>

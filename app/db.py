@@ -213,6 +213,11 @@ CREATE TABLE IF NOT EXISTS chat_terms (
     content_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- Every version of what fans agreed to, by the number their consent is kept with (companion_visitors.agreed_to).
+CREATE TABLE IF NOT EXISTS chat_terms_versions (
+    version INTEGER PRIMARY KEY,
+    content_json TEXT NOT NULL
+);
 -- The page where a fan chooses whom to talk to (app/companion_chooser.py): one row; none = as it starts.
 CREATE TABLE IF NOT EXISTS companion_chooser (
     id INTEGER PRIMARY KEY CHECK(id = 1),

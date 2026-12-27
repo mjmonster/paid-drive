@@ -17,8 +17,8 @@ PAGE_WIDTH, PLACEABLE = 390, 780   # how far across and down the small box may b
 GRADIENTS = {"night": ("夜蓝", "#1b1d26", "#3a4260"), "dusk": ("暮粉", "#7a4358", "#d98f86"), "mist": ("晨雾", "#5c6b78", "#a9b6bd"),
              "peach": ("蜜桃", "#a8553a", "#f0b294"), "pine": ("松林", "#24382f", "#5f7d68"), "tea": ("奶茶", "#6b5648", "#c2a78f")}
 FREE = "{免费条数}"   # replaced by the number of free messages before unlocking, where the admin allows any
-# Usual texts of before the unlock fee, which promised free replies. Saved as they stood, they are read as today's.
-RETIRED = {f"先免费聊 {FREE} 条，之后可以购买回复。": "聊天需要先解锁。解锁费和回复套餐付款后不退款。", f"先免费聊 {FREE} 条": "和她的 AI 分身聊聊天",
+# Usual texts that are not used any more: free replies, and no refunds. Saved as they stood, they are read as today's.
+RETIRED = {f"先免费聊 {FREE} 条，之后可以购买回复。": "聊天需要先解锁。付款遇到问题，可以联系客服。", "聊天需要先解锁。解锁费和回复套餐付款后不退款。": "聊天需要先解锁。付款遇到问题，可以联系客服。", f"先免费聊 {FREE} 条": "和她的 AI 分身聊聊天",
            "免费体验已经用完。想继续聊的话，可以购买回复：": "回复用完了。想继续和她聊，可以买回复：", "单独收费，可试聊": "单独收费，和微信分开"}
 
 NAME = "{名字}"            # replaced by her name
@@ -52,7 +52,7 @@ class Texts(Part):
         "和你聊天的是 AI，不是她本人，她看不到你们的聊天。",
         "她的回复由 AI 生成，仅供娱乐，可能不准确，不能代替医生、律师等专业意见。",
         "请文明聊天，遵守法律法规。不要聊色情、赌博、毒品、暴力、诈骗等违法内容，违规会停止服务。",
-        "聊天需要先解锁。解锁费和回复套餐付款后不退款。",
+        "聊天需要先解锁。付款遇到问题，可以联系客服。",
         "聊天会保存，并发给 AI 模型服务商处理。你可以随时复制或清空。"]
     button: words(16) = "同意并开始"
     placeholder: words(20) = "说点什么…"

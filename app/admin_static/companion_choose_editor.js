@@ -153,8 +153,8 @@
 
   window.PDChooserEditor = (() => {
     const s = {root: null, ctx: null, chooser: null, saved: null, people: [], switching: false};
-    async function open(root, ctx) {
-      Object.assign(s, {root, ctx});
+    async function open(root, ctx, terms) {
+      Object.assign(s, {root, ctx, terms});
       root.innerHTML = '<p class="stats-loading">正在加载…</p>';
       try { const got = await ctx.api('/api/companion/chooser'); if (s.ctx === ctx) { learn(got); draw(); } } catch (error) { root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; }
     }
@@ -190,7 +190,7 @@
         <button type="button" data-chooser="up" data-id="${esc(p.id)}" aria-label="${esc(p.name)}上移" ${i ? '' : 'disabled'}>↑</button><button type="button" data-chooser="down" data-id="${esc(p.id)}" aria-label="${esc(p.name)}下移" ${i < s.people.length - 1 ? '' : 'disabled'}>↓</button></li>`).join('')}</ul>`;
       const cards = s.people.filter(p => p.open && p.shown).map(p => ({...p, ...p.card, unlocked: false, left: 0, unlock: {price_cents: p.unlock_cents, replies: p.unlock_replies}}));
       el('chooserScreen').innerHTML = !on ? instead()
-        : cards.length ? L.chooser(s.chooser, cards, s.ctx.media, false) : '<p class="ch-none">还没有开启的 AI 分身。</p>';
+        : cards.length ? L.chooser({...s.chooser, label: s.terms?.choose_label}, cards, s.ctx.media, false) : '<p class="ch-none">还没有开启的 AI 分身。</p>';
       L.aim(el('chooserScreen'));
     }
     /** With the page off a fan lands on the introduction of whoever's page it was: shown for the uploader being edited. */
