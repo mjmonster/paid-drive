@@ -320,3 +320,5 @@ p.cp-ready{max-width:none;font-size:14px}
 .cp-settings label[hidden]{display:none}
 .lk-screen .ac-person small{color:#f3ece9}
 .ch-none{padding:40vh 28px 0;text-align:center;color:#dfe1e8;font-size:15px;line-height:25px}
+#chooserSwitch{margin:12px 0 18px}
+#cpStatsBox .stat-value small{display:block;font-size:12.5px;line-height:18px;font-weight:400;color:var(--ink-2)}

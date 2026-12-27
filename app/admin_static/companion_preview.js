@@ -9,7 +9,7 @@
   const BREAK = 3 * 3600, REST = 2 * 3600 * 1000;   // a gap in the talk worth a time (s); a reminder to rest (ms)
   // The random wait before a reply, in ms. The model's own time counts towards it. Nothing a rule answers waits.
   const WAIT = {quiet: [400, 1500], typing: [800, 2000], letter: [40, 90], typingMost: 6000};
-  const s = {csrf: '', fan: '', name: '', look: null, terms: null, termsVersion: null, minor: false, agreed: false, next: null, slug: '', choosing: false, intro: null, avatar: null, unlocked: false, unlock: null, trial: 0, resting: false, talk: [], memories: [], greetings: true, left: null, packs: [], pack: null,
+  const s = {csrf: '', fan: '', name: '', look: null, terms: null, termsVersion: null, minor: false, agreed: false, next: null, slug: '', entry: '', choosing: false, intro: null, avatar: null, unlocked: false, unlock: null, trial: 0, resting: false, talk: [], memories: [], greetings: true, left: null, packs: [], pack: null,
     purchase: '', email: '', order: null, simulated: true, polls: 0, told: new Set(), cancelled: false, busy: false, typing: false, help: false, closed: '', note: ''};
 
   async function api(path, method = 'GET', body) {
@@ -33,7 +33,7 @@
 
   // ---- drawing ----
   /** For the statistics (app/companion_stats.py): that someone got this far, once per visit. Never holds anything up. */
-  function tell(kind) { if (!s.told.has(s.fan + kind)) { s.told.add(s.fan + kind); api(mine('/events'), 'POST', {kind}).catch(() => {}); } }
+  function tell(kind, fan = s.fan) { if (!s.told.has(fan + kind)) { s.told.add(fan + kind); api(`/api/companion/fans/${fan}/events`, 'POST', {kind}).catch(() => {}); } }
 
   const yuan = cents => String(cents / 100);
   const support = '<button class="ap-kf" type="button" data-do="support"><span>' + L.icon('chat', 14) + '联系客服</span></button>';
@@ -140,7 +140,7 @@
   function adult() { try { return s.adult || localStorage.getItem('chatAdult') === '1'; } catch { return Boolean(s.adult); } }
   function consented() { try { return s.agreed || (s.termsVersion && localStorage.getItem('chatAgreed') === String(s.termsVersion)); } catch { return s.agreed; } }
   /** The rules come once before anything is paid or said, and again when the agreements change. */
-  function agreed(next) { if (consented()) return next(); s.next = next; el('gate').hidden = false; }
+  function agreed(next) { if (consented()) { tell('agreed'); return next(); } s.next = next; el('gate').hidden = false; }
   async function enter() {
     tell('opened');
     if (s.minor || !adult()) { el('age').innerHTML = s.minor ? L.farewell(s.terms) : L.question(s.terms); el('age').hidden = false; return; }
@@ -155,6 +155,7 @@
     L.aim(el('choose'));
     el('detail').hidden = el('chat').hidden = true;
     el('choose').hidden = false;
+    tell('listed', s.entry);
   }
   /** Her introduction, with where this visitor stands with her now. */
   async function meet(whom) {
@@ -280,7 +281,7 @@
     await busy(async () => { arrived(await placeOrder()); });
   }
   const DO = {
-    enter, leave, menu, memories, meet, unlock: () => agreed(unlock), talk: () => agreed(talk),
+    enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => agreed(unlock), talk: () => agreed(talk),
     quit: hideAll, back: () => s.choosing ? browse() : hideAll(), pay: startPaying, paid, check: () => check(),
     reopen: () => cashier(window.open('', '_blank')),
     adult: () => { s.adult = true; try { localStorage.setItem('chatAdult', '1'); } catch { /* asked again next time */ } el('age').hidden = true; return enter(); },
@@ -334,6 +335,7 @@
     let shown;
     try { shown = await api(`/api/companion/preview?slug=${encodeURIComponent(slug)}`, 'POST'); } catch (error) { say(error.message); return; }
     wear(shown);
+    s.entry = s.fan;   // the one whose page this is: the entrance and the choosing page count as hers
     drawPage(shown);
     el('notice').hidden = true;
     tell('seen');

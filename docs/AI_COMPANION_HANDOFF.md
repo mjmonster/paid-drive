@@ -117,3 +117,11 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 ## What a visitor may read
 
 A visitor is never told about keys, balances, models or settings: the preview fan hears only that the AI is resting or missed a line, the admin's own test chat gets the real reason, and provider failures go to the log. The 「关于 AI 分身」 text is edited per uploader under 聊天文字 and must say she is an AI. 「联系客服」 uses the uploader's own support window, else the site's QR code; the tab warns when neither exists.
+
+## Counting people who move between uploaders
+
+A visitor is a separate fan of each uploader, so `companion_activity.visitor` says who it was across them; today every visitor is the phone
+preview (`companion_stats.visitor_of`), which must change with real customers. The entrance and the choosing page (`listed`) count for the
+uploader whose page it was, everything after the choice (`picked`) for the one chosen. Free messages before unlocking are `tried`, and
+running out of them is not `ended`. The choosing page's switch is `on` in `companion_chooser`; off, a fan goes straight to that uploader's
+introduction with her unlock button.

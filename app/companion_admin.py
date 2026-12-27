@@ -489,7 +489,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
                 fan = fans.get(con, fan_id) or fan
             left = chat.left(fan, speaker.tuning)
             if result["id"]:
-                did(fan_id, "chatted", *(["ended"] if left == 0 else []))
+                did(fan_id, "chatted", *([] if fan["unlocked"] else ["tried"]), *(["ended"] if fan["unlocked"] and left == 0 else []))
             return {**result, "left": left, "paid": fan["paid_left"]}
         return await talk(request, fan_id, step)
 

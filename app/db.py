@@ -343,6 +343,8 @@ ADDED_COLUMNS = (
     # 'unlock' opens her chat and brings its replies; 'pack' only adds replies.
     ("pack_orders", "kind", "TEXT NOT NULL DEFAULT 'pack'"),
     ("companion_fans", "unlocked", "INTEGER NOT NULL DEFAULT 0"),
+    # Who it was, across uploaders: a visitor is a separate fan of each one they talk to. NULL = before this was kept.
+    ("companion_activity", "visitor", "TEXT"),
     # Left by the buyer so customer service can find the order again; goes when the fan is erased.
     ("pack_orders", "email", "TEXT"),
     # Free trial: whether this fan is limited to it, and the replies they have had. Clearing the chat gives none back.

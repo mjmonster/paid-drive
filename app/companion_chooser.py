@@ -38,6 +38,7 @@ def roster(con, mode, model_name, catalog) -> list:
         rows.append({"id": c["id"], "slug": c["slug"], "name": c["name"], "avatar": c["avatar"], "ready": not missing and companion.stage(con, c["id"]) != "off",
                      "open": c["public"] and not missing and companion.stage(con, c["id"]) != "off", "missing": missing or ("" if c["public"] else "公开主页"), "shown": c["id"] not in chooser["hidden"],
                      "unlock_cents": tuning["unlock_cents"], "unlock_replies": tuning["unlock_replies"],
+                     "trial_rounds": tuning["trial_rounds"], "intro": intro,
                      "card": {"picture": intro["media"] or c["avatar"], "y": intro["y"], "line": intro["line"], "tags": intro["tags"][:intros.ON_CARD]}})
     return sorted(rows, key=lambda r: place.get(r["id"], len(place)))
 
