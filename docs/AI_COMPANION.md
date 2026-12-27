@@ -8,7 +8,8 @@ Status, 2026-12-25: **admin-only prototype. Customers cannot reach it.**
 - The first draft uses only her public bio and public posts. A persona containing the WeChat ID or the text of a locked post is refused.
 - Test chats, ratings and memories **are stored on our site** until deleted. Messages, persona and memories **are also sent to the model provider**.
 - Phone preview (admin only): her page with the small box, the 「开始之前」 notice, the designed chat with a random typing wait, packs and payment.
-- Per uploader, in the same tab: the box (place, size, words, picture), the chat background, the chat texts, free replies and packs.
+- Per uploader, in the same tab: the box (place, size, words, picture), the chat background, the chat texts, her introduction, her unlock fee, free messages before unlocking (off) and packs.
+- **Unlocking** (owner, 2026-12-27): after the 18+ notice a fan chooses an uploader, reads her introduction, and pays her fee once before chatting. The fee brings some replies; packs come after. Each uploader is unlocked separately.
 - **Before the chat** (`app/chat_terms.py`, the same for every uploader): an 18+ notice, a service agreement and a privacy policy. They belong to the chat, not to the website (owner, 2026-12-26). They come as templates that describe what the site does today; a lawyer has not confirmed them, and if the site changes, they must.
 - Rules enforced in code (`app/companion_rules.py`): signs of self-harm, a stated age under 18, sexual words, contact details, "are you real?", the AI claiming to be her, and guilt-tripping.
 
@@ -59,7 +60,8 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 - [ ] A way to give a buyer their replies back in another browser. Today customer service can only *find* the order (by number, or by the email the buyer may leave); no email is sent.
 - [ ] Decide what happens to unused replies when a fan is erased or the service stops (the order stays on record, the replies go with the fan). No refunds, decided 2026-12-26.
 - [ ] Decide whether packs count towards the uploader's settlement. Today they do not: the tab 「效果数据」 shows them apart.
-- [ ] Stop repeat free trials: erasing a fan, or making a new account, starts a new one.
+- [ ] If free messages before unlocking are switched on: a new browser gets them again, because there is no login.
+- [ ] Someone who says they are under 18 to one uploader's AI is stopped there and on that visit, but not yet remembered for the others.
 - [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.
 
 ## Test personas

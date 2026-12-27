@@ -25,6 +25,18 @@ class LivePacks(ChatHarness):
         self.finish_setup()
         self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
         self.visitor = self.shown()["fan"]["id"]
+        if self.UNLOCKED:
+            self.tune_packs([PACK], trial_rounds=20)
+            self.open_her()
+
+    UNLOCKED = True
+
+    def open_her(self):
+        self.execute("UPDATE companion_fans SET unlocked=1 WHERE id=?", (self.visitor,))
+
+    def tune_packs(self, packs, **changes):
+        response = self.call("PUT", "/api/companion/tuning?slug=alpha-collection", {**self.companion()["tuning"], "packs": packs, **changes})
+        self.assertEqual(response.status_code, 200, response.text)
 
     def login(self, *args):
         if self.settings.app_mode != "live":
@@ -114,7 +126,7 @@ class PackOrderTests(LivePacks):
 
     def test_a_changed_price_does_not_change_an_order_already_placed(self):
         order = self.placed()
-        self.call("PUT", "/api/companion/tuning?slug=alpha-collection", {"free_rounds": 20, "context": 20, "temperature": 1.0, "packs": [{"replies": 5, "price_cents": 100}]})
+        self.tune_packs([{"replies": 5, "price_cents": 100}], trial_rounds=0)
         self.assertEqual(self.notify(order).text, "success")
         self.assertEqual(self.paid(), 100)
 
@@ -250,15 +262,15 @@ class StatsTests(LivePacks):
         return {step["id"]: step["people"] for step in self.report(**params)["steps"]}
 
     def test_the_funnel_counts_people_at_every_step(self):
-        self.call("PUT", "/api/companion/tuning?slug=alpha-collection", {"free_rounds": 2, "context": 20, "temperature": 1.0, "packs": [PACK]})
-        self.did("seen", "seen", "opened", "agreed")
-        self.assertEqual(self.steps(), {"seen": 1, "opened": 1, "agreed": 1, "chatted": 0, "ended": 0, "chose": 0, "paid": 0})
+        self.tune_packs([PACK], trial_rounds=2)
+        self.did("seen", "seen", "opened", "viewed", "agreed")
+        self.assertEqual(self.steps(), {"seen": 1, "opened": 1, "viewed": 1, "agreed": 1, "unlocked": 0, "chatted": 0, "ended": 0, "chose": 0, "paid": 0})
         self.answer(self.visitor, "一")
         self.assertEqual((self.steps()["chatted"], self.steps()["ended"]), (1, 0))
         self.answer(self.visitor, "二")
         self.did("chose")
         self.notify(self.placed())
-        self.assertEqual(self.steps(), dict.fromkeys(self.steps(), 1))
+        self.assertEqual(self.steps(), {**dict.fromkeys(self.steps(), 1), "unlocked": 0})
         report = self.report()
         self.assertEqual((report["replies"], report["typical_replies"], report["revenue_cents"]), (2, 2, 1000))
 

@@ -230,10 +230,9 @@ body.admin{padding-top:0;padding-bottom:60px}
 .cp-parts{display:flex;flex-wrap:wrap;gap:0 20px;border-bottom:1px solid var(--line)}
 .cp-parts button{min-height:44px;font-size:14px;color:var(--ink-2)}
 .cp-parts button[aria-current=true]{font-weight:700;color:var(--ink);box-shadow:inset 0 -3px 0 #c2410c}
-.cp:not([data-open=talk]) .cp-cols,.cp:not([data-open=tuning]) #cpTuningBox,.cp:not([data-open=terms]) #cpTermsBox,.cp:not([data-open=stats]) #cpStatsBox,
-.cp:is([data-open=talk],[data-open=tuning],[data-open=terms],[data-open=stats]) #cpLookBox{display:none}
-#cpStageBox,#cpLookBox,#cpTermsBox{margin:20px 0}
-#cpTuningBox{max-width:460px}
+.cp:not([data-open=talk]) .cp-cols,.cp:not([data-open=tuning]) #cpTuningBox,.cp:not([data-open=terms]) #cpTermsBox,.cp:not([data-open=choose]) #cpChooseBox,.cp:not([data-open=intro]) #cpIntroBox,.cp:not([data-open=stats]) #cpStatsBox,
+.cp:is([data-open=talk],[data-open=tuning],[data-open=terms],[data-open=stats],[data-open=choose],[data-open=intro]) #cpLookBox{display:none}
+#cpStageBox,#cpLookBox,#cpTermsBox,#cpChooseBox,#cpIntroBox,#cpTuningBox{margin:20px 0}
 .lk{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
 .lk form{flex:999 1 320px;min-width:0}
 .lk-side{flex:1 0 312px;display:flex;flex-direction:column;align-items:center;gap:8px;position:sticky;top:12px}
@@ -307,3 +306,17 @@ p.cp-ready{max-width:none;font-size:14px}
 .cp-master-note{margin:10px 2px 0;font-size:13px;line-height:20px;color:var(--ink-2)}
 .cp-master.is-paused{background:#fff7e6;border-color:#c2410c}
 .is-paused .cp-master-state{color:#a8380a}
+.lk-dark{background:#1b1d26;overflow-y:auto}
+.lk-dark .ac-detail{min-height:844px}
+.ch-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:14px;background:#fff}
+.ch-list li{display:flex;align-items:center;gap:4px;padding:8px 8px 8px 14px}
+.ch-list li+li{border-top:1px solid var(--line)}
+.ch-list li>span{flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere}
+.ch-list small{display:block;font-size:12.5px;line-height:18px}
+.ch-list .is-good{color:#1f6b3a}.ch-list .is-bad{color:#a8380a}
+.cp-settings .ch-list label{display:flex;align-items:center;gap:6px;min-height:44px;margin:0 6px 0 0;font-size:13px;font-weight:400;white-space:nowrap}
+.cp-settings .ch-list input{width:20px;height:20px;margin:0}
+.ch-list button{flex:none;width:36px;height:44px;font-size:16px}.ch-list button:disabled{opacity:.3}
+.cp-settings label[hidden]{display:none}
+.lk-screen .ac-person small{color:#f3ece9}
+.ch-none{padding:40vh 28px 0;text-align:center;color:#dfe1e8;font-size:15px;line-height:25px}

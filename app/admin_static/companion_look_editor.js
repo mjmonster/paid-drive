@@ -29,7 +29,7 @@ window.PDLookEditor = (() => {
     ${radio(part + '.source', 'gradient', look.source, '纯色渐变', '不用图片')}
     ${look.source === 'gradient' ? `<div class="lk-colours">${Object.entries(s.about.gradients).map(([name, g]) => `<label><input name="${part}.gradient" type="radio" value="${name}" ${look.gradient === name ? 'checked' : ''}><i data-gradient="${name}"></i>${g.label}</label>`).join('')}</div>` : ''}</fieldset>`;
   const TITLES = {box: ['主页小方框', '在手机上直接拖动，拖右下角的圆点改大小。目前只在手机预览里出现，粉丝看不到。'],
-    background: ['聊天背景', '右边就是粉丝在手机上会看到的样子。'], texts: ['聊天文字', '开场白在「人设」里改。写 {免费条数} 会自动换成这位UP主的数字。']};
+    background: ['聊天背景', '右边就是粉丝在手机上会看到的样子。'], texts: ['聊天文字', '开场白在「人设」里改。允许试聊时，写 {免费条数} 会换成试聊的条数。']};
   const FORMS = {
     box: ({box}) => `${tick('box.on', '显示小方框', box.on, '默认关闭')}
       <div class="lk-numbers">${number('box.x', '左边', box.x, [0, PAGE])}${number('box.y', '上边', box.y, [0, PLACEABLE])}${number('box.w', '宽', box.w, SIZE.w)}${number('box.h', '高', box.h, SIZE.h)}</div>
@@ -43,7 +43,7 @@ window.PDLookEditor = (() => {
     texts: ({texts}) => `<h3>开始之前</h3>${field('texts.title', '标题', texts.title, {longest: 20})}
       ${texts.lines.map((line, i) => field('texts.lines.' + i, `第${'一二三四五'[i]}条`, line, {rows: 2, longest: 200, help: {0: '必须写明对方是 AI', 2: '必须提醒遵守法律'}[i]})).join('')}
       ${field('texts.button', '按钮', texts.button, {longest: 16})}<h3>聊天窗口</h3>
-      ${field('texts.placeholder', '输入框里的提示', texts.placeholder, {longest: 20})}${field('texts.ended', '免费体验用完时', texts.ended, {rows: 2})}
+      ${field('texts.placeholder', '输入框里的提示', texts.placeholder, {longest: 20})}${field('texts.ended', '回复用完时', texts.ended, {rows: 2})}
       <h3>菜单</h3>${field('texts.about', '关于 AI 分身', texts.about, {rows: 4, longest: 500, help: '必须写明她是 AI。{名字} 会换成她的名字'})}
       <p class="stats-note">不能改的：「AI 分身 · 非本人」、求助页和「付款后不退款」。每位UP主都一样。</p>`,
   };
@@ -52,7 +52,7 @@ window.PDLookEditor = (() => {
   const media = id => s.ctx.media(id);
   const sample = (text, me) => `<p class="ac-msg ${me ? 'is-me' : ''}">${text}</p>`;
   const head = () => `<header class="ap-head"><div><button type="button" tabindex="-1" aria-hidden="true">${L.icon('close', 22)}</button>${L.face(s.about.name, s.about.avatar, media)}
-    <p><strong>${esc(s.about.name)}</strong><small>AI 分身 · 非本人</small></p></div><p class="ap-left">免费体验还剩 12 条回复</p></header>`;
+    <p><strong>${esc(s.about.name)}</strong><small>AI 分身 · 非本人</small></p></div><p class="ap-left">还剩 12 条回复</p></header>`;
   const phoneChat = (end = '') => `<div class="ap-chat lk-chat ${s.look.background.bubbles === 'dark' ? 'is-dark' : ''}"><div class="ac-back" id="lkBack"></div>${head()}
     <div class="ac-log ap-log">${sample('刚下班，累', true)}${sample('那先瘫五分钟，什么都别干')}${sample('哈哈好。我家猫把我的位置占了', true)}${sample('那没办法，它先来的。猫叫什么？')}</div>
     ${end}<div class="ap-send"><div><textarea rows="1" tabindex="-1" aria-label="示例输入框" readonly placeholder="${esc(s.look.texts.placeholder)}"></textarea></div></div></div>`;
@@ -64,10 +64,10 @@ window.PDLookEditor = (() => {
       : `<div id="lkPage">${s.ctx.visitor()}</div><div class="lk-over"><div class="ap-sheet"><h2>${esc(s.look.texts.title)}</h2><ul class="ap-lines">${s.look.texts.lines.map(line => `<li>${words(line)}</li>`).join('')}</ul>
         <button class="ac-main" type="button" tabindex="-1">${esc(s.look.texts.button)}</button><button class="ac-quiet" type="button" tabindex="-1">先不聊了</button></div></div>`,
   };
-  const words = text => L.words(text, s.about.tuning.free_rounds);
+  const words = text => L.words(text, s.about.tuning.trial_rounds);
   function drawBox() {
     const {box} = s.look, frame = el('lkBox');
-    el('lkInside').innerHTML = L.box(box, {...s.about, free: s.about.tuning.free_rounds, media});
+    el('lkInside').innerHTML = L.box(box, {...s.about, free: s.about.tuning.trial_rounds, media});
     L.place(frame, {...box, follow: false}, s.about.gradients);
     frame.hidden = !box.on;
     warn(box.on ? covered(frame) : '');

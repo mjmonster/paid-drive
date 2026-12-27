@@ -213,6 +213,12 @@ CREATE TABLE IF NOT EXISTS chat_terms (
     content_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- The page where a fan chooses whom to talk to (app/companion_chooser.py): one row; none = as it starts.
+CREATE TABLE IF NOT EXISTS companion_chooser (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- Who talks to an AI version (app/companion_fans.py): for now only pretend fans the admin names. Never keyed by the
 -- browser session, which `redeem` in app/main.py replaces. Deleting a fan deletes everything below about them.
 CREATE TABLE IF NOT EXISTS companion_fans (
@@ -274,7 +280,7 @@ CREATE TABLE IF NOT EXISTS companion_packs (
     price_cents INTEGER NOT NULL CHECK(price_cents > 0),
     created_at INTEGER NOT NULL
 );
--- Orders for message packs (app/pack_orders.py). Never in `orders`: settlement, buyer counts and access read that one.
+-- Orders of the AI chat: unlocking an uploader, or a message pack (app/pack_orders.py). Never in `orders`: settlement, buyer counts and access read that one.
 -- fan_id is emptied when the fan is erased; the money stays on record.
 CREATE TABLE IF NOT EXISTS pack_orders (
     id TEXT PRIMARY KEY,
@@ -332,6 +338,11 @@ ADDED_COLUMNS = (
     ("personas", "tuning_json", "TEXT NOT NULL DEFAULT '{}'"),
     # Her chat's background and texts, and the small box on her page (app/companion_look.py).
     ("personas", "look_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # How she is introduced before a fan unlocks her (app/companion_intro.py).
+    ("personas", "intro_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # 'unlock' opens her chat and brings its replies; 'pack' only adds replies.
+    ("pack_orders", "kind", "TEXT NOT NULL DEFAULT 'pack'"),
+    ("companion_fans", "unlocked", "INTEGER NOT NULL DEFAULT 0"),
     # Left by the buyer so customer service can find the order again; goes when the fan is erased.
     ("pack_orders", "email", "TEXT"),
     # Free trial: whether this fan is limited to it, and the replies they have had. Clearing the chat gives none back.

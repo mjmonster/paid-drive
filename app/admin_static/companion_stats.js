@@ -43,12 +43,12 @@ window.PDCompanionStats = (() => {
       ${s.audience === 'test' ? '<p class="cp-notice">这些是你们自己在手机预览里的试用，不代表粉丝的兴趣。</p>' : ''}${mode === 'demo' ? '<p class="stats-note">演示模式的数据，和正式数据分开统计，付款是模拟的。</p>' : ''}
       <div class="stat-tiles">${tile('点开率', percent(at.opened, at.seen), '看到入口的人里，点开的比例')}${tile('聊天人数', count(at.chatted), '至少收到过一条回复的人')}
         ${tile('人均回复', count(typical_replies), '每人收到的回复数，取中位数')}${tile('回头率', percent(returned, at.chatted), '聊过的人里，隔天又来聊的比例')}
-        ${tile('付款率', percent(at.paid, at.chatted), '聊过的人里，买了套餐的比例')}${tile('套餐收入', '¥' + yuan(revenue_cents), '只算已确认的付款，不计入UP主结算')}</div>
+        ${tile('解锁率', percent(at.unlocked, at.viewed), '看过详情页的人里，解锁的比例')}${tile('续买率', percent(at.paid, at.unlocked), '解锁的人里，又买了套餐的比例')}${tile('收入', '¥' + yuan(revenue_cents), '解锁费和套餐，只算已确认的付款，不计入UP主结算')}</div>
       <h2 class="stats-title">从看到到付款</h2><p class="cs-verdict">${esc(verdict(steps))}</p>
       <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col"><span class="sr-only">占比图</span></th><th scope="col">人数</th><th scope="col">占看到的人</th><th scope="col">占上一步</th></tr></thead><tbody>${steps.map(step).join('')}</tbody></table>
       ${uploaders.length ? `<h2 class="stats-title">按UP主</h2><table class="stats-table"><thead><tr><th scope="col">UP主</th>${heads}</tr></thead><tbody>${uploaders.map(u => `<tr><th scope="row">${esc(u.name)}</th>${cells(u)}</tr>`).join('')}</tbody></table>` : ''}
       <h2 class="stats-title">每日明细</h2><table class="stats-table"><thead><tr><th scope="col">日期</th>${heads}</tr></thead><tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(d)}</tr>`).join('')}</tbody></table>
-      <h2 class="stats-title">套餐订单 <small>最近 50 笔</small></h2>
+      <h2 class="stats-title">订单 <small>最近 50 笔</small></h2>
       <form class="cr-add" id="csFind"><input name="q" type="search" maxlength="254" autocomplete="off" aria-label="订单号或邮箱" placeholder="顾客给的订单号或邮箱"><button class="btn btn-ghost" type="submit">查找</button></form>
       <div id="csOrders">${list(orders)}</div>
       <p class="stats-note">日期按北京时间。同一个人隔天再来，每天各算一次，合计只算一次。这里只统计次数和人数，不包含任何聊天内容，一共 ${count(replies)} 条回复。</p>`;
@@ -57,8 +57,8 @@ window.PDCompanionStats = (() => {
   /** For customer service: an order number or an email leads back to the order. */
   function list(orders) {
     const names = Object.fromEntries((s.data.uploaders || []).map(u => [u.id, u.name]));
-    return orders.length ? `<table class="stats-table"><thead><tr>${['订单号', '时间', 'UP主', '套餐', '金额', '状态', '邮箱'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-      <tbody>${orders.map(o => `<tr><th scope="row">${esc(o.reference)}</th><td>${new Date(o.created_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}</td><td>${esc(names[o.creator_id] || o.creator_id)}</td><td>${o.replies} 条</td><td>¥${yuan(o.amount_cents)}</td><td>${o.status === 'paid' ? '已付款' : '待付款'}</td><td>${esc(o.email || '—')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有订单。</p>';
+    return orders.length ? `<table class="stats-table"><thead><tr>${['订单号', '时间', 'UP主', '买了什么', '金额', '状态', '邮箱'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${orders.map(o => `<tr><th scope="row">${esc(o.reference)}</th><td>${new Date(o.created_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}</td><td>${esc(names[o.creator_id] || o.creator_id)}</td><td>${o.kind === 'unlock' ? '解锁，含 ' : '套餐 '}${o.replies} 条</td><td>¥${yuan(o.amount_cents)}</td><td>${o.status === 'paid' ? '已付款' : '待付款'}</td><td>${esc(o.email || '—')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有订单。</p>';
   }
   document.addEventListener('submit', async event => {
     const form = event.target.closest('#csFind');

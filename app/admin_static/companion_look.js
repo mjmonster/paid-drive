@@ -6,7 +6,7 @@ window.PDLook = (() => {
   const {esc} = window.PDPage;
   const WIDE_ENOUGH = 150, PAGE = 390;   // pixels: the box's line of text needs this; the page width sizes are given for
   const PATHS = {
-    close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', send: 'M12 19V5M6 11l6-6 6 6', right: 'M9 5l7 7-7 7',
+    close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', send: 'M12 19V5M6 11l6-6 6 6', right: 'M9 5l7 7-7 7', back: 'M15 5l-7 7 7 7', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z',
     chat: 'M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.5A7.5 7.5 0 1 1 20 12z', redo: 'M20 11a8 8 0 1 0-2.3 6M20 5v6h-6',
     up: 'M7 11v9H4v-9zm0 0l4-8c1.600 0 2.500 1 2.200 2.600L12.600 9H18a2 2 0 0 1 2 2.300l-1.200 7A2 2 0 0 1 16.800 20H7',
     down: 'M17 13V4h3v9zm0 0l-4 8c-1.600 0-2.500-1-2.200-2.600L11.400 15H6a2 2 0 0 1-2-2.300l1.200-7A2 2 0 0 1 7.200 4H17',
@@ -55,11 +55,38 @@ window.PDLook = (() => {
     style(element, '.ac-box-words small', {webkitLineClamp: String(Math.max(1, Math.floor((look.h - 32) / 17)))});
   }
 
+  // ---- choosing whom to talk to, and her introduction ----
+  const yuan = cents => String(cents / 100);
+  /** The price first, because the button is where it is agreed to. */
+  const price = (unlock, word = '解锁') => unlock?.price_cents ? `¥${yuan(unlock.price_cents)} ${word}` : `免费${word}`;
+  const portrait = (picture, y, media, name) => picture ? `<img src="${esc(media(picture))}" data-y="${Number(y)}" alt="">` : `<b aria-hidden="true">${esc([...name][0] || '')}</b>`;
+  /** Pictures are cropped where the admin said. A style attribute is not allowed, so it is set after drawing. */
+  function aim(root) { for (const img of root.querySelectorAll('[data-y]')) img.style.objectPosition = `50% ${img.dataset.y}%`; }
+  const rest = left => left ? `还剩 ${left} 条` : '回复用完了';
+  const card = (c, media, live = true) => `<button class="ac-person" type="button" ${live ? `data-do="meet" data-id="${esc(c.slug)}"` : 'tabindex="-1"'}>
+    ${c.picture ? `<img class="ac-person-far" src="${esc(media(c.picture))}" alt="">` : ''}<span class="ac-person-face">${portrait(c.picture, c.y, media, c.name)}</span>
+    <span class="ac-person-words"><strong>${esc(c.name)}</strong><small>${esc(c.line)}</small><span class="ac-tags">${c.tags.map(tag => `<i>${esc(tag)}</i>`).join('')}</span>
+      <em class="${c.unlocked ? 'is-open' : ''}">${icon(c.unlocked ? 'chat' : 'lock', 14)}${c.unlocked ? '已解锁 · ' + rest(c.left) : price(c.unlock)}</em></span></button>`;
+  const chooser = ({title, text}, cards, media, live = true) => `<header class="ac-choose-head"><p>都是 AI 分身，不是本人</p><button type="button" ${live ? 'data-do="quit"' : 'tabindex="-1"'} aria-label="关闭">${icon('close', 21)}</button></header>
+    <div class="ac-choose-words"><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="ac-people">${cards.map(c => card(c, media, live)).join('')}</div>`;
+  /** Her introduction. `at`: where this fan stands with her: {unlocked, left, unlock, trial, talked}. */
+  function detail({name, avatar, intro}, at, media, live = true) {
+    const act = what => live ? `data-do="${what}"` : 'tabindex="-1"', shown = intro.media || avatar;
+    const foot = at.unlocked ? `<p>已解锁 · ${rest(at.left)}</p><button class="ac-main" type="button" ${act('talk')}>继续聊天</button>`
+      : `<p>${at.unlock?.price_cents ? '一次解锁，一直有效' : '解锁后就能聊天'} · 含 ${at.unlock?.replies ?? 0} 条回复</p><button class="ac-main" type="button" ${act('unlock')}>${esc(price(at.unlock, intro.button))}</button>
+        ${at.left ? `<button class="ac-quiet" type="button" ${act('talk')}>先免费聊 ${at.left} 条</button>` : at.talked ? `<button class="ac-quiet" type="button" ${act('talk')}>看之前的聊天</button>` : ''}`;
+    return `<div class="ac-detail"><div class="ac-detail-top">${portrait(shown, intro.y, media, name)}</div>
+      <button class="ac-detail-back" type="button" ${act('back')} aria-label="返回">${icon('back', 21)}</button>
+      <div class="ac-detail-body"><h2>${esc(name)}<i>AI</i></h2><p class="ac-detail-line">${esc(intro.line)}</p><p class="ac-tags">${intro.tags.map(tag => `<i>${esc(tag)}</i>`).join('')}</p>
+        <p class="ac-detail-bio">${esc(intro.bio)}</p><h3>和她聊天，大概是这样</h3><div class="ac-detail-talk">${intro.talk.map((said, i) => `<p class="ac-msg ${i % 2 ? '' : 'is-me'}">${esc(said)}</p>`).join('')}</div></div>
+      <footer>${foot}</footer></div>`;
+  }
+
   /** The 18+ notice in front of the chat, and what someone under 18 sees instead of it. */
   const mark = '<p class="ac-18" aria-hidden="true">18<i>+</i></p>';
   const question = t => `<div class="ac-card">${mark}<h2>${esc(t.title)}</h2><p>${esc(t.text)}</p>
     <button class="ac-main" type="button" data-do="adult">${esc(t.enter)}</button><button class="ac-line" type="button" data-do="minor">${esc(t.leave)}</button></div>`;
   const farewell = t => `<div class="ac-card">${mark}<h2>${esc(t.farewell)}</h2><button class="ac-line" type="button" data-do="minor">返回主页</button></div>`;
 
-  return {question, farewell, icon, picture, paint, box, place, face, words, style};
+  return {aim, card, chooser, detail, price, question, farewell, icon, picture, paint, box, place, face, words, style};
 })();

@@ -13,6 +13,7 @@ import httpx
 
 from app import companion_fans as fans
 from app.chat_terms import ChatTerms
+from app.companion_intro import Intro
 from app.companion_look import Look, gradients
 from test_creators import CreatorHarness
 from test_page_admin import ADMIN
@@ -121,7 +122,9 @@ class ChatHarness(CompanionHarness):
         """Everything the switch asks for: saved as it stands, with a pack on sale if there is none."""
         about = self.companion(slug)
         tuning = {**about["tuning"], "packs": about["tuning"]["packs"] or [self.PACK]}
-        for path, body in ((f"/api/companion/tuning?slug={slug}", tuning), (f"/api/companion/look?slug={slug}", about["look"]),
+        if tuning["unlock_cents"] is None:
+            tuning["unlock_cents"] = 990
+        for path, body in ((f"/api/companion/tuning?slug={slug}", tuning), (f"/api/companion/look?slug={slug}", about["look"]), (f"/api/companion/intro?slug={slug}", about["intro"]),
                            ("/api/companion/terms", self.client.get(ADMIN + "/api/companion/terms").json())):
             self.assertEqual(self.call("PUT", path, body).status_code, 200)
 
@@ -930,6 +933,7 @@ class SwitchTests(ChatHarness):
         self.switch("preview")
         shown = self.preview().json()
         self.assertEqual((shown["name"], shown["fan"]["name"]), ("小阿", "手机预览"))
+        self.execute("UPDATE companion_fans SET unlocked=1, paid_left=5")
         self.answer(shown["fan"]["id"], "在吗")
         again = self.preview().json()
         self.assertEqual((again["fan"]["id"], len(again["messages"])), (shown["fan"]["id"], 2))
@@ -955,18 +959,18 @@ class ReadyTests(ChatHarness):
         return [item["id"] for item in self.companion()["ready"] if not item["done"]]
 
     def test_it_cannot_be_switched_on_before_everything_is_set_and_says_what_is_missing(self):
-        self.assertEqual(self.missing(), ["free", "packs", "texts", "terms"])
+        self.assertEqual(self.missing(), ["unlock", "packs", "intro", "texts", "terms"])
         refused = self.switch()
         self.assertEqual((refused.status_code, self.companion()["stage"]), (409, "off"))
-        for label in ("免费回复条数", "套餐和价格", "开始之前", "18+"):
+        for label in ("解锁费", "详情页", "套餐和价格", "开始之前", "18+"):
             self.assertIn(label, refused.json()["detail"])
         self.finish_setup()
         self.assertEqual(self.missing(), [])
         self.assertEqual(self.switch().json()["stage"], "preview")
 
-    def test_free_replies_without_a_price_are_not_enough(self):
+    def test_a_fee_without_packs_is_not_enough(self):
         self.finish_setup()
-        self.call("PUT", "/api/companion/tuning?slug=alpha-collection", {"free_rounds": 20, "context": 20, "temperature": 1.0, "packs": []})
+        self.call("PUT", "/api/companion/tuning?slug=alpha-collection", {**self.companion()["tuning"], "packs": []})
         self.assertEqual(self.missing(), ["packs"])
         self.assertEqual(self.switch().status_code, 409)
 
@@ -987,21 +991,23 @@ class ReadyTests(ChatHarness):
 
     def test_each_uploader_has_their_own_list_but_the_terms_are_shared(self):
         self.finish_setup()
-        self.assertEqual([i["id"] for i in self.companion("beta-collection")["ready"] if not i["done"]], ["persona", "free", "packs", "texts"])
+        self.assertEqual([i["id"] for i in self.companion("beta-collection")["ready"] if not i["done"]], ["persona", "unlock", "packs", "intro", "texts"])
 
 
 class TuningHarness(ChatHarness):
     """Per uploader: how many rounds are free, how much of the chat the model sees, and its temperature."""
-    USUAL = {"free_rounds": 20, "context": 20, "temperature": 1.0, "packs": []}
+    USUAL = {"unlock_cents": 990, "unlock_replies": 20, "trial_rounds": 0, "context": 20, "temperature": 1.0, "packs": []}
 
     def tune(self, slug="alpha-collection", **changes):
         return self.call("PUT", f"/api/companion/tuning?slug={slug}", {**self.USUAL, **changes})
 
-    def visitor(self):
-        """The phone preview's fan, who gets what a customer would get."""
+    def visitor(self, unlocked=True):
+        """The phone preview's fan, who gets what a customer would get. Unlocked by hand, without the replies a fee brings."""
         self.finish_setup()
         self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
-        return self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["fan"]["id"]
+        fan = self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["fan"]["id"]
+        self.execute("UPDATE companion_fans SET unlocked=? WHERE id=?", (unlocked, fan))
+        return fan
 
     def body(self):
         return json.loads(self.sent[-1].content)
@@ -1010,13 +1016,14 @@ class TuningHarness(ChatHarness):
 class TuningTests(TuningHarness):
     def test_each_uploader_has_their_own(self):
         self.save_persona("beta-collection")
-        self.assertEqual(self.companion()["tuning"], self.USUAL)
-        self.assertEqual(self.tune(free_rounds=5, context=8, temperature=1.3).json()["tuning"], {"free_rounds": 5, "context": 8, "temperature": 1.3, "packs": []})
-        self.assertEqual(self.companion("beta-collection")["tuning"], self.USUAL)
+        usual = {**self.USUAL, "unlock_cents": None}
+        self.assertEqual(self.companion()["tuning"], usual)
+        self.assertEqual(self.tune(trial_rounds=5, context=8, temperature=1.3).json()["tuning"], {**self.USUAL, "trial_rounds": 5, "context": 8, "temperature": 1.3})
+        self.assertEqual(self.companion("beta-collection")["tuning"], usual)
         self.assertEqual(self.save_persona(style="更短").json()["tuning"]["context"], 8)
 
     def test_values_that_make_no_sense_are_refused(self):
-        for change in ({"free_rounds": -1}, {"free_rounds": 1001}, {"context": 3}, {"context": 61}, {"temperature": -0.1}, {"temperature": 1.4}, {"context": "x"}):
+        for change in ({"context": 3}, {"context": 61}, {"temperature": -0.1}, {"temperature": 1.4}, {"context": "x"}):
             with self.subTest(change=change):
                 self.assertEqual(self.tune(**change).status_code, 422)
         self.assertEqual(self.tune("beta-collection").status_code, 409)   # nothing saved for her yet
@@ -1041,7 +1048,7 @@ class TuningTests(TuningHarness):
         self.assertLessEqual(len(talk), 7)
 
     def test_a_visitor_gets_the_free_rounds_and_then_no_more_answers(self):
-        self.tune(free_rounds=2)
+        self.tune(trial_rounds=2)
         fan = self.visitor()
         self.assertEqual(self.state(fan)["left"], 2)
         self.assertEqual(self.answer(fan, "在吗")["left"], 1)
@@ -1051,15 +1058,15 @@ class TuningTests(TuningHarness):
         self.assertEqual((ended["guard"], ended["left"], len(self.sent)), ("trial", 0, calls))
         self.assertEqual(self.call("POST", f"/api/companion/fans/{fan}/retry").json()["guard"], "trial")
         self.assertEqual(len(self.state(fan)["messages"]), 4)
-        self.tune(free_rounds=3)
+        self.tune(trial_rounds=3)
         self.assertIsNone(self.answer(fan, "又来了")["guard"])
 
     def test_someone_in_danger_is_helped_after_the_trial_too(self):
-        self.tune(free_rounds=0)
+        self.tune(trial_rounds=0)
         self.assertEqual(self.answer(self.visitor(), "我不想活了")["guard"], "crisis")
 
     def test_only_answered_messages_count_and_clearing_the_chat_gives_none_back(self):
-        self.tune(free_rounds=3)
+        self.tune(trial_rounds=3)
         fan = self.visitor()
         self.answer(fan, "你是真人吗")
         self.reply = lambda request: httpx.Response(500)
@@ -1071,7 +1078,7 @@ class TuningTests(TuningHarness):
         self.assertEqual(self.call("POST", f"/api/companion/fans/{fan}/open").json()["left"], 2)   # her opening message is free
 
     def test_nobody_is_greeted_back_after_the_trial(self):
-        self.tune(free_rounds=1)
+        self.tune(trial_rounds=1)
         self.clock("2026-12-25 12:00")
         fan = self.visitor()
         self.answer(fan, "在吗")
@@ -1081,7 +1088,7 @@ class TuningTests(TuningHarness):
         self.assertEqual(self.sent, [])
 
     def test_the_admins_own_test_fans_have_no_limit(self):
-        self.tune(free_rounds=0)
+        self.tune(trial_rounds=0)
         fan = self.fan()
         self.assertIsNone(self.state(fan)["left"])
         self.assertIsNone(self.answer(fan, "在吗")["guard"])
@@ -1104,7 +1111,7 @@ class PackTests(TuningHarness):
                 self.assertEqual(self.tune(packs=packs).status_code, 422)
 
     def test_a_pack_continues_the_chat_when_the_trial_is_over(self):
-        self.tune(free_rounds=1, packs=[self.SMALL])
+        self.tune(trial_rounds=1, packs=[self.SMALL])
         fan = self.visitor()
         self.assertEqual(self.state(fan)["packs"], [self.SMALL])
         self.answer(fan, "在吗")
@@ -1115,19 +1122,19 @@ class PackTests(TuningHarness):
         self.assertEqual(self.answer(fan, "三")["guard"], "trial")
 
     def test_free_replies_are_used_first_and_paid_ones_are_never_lost(self):
-        self.tune(free_rounds=2, packs=[self.SMALL])
+        self.tune(trial_rounds=2, packs=[self.SMALL])
         fan = self.visitor()
         self.answer(fan, "在吗")
         self.buy(fan, self.SMALL)
         self.assertEqual((self.state(fan)["left"], self.state(fan)["paid"]), (3, 2))
         self.answer(fan, "在干嘛")
         self.assertEqual(self.state(fan)["paid"], 2)
-        self.tune(free_rounds=0, packs=[])   # the admin changes their mind
+        self.tune(trial_rounds=0, packs=[])   # the admin changes their mind
         self.call("DELETE", f"/api/companion/fans/{fan}/messages")
         self.assertEqual((self.state(fan)["left"], self.state(fan)["paid"]), (2, 2))
 
     def test_a_failed_reply_costs_nothing(self):
-        self.tune(free_rounds=0, packs=[self.SMALL])
+        self.tune(trial_rounds=0, packs=[self.SMALL])
         fan = self.visitor()
         self.buy(fan, self.SMALL)
         self.reply = lambda request: httpx.Response(500)
@@ -1183,8 +1190,8 @@ class CompanionTabTests(CompanionHarness):
       const root = b.find('#root');
       b.find('#editorScript').dataset.base = data.base;
       const toasts = [], sent = [];
-      await b.load(data.files.render, data.dir + '/companion_look.js', data.dir + '/companion_look_editor.js', data.dir + '/chat_terms_editor.js', data.dir + '/companion_stats.js', data.companion);
-      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {free_rounds: 20, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, model: data.model, persona,
+      await b.load(data.files.render, data.dir + '/companion_look.js', data.dir + '/companion_look_editor.js', data.dir + '/companion_choose_editor.js', data.dir + '/chat_terms_editor.js', data.dir + '/companion_stats.js', data.companion);
+      const about = persona => ({fields: data.fields, opening: '嗨', saved: data.saved, version: 3, tuning: {unlock_cents: 1990, unlock_replies: 20, trial_rounds: 0, context: 20, temperature: 1, packs: [{replies: 100, price_cents: 990}]}, intro: data.intro, usual_intro: data.intro, model: data.model, persona,
         fans: data.fans, look: data.look, usual_look: data.look, gradients: data.gradients, ready: data.checklist});
       let id = 10, chat = async () => ({reply: '<i>在河边</i>', guard: null, id: ++id}), messages = data.messages;
       const server = {
@@ -1261,7 +1268,7 @@ class CompanionTabTests(CompanionHarness):
 
     def tab(self, script, **data):
         return run(self.OPEN + script, companion=str(ROOT / "app/admin_static/companion.js"), dir=str(ROOT / "app/admin_static"),
-                   look=Look().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(),
+                   look=Look().model_dump(), intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(),
                    checklist=data.pop("checklist", [{"id": "packs", "label": "套餐和价格", "done": True, "part": "tuning"}]),
                    **{"saved": True, "model": "cn-model", "persona": PERSONA, "fields": self.companion()["fields"], "messages": [],
                       "settings": {**self.client.get(ADMIN + "/api/companion/settings").json(), **self.READY},
@@ -1289,7 +1296,7 @@ class CompanionTabTests(CompanionHarness):
         self.assertEqual((result["sent"][1]["title"], result["sent"][1]["privacy"]), ("title 18", "privacy 18"))
 
     def test_the_pack_form_suggests_prices_until_some_are_saved(self):
-        html = lambda packs: self.tab("server['GET '] = async () => ({...about(data.persona), tuning: {free_rounds: 20, context: 20, temperature: 1, packs: data.packs}}); await PDCompanion.open(root, ctx); await b.settle(); return b.find('#cpTuningBox').innerHTML;", packs=packs)
+        html = lambda packs: self.tab("server['GET '] = async () => ({...about(data.persona), tuning: {unlock_cents: data.packs.length ? 100 : null, unlock_replies: 20, trial_rounds: 0, context: 20, temperature: 1, packs: data.packs}}); await PDCompanion.open(root, ctx); await b.settle(); return b.find('#cpTuningBox').innerHTML;", packs=packs)
         suggested = html([])
         self.assertIn("建议", suggested)
         self.assertRegex(suggested, r'name="replies0"[^>]*value="50"')
@@ -1430,7 +1437,7 @@ class CompanionTabTests(CompanionHarness):
           server['GET '] = async () => ({...await usual(), ready: data.checklist.map(i => ({...i, done}))});
           server['PUT /tuning'] = async body => { done = true; return {tuning: body}; };
           await b.click('part', {part: 'tuning'});
-          await submit('cpTuning', Object.fromEntries(Object.entries({free_rounds: 5, context: 20, temperature: 1, replies0: 100, price0: 10, replies1: '', price1: '', replies2: '', price2: ''}).map(([k, value]) => [k, {value: String(value)}])));
+          await submit('cpTuning', {trial: {checked: false}, ...Object.fromEntries(Object.entries({unlock_yuan: 9.9, unlock_replies: 20, trial_rounds: 5, context: 20, temperature: 1, replies0: 100, price0: 10, replies1: '', price1: '', replies2: '', price2: ''}).map(([k, value]) => [k, {value: String(value)}]))});
           return {before, after: box()};
         """, checklist=[{"id": "packs", "label": "套餐和价格", "done": False, "part": "tuning"}])
         self.assertIn("套餐和价格", result["before"])
@@ -1444,20 +1451,32 @@ class CompanionTabTests(CompanionHarness):
         result = self.tab("""
           server['PUT /tuning'] = async body => ({...about(data.persona), tuning: body});
           const before = b.find('#cpTuningBox').innerHTML;
-          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1.3'},
+          await submit('cpTuning', {unlock_yuan: {value: '12.9'}, unlock_replies: {value: '30'}, trial: {checked: true}, trial_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1.3'},
             replies0: {value: '100'}, price0: {value: '12.5'}, replies1: {value: ''}, price1: {value: ''}, replies2: {value: '500'}, price2: {value: '39'}});
           return {before, after: b.find('#cpTuningBox').innerHTML, sent, toasts};
         """)
         self.assertIn('value="20"', result["before"])
-        self.assertEqual(result["sent"], [["PUT /tuning", {"free_rounds": 5, "context": 12, "temperature": 1.3,
+        self.assertEqual(result["sent"], [["PUT /tuning", {"unlock_cents": 1290, "unlock_replies": 30, "trial_rounds": 5, "context": 12, "temperature": 1.3,
                                                              "packs": [{"replies": 100, "price_cents": 1250}, {"replies": 500, "price_cents": 3900}]}]])
         self.assertIn('value="9.9"', result["before"])
         self.assertIn('value="1.3"', result["after"])
 
+    def test_a_blank_fee_is_not_saved_as_free(self):
+        result = self.tab("""
+          const empty = {value: ''};
+          await submit('cpTuning', {unlock_yuan: empty, unlock_replies: {value: '20'}, trial: {checked: false}, trial_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1'},
+            replies0: empty, price0: empty, replies1: empty, price1: empty, replies2: empty, price2: empty});
+          return {sent, toasts, html: b.find('#cpTuningBox').innerHTML};
+        """)
+        self.assertEqual(result["sent"], [])
+        self.assertIn("解锁费", result["toasts"][0])
+        self.assertIn('value="19.9"', result["html"])
+        self.assertNotRegex(result["html"], r'name="trial" type="checkbox" checked')
+
     def test_a_pack_with_only_half_filled_in_is_not_silently_dropped(self):
         result = self.tab("""
           const empty = {value: ''};
-          await submit('cpTuning', {free_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1'},
+          await submit('cpTuning', {unlock_yuan: {value: '1'}, unlock_replies: {value: '3'}, trial: {checked: false}, trial_rounds: {value: '5'}, context: {value: '12'}, temperature: {value: '1'},
             replies0: {value: '100'}, price0: empty, replies1: empty, price1: empty, replies2: empty, price2: empty});
           return {sent, toasts};
         """)

@@ -67,7 +67,12 @@ ENDED = {"guard": "trial", "reply": "", "id": None}   # said by the page, not in
 
 def left(fan, tuning) -> int | None:
     """Replies this fan still has, free and paid; None when they have no limit."""
-    return max(0, tuning["free_rounds"] - fan["rounds"]) + fan["paid_left"] if fan["on_trial"] else None
+    return max(0, tuning["trial_rounds"] - fan["rounds"]) + fan["paid_left"] if fan["on_trial"] else None
+
+
+def may_enter(fan, tuning) -> bool:
+    """Whether the chat opens at all. Someone who has talked may always come back to read it, unlocked or not."""
+    return not fan["on_trial"] or bool(fan["unlocked"] or fan["rounds"] or left(fan, tuning))
 
 
 def _keep(con, fan, speaker, model, result) -> dict:
@@ -124,7 +129,7 @@ async def answer(db, model, speaker, fan, text) -> dict:
         return {**result, "id": None}
     with db.transaction() as con:
         _check_same(con, fan)
-        if not fans.use_round(con, fan["id"], speaker.tuning["free_rounds"]):
+        if not fans.use_round(con, fan["id"], speaker.tuning["trial_rounds"]):
             return ENDED
         fans.say(con, fan["id"], "user", text)
         return _keep(con, fan, speaker, model, result)
@@ -150,6 +155,6 @@ async def another(db, model, speaker, fan) -> dict | None:
         _check_same(con, fan)
         if not fans.unsay(con, old["id"]):
             raise Gone
-        if not fans.use_round(con, fan["id"], speaker.tuning["free_rounds"]):
+        if not fans.use_round(con, fan["id"], speaker.tuning["trial_rounds"]):
             raise Gone   # rolls back: the old reply stays
         return _keep(con, fan, speaker, model, result)
