@@ -35,7 +35,7 @@ window.PDCompanionStats = (() => {
     <td>${count(now.people)}</td><td>${share(now.people, steps[0].people)}</td><td>${i ? share(now.people, steps[i - 1].people) : '—'}</td></tr>`;
 
   function draw() {
-    const {steps, replies, typical_replies, returned, revenue_cents, days, uploaders, orders, mode, unlock_cents, chooser, trial} = s.data;
+    const {steps, replies, typical_replies, returned, revenue_cents, days, uploaders, orders, mode, unlock_cents, chooser, trial, topics} = s.data;
     const at = Object.fromEntries(steps.map(one => [one.id, one.people]));
     const cells = (row, first = '') => first + steps.map(one => `<td>${count(row[one.id])}</td>`).join('') + `<td>¥${yuan(row.revenue_cents)}</td>`;
     const heads = steps.map(one => `<th scope="col">${esc(one.label)}</th>`).join('') + '<th scope="col">收入</th>';
@@ -48,6 +48,7 @@ window.PDCompanionStats = (() => {
         ${tile('收入', `¥${yuan(revenue_cents)}<small>解锁 ¥${yuan(unlock_cents)} · 套餐 ¥${yuan(revenue_cents - unlock_cents)}</small>`, '只算已确认的付款，不计入UP主结算')}</div>
       <h2 class="stats-title">从看到到付款</h2><p class="cs-verdict">${esc(verdict(steps))}</p>
       <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col"><span class="sr-only">占比图</span></th><th scope="col">人数</th><th scope="col">占看到的人</th><th scope="col">占上一步</th></tr></thead><tbody>${steps.map(step).join('')}</tbody></table>
+      <h2 class="stats-title">聊什么</h2>${about(topics)}
       <h2 class="stats-title">选人页</h2>${chooser.saw ? `<div class="stat-tiles">${tile('看到选人页', count(chooser.saw), '人数')}${tile('选了一位', percent(chooser.picked, chooser.saw), '看到选人页的人里，点开某位UP主的比例')}${tile('选了别人', percent(chooser.elsewhere, chooser.saw), '看到选人页的人里，选了来源主页以外的UP主的比例')}</div>`
         : '<p class="stats-note">这段时间没有人看到选人页：选人页关着，或者只有一位UP主开启。</p>'}
       ${uploaders.length ? `<h2 class="stats-title">按UP主</h2><p class="stats-note">「看到入口」和「点开」算在来源主页，之后的步骤算在粉丝选中的UP主。</p><table class="stats-table"><thead><tr><th scope="col">UP主</th><th scope="col">被选中</th>${heads}</tr></thead><tbody>${uploaders.map(u => `<tr><th scope="row">${esc(u.name)}</th>${cells(u, `<td>${count(u.picked)}</td>`)}</tr>`).join('')}</tbody></table>` : ''}
@@ -57,6 +58,16 @@ window.PDCompanionStats = (() => {
       <div id="csLink" role="status"></div>
       <div id="csOrders">${list(orders)}</div>
       <p class="stats-note">日期按北京时间。同一个人隔天再来，每天各算一次，合计只算一次。看了几位UP主，也只算一个人。这里只统计次数和人数，不包含任何聊天内容，一共 ${count(replies)} 条回复。</p>`;
+  }
+
+  /** Topics by how many talked about them. Only topics and counts ever leave the server. */
+  function about({shown = [], hidden = 0, least = 0, other = null, missing = []} = {}) {
+    const fits = other === null ? '' : `<p class="${other > 0.3 ? 'cp-notice' : 'stats-note'}">${other > 0.3 ? '话题分类不够用：' : ''}${percent(other, 1)} 的消息归到了「其他」。${missing.length ? `粉丝还常聊：${missing.map(esc).join('、')}。` : ''}${other > 0.3 ? '下面的比例先不要当真，请补充新的话题。' : ''}</p>`;
+    const few = hidden ? `另有 ${hidden} 个话题不足 ${least} 人，没有显示。` : '';
+    if (!shown.length) return `<p class="stats-note">还没有话题数据。${few || '粉丝同意新的隐私政策并开始聊天以后，这里会显示。'}</p>${fits}`;
+    return `${fits}<table class="stats-table"><thead><tr>${['话题', '人数', '人均条数', '隔天又来', '买了套餐', '好评'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${shown.map(t => `<tr><th scope="row">${esc(t.label)}</th><td>${count(t.people)}</td><td>${count(t.replies)}</td><td>${percent(t.returned, t.people)}</td><td>${percent(t.paid, t.people)}</td><td>${percent(t.up, t.votes)}</td></tr>`).join('')}</tbody></table>
+      <p class="stats-note">一个人可以聊几个话题。人均条数是粉丝发的，取中位数。后三列算的是聊过这个话题的人，不代表是话题让他们回来或付款。好评是这些人给过的全部评分。话题由 AI 判断，可能不准，不保存聊天原文。${few}</p>`;
   }
 
   /** For customer service: an order number or an email leads back to the order. */

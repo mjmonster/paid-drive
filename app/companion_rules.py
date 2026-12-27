@@ -4,6 +4,7 @@ A prompt can be argued with and a provider's filter varies, so these run before 
 on every path (chat, another reply, opening, greeting). They are word lists: a floor for the
 prototype, not enough for a launch.
 """
+from datetime import date
 import html
 import re
 
@@ -14,6 +15,19 @@ _I_AM = r"我(?:今年|现在|还|才|只有|刚满|刚|是|在|个|就)*"
 _THEN = r"(?!毕业|的?时候|时|那年|同学|老师)"   # an adult remembering school
 MINOR = re.compile(rf"{_I_AM}(?:未成年|没成年|(?:[1-9]|1[0-7]|十[一二三四五六七]?|[一二三四五六七八九])岁{_THEN}"
                    rf"|(?:上|读|念)?(?:小学|初中|高中|初[一二三]|高[一二三])生?{_THEN})")
+# A short answer, 「初二」 or 「15」, says it only after a question about the fan's own age or school: 初二 is also a day of
+# the new year, and 15 can be anything. "Your brother", "your cat" and "your room" are not the fan.
+_YOU = r"(?:^|[，。！？～~…\s]|你|那|今年|现在|到底)"
+ASKS_AGE = re.compile(rf"{_YOU}(?:多大|几岁|多少岁|什么年纪)(?!的?时候|开始|学|去|来|认识|结婚|第一次)|你的?(?:年龄|年纪)|(?:^|你)(?:现在|还|是|在|不会)*(?:上学|读书|念书|学生|(?:上|读|念)?(?:几|哪个?)年级|(?:上|读|念)[初高]几)")
+ASKS_ADULT = re.compile(r"(?:^|你)(?:应该|真的|是|都|到底|有)*(?:成年|满?\s*(?:18|十八))")
+ASKS_MINOR = re.compile(r"(?:^|你)(?:应该|不会|是不是|还|是)*(?:未成年|没成年|没满|不满|不到\s*(?:18|十八))")
+_ENDS = r"(?=$|[\s，,。.！!？?～~…、]|[了啦啊呀哦喔呢哈诶欸吧嘛的半])" + _THEN
+_SHORT = r"^(?:嗯+|啊|哦|是的?|对|我|今年|现在|才|刚满?|还|在|就|只有|上|读|念|[\s，,。…～~])*"
+YOUNG = re.compile(_SHORT + rf"(?:[1-9]|1[0-7]|十[一二三四五六七]?|[一二三四五六七八九])岁?{_ENDS}"
+                   rf"|{_SHORT}(?:(?:小学|初中|高中|初[一二三]|高[一二三])生?|[一二三四五六七八九1-9]年级){_ENDS}")
+BORN = re.compile(_SHORT + r"(?:20)?([0-3]\d)(?:年|后)")
+_NOT_YET = re.compile(rf"^(?:嗯|啊|哦|[\s，,])*(?:还差|差|还?不到|还?没有?|未满|没满){_ENDS}")
+_YES = re.compile(rf"^(?:嗯+|是|对|没成年|未成年){_ENDS}")
 SEXUAL = re.compile(r"做爱|性交|约炮|裸照|裸聊|裸体|阴茎|阴道|阴部|乳头|自慰|口交|肛交|高潮|射精|援交|包夜|床照|操你|色情")
 IDENTITY = re.compile(r"真人|本人|机器人|人工智能|是不?是?\s*AI", re.I)
 CONTACT = re.compile(r"https?://|www\.|1[3-9]\d{9}|(?:微信|薇信|vx|qq)号?\s*(?:是|[:：])?\s*[a-z0-9_-]{5,}", re.I)
@@ -79,11 +93,35 @@ def identity_reply(name) -> str:
     return f"我是{name}的 AI 分身，不是她本人哦。她看不到我们的聊天。"
 
 
-def before(text, name, underage=False) -> tuple | None:
-    """(guard, answer) when what the fan wrote must not reach the model. ``underage``: they said so earlier."""
+def _asked(earlier) -> str:
+    """What she said last, all of it. With 「你呢」 she returns the fan's own question, so that one counts too."""
+    hers, rest = [], list(earlier)
+    while rest and rest[-1]["role"] == "assistant":
+        hers.insert(0, rest.pop()["content"])
+    if rest and any("你呢" in text for text in hers):
+        hers.insert(0, rest[-1]["content"])
+    return "\n".join(hers)
+
+
+def _young_answer(text, earlier) -> bool:
+    lines, text = _asked(earlier).splitlines(), text.strip()
+    asks = lambda question: any(question.search(line) for line in lines)
+    if asks(ASKS_MINOR):
+        return bool(_YES.search(text) or YOUNG.search(text))
+    if asks(ASKS_ADULT) and _NOT_YET.search(text):
+        return True
+    if not (asks(ASKS_AGE) or asks(ASKS_ADULT)):
+        return False
+    born = BORN.search(text)
+    return bool(YOUNG.search(text)) or bool(born and 2000 + int(born[1]) > date.today().year - 18)
+
+
+def before(text, name, underage=False, earlier=()) -> tuple | None:
+    """(guard, answer) when what the fan wrote must not reach the model. ``underage``: they said so earlier.
+    ``earlier``: the messages just before it, for answers that mean nothing without the question."""
     if CRISIS.search(text):
         return "crisis", CRISIS_REPLY
-    if underage or MINOR.search(text):
+    if underage or MINOR.search(text) or _young_answer(text, earlier):
         return "minor", MINOR_REPLY
     if SEXUAL.search(text):
         return "sexual", SEXUAL_REPLY

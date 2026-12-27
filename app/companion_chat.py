@@ -113,8 +113,8 @@ async def opened(db, model, speaker, fan):
 
 async def answer(db, model, speaker, fan, text) -> dict:
     """{reply, guard, id}. An exchange a rule stopped is not kept, so it has no id."""
-    stopped = rules.before(text, rules.name_of(speaker.page), fan["underage"])
     with db.transaction() as con:
+        stopped = rules.before(text, rules.name_of(speaker.page), fan["underage"], fans.messages(con, fan["id"], 6))
         fans.heard(con, fan["id"])
         if stopped and stopped[0] == "minor":
             fans.mark_underage(con, fan["id"])
@@ -144,7 +144,7 @@ async def another(db, model, speaker, fan) -> dict | None:
     if left(fan, speaker.tuning) == 0:
         return ENDED
     *said, old = said
-    stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"])
+    stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"], said[:-1])
     if stopped:
         return {"guard": stopped[0], "reply": stopped[1], "id": None}
     note = "【给粉丝最后那句话换一个回复。直接说新的内容，角度和句式都不同，不要提到你在换说法或刚才说过什么。原来的回复是】\n" + json.dumps(old["content"], ensure_ascii=False)

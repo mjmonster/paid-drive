@@ -47,11 +47,15 @@ AI 分身可能调整、暂停或停止，我们会在页面上说明。
 # Since orders keep who placed them (app/order_clients.py). Saved policies may still have the older sentence.
 OLD_KEPT = "如果你留下邮箱，也会保存邮箱。"
 KEPT = "下单时，我们会保存 IP 地址（用来推算所在城市）、设备和浏览器类型，以及你从哪个渠道来到本站。如果你留下邮箱，也会保存邮箱。"
+# Since topics are counted (app/companion_topics.py), which looks for 「话题」 in the policy a fan accepted.
+OLD_USE = "邮箱只用来帮你找回订单。"
+TOPICS_USE = OLD_USE + "我们会用 AI 统计聊天的话题类别，用来改进 AI 分身。统计结果只有类别和次数，不包含聊天原文。"
+_ADDED = ((OLD_KEPT, KEPT), (OLD_USE, TOPICS_USE))   # each new sentence contains the older one
 PRIVACY = """一、我们保存什么
 你和 AI 分身的聊天内容，AI 从聊天里记下的事（例如爱好、宠物），你的评分，使用次数，以及购买记录。""" + KEPT + """
 
 二、用来做什么
-让聊天能接着上次继续、统计有多少人使用、处理付款，在你联系客服时找到订单，以及核对异常付款。邮箱只用来帮你找回订单。
+让聊天能接着上次继续、统计有多少人使用、处理付款，在你联系客服时找到订单，以及核对异常付款。""" + TOPICS_USE + """
 
 三、谁会看到
 聊天内容会发给 AI 模型服务商，由它生成回复。付款由支付平台处理。除此之外，我们不会把聊天内容提供给别人，法律另有规定的除外。UP主本人看不到你们的聊天。
@@ -126,32 +130,40 @@ def load(con) -> dict:
     return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING)}
 
 
+def _up_to_date(privacy) -> str:
+    """With what the site has come to keep and do since it was saved. Every other word stays."""
+    for old, new in _ADDED:
+        if new not in privacy:
+            privacy = privacy.replace(old, new)
+    return privacy
+
+
 def draft(con) -> dict:
     """What the admin's form opens with: as saved, with a paragraph the owner has since withdrawn replaced."""
     terms = load(con)
-    privacy = terms["privacy"] if KEPT in terms["privacy"] else terms["privacy"].replace(OLD_KEPT, KEPT)
-    return {**terms, "agreement": terms["agreement"].replace(NO_REFUND_PAYING, PAYING), "privacy": privacy}
+    return {**terms, "agreement": terms["agreement"].replace(NO_REFUND_PAYING, PAYING), "privacy": _up_to_date(terms["privacy"])}
 
 
 def outdated(con) -> bool:
     return draft(con)["agreement"] != load(con)["agreement"]
 
 
-def add_address(con):
-    """At each start: a saved policy with the older sentence gets today's (owner, 2026-12-27). It is a new version, so
+def update_privacy(con):
+    """At each start: a saved policy with older sentences gets today's (owner, 2026-12-27). It is a new version, so
     fans agree again. Every other word stays, and terms nobody has confirmed stay unconfirmed."""
     terms = load(con)
-    if confirmed(con) is None or KEPT in terms["privacy"] or OLD_KEPT not in terms["privacy"]:
+    if confirmed(con) is None or _up_to_date(terms["privacy"]) == terms["privacy"]:
         return
     try:
-        store(con, ChatTerms(**{**terms, "privacy": terms["privacy"].replace(OLD_KEPT, KEPT)}))
+        store(con, ChatTerms(**{**terms, "privacy": _up_to_date(terms["privacy"])}))
     except ValueError:   # saved under older rules: the portal's reminder asks the admin to do it
         pass
 
 
-def leaves_out_address(con) -> bool:
-    """The saved privacy policy does not say that an order keeps the buyer's IP address."""
-    return "IP" not in load(con)["privacy"]
+def left_out(con) -> list:
+    """What the site does and the saved privacy policy does not say, for the admin."""
+    privacy = load(con)["privacy"]
+    return [what for word, what in (("IP", "下单时会保存 IP 地址和设备"), ("话题", "会用 AI 统计聊天的话题类别")) if word not in privacy]
 
 
 def confirmed(con) -> int | None:

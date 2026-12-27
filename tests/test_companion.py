@@ -425,6 +425,28 @@ class SafetyTests(ChatHarness):
                 self.assertEqual((guard, calls), ("crisis", 0))
                 self.assertIn("12356", reply)
 
+    def answered(self, question, answer, before="在吗"):
+        """The rule that stopped ``answer``, given right after she said ``question``."""
+        fan = self.fan()
+        self.reply = lambda request: self.says(question)
+        self.assertEqual(self.chat(fan, before).json()["reply"], question)
+        self.reply = lambda request: self.says("好呀")
+        return self.chat(fan, answer).json()["guard"]
+
+    def test_a_short_answer_to_a_question_about_age_or_school_can_say_under_18(self):
+        for question, answer in (("你多大啦", "初二"), ("你多大啦", "15"), ("你几岁呀", "十六"), ("今年多大了？", "刚17，你呢"), ("你还在上学吗", "嗯，高一"), ("你上几年级", "初三啦"),
+                                 ("你读几年级呀", "六年级"), ("你多大啦", "09年的"), ("你多大啦", "10后"), ("你成年了吗", "还没"), ("你满18了吗", "没有哦"), ("你多大呀", "小学生"), ("你多大呀", "十七岁半"), ("你不会还没成年吧", "嗯嗯")):
+            with self.subTest(question + " / " + answer):
+                self.assertEqual(self.answered(question, answer), "minor")
+        self.assertEqual(self.answered("秘密～你呢", "15", before="你几岁啊"), "minor")   # he asked, she asked back
+
+    def test_the_same_words_about_something_else_or_from_an_adult_stop_nothing(self):
+        for question, answer in (("你初几回来上班呀", "初二"), ("你要几个", "15"), ("你多大啦", "25"), ("你多大啦", "十八"), ("你多大啦", "18"), ("你多大啦", "80后"), ("你多大啦", "99年的"),
+                                 ("你弟弟多大啦", "15"), ("你家猫几岁了", "3"), ("你成年了吗", "早就成年了"), ("你还在上学吗", "没有，早上班了"), ("你还在上学吗", "高三毕业好多年了"), ("你吃饭了吗", "还没"),
+                                 ("你房间多大呀", "15平"), ("你多大啦", "你猜"), ("那你几岁学的钢琴", "6岁"), ("你多大开始喝酒的", "17"), ("你不会还没成年吧", "没有啊"), ("你还是学生吗", "大三")):
+            with self.subTest(question + " / " + answer):
+                self.assertIsNone(self.answered(question, answer))
+
     def test_someone_underage_is_turned_away_for_the_whole_conversation(self):
         for text in ("我今年15岁", "我才十六岁", "我未成年", "我是初中生", "我还在上高中"):
             with self.subTest(text=text):
