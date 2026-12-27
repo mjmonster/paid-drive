@@ -160,6 +160,10 @@ def register(application, *, settings, db, catalog, variants, videos, companion_
     def companion_look_editor_js():
         return static("companion_look_editor.js", "text/javascript")
 
+    @application.get(base + "/companion-choose-editor.js", include_in_schema=False)
+    def companion_choose_editor_js():
+        return static("companion_choose_editor.js", "text/javascript")
+
     @application.get(base + "/chat-terms-editor.js", include_in_schema=False)
     def chat_terms_editor_js():
         return static("chat_terms_editor.js", "text/javascript")

@@ -12,9 +12,10 @@ window.PDCompanion = (() => {
   const EMPTY = {root: null, ctx: null, saved: false, version: 0, stage: 'off', ready: [], tuning: null, model: null, persona: null, fields: [], opening: '', fans: [],
     settings: null, changing: false, fan: null, talk: [], summary: '', memories: [], ratings: [], text: '', busy: ''};   // talk: what the site keeps, plus what a rule stopped (no id, gone after a reload)
   const SUGGESTED = [{replies: 50, price_cents: 600}, {replies: 100, price_cents: 1000}, {replies: 300, price_cents: 2500}];
+  const SUGGESTED_FEE = 990, SUGGESTED_TRIAL = 5;
   const PACKS = [0, 1, 2];   // rows for message packs (app/companion.py MOST_PACKS)
   const drafts = new Map();   // slug -> unsaved persona text, so another tab or uploader does not lose it
-  const PARTS = [['talk', '人设和试聊'], ['box', '主页小方框'], ['background', '聊天背景'], ['texts', '聊天文字'], ['tuning', '试用和套餐'], ['terms', '18+ 和协议（共用）'], ['stats', '效果数据']];
+  const PARTS = [['choose', '选人页（共用）'], ['intro', '详情页'], ['talk', '人设和试聊'], ['box', '主页小方框'], ['background', '聊天背景'], ['texts', '聊天文字'], ['tuning', '解锁和套餐'], ['terms', '18+ 和协议（共用）'], ['stats', '效果数据']];
   let part = 'talk';   // the screen that is open; kept when another uploader is picked
   const chosen = new Map();   // slug -> the pretend fan last talked as
   const api = (tail = '', method, body) => s.ctx.api('/api/companion' + tail + (/^\/(settings|(fans|messages|memories|ratings)\/.)/.test(tail) ? '' : `?slug=${encodeURIComponent(s.ctx.slug)}`),
@@ -64,7 +65,7 @@ window.PDCompanion = (() => {
     s.root.innerHTML = `<div class="stats cp ${s.saved ? 'is-saved' : ''}">
       <nav class="cp-parts" aria-label="AI 分身设置">${PARTS.map(([name, label]) => `<button type="button" data-part="${name}">${label}</button>`).join('')}</nav>
       <p class="cp-notice">内部测试：只有登录后台的人能看到，粉丝看不到。正式开放前，必须先完成未成年人保护和法律要求。</p>
-      <section id="cpStageBox"></section><section id="cpLookBox"></section><section id="cpTuningBox"></section><section id="cpTermsBox"></section><section id="cpStatsBox"></section>
+      <section id="cpStageBox"></section><section id="cpChooseBox"></section><section id="cpIntroBox"></section><section id="cpLookBox"></section><section id="cpTuningBox"></section><section id="cpTermsBox"></section><section id="cpStatsBox"></section>
       <div class="cp-cols"><section id="cpPersonaBox"></section><div class="cp-side"><section id="cpSettingsBox"></section><section id="cpChatBox"></section><section id="cpMemoryBox"></section><section id="cpRatingsBox"></section></div></div></div>`;
     drawPersona();
     drawStage();
@@ -80,11 +81,13 @@ window.PDCompanion = (() => {
     part = name;
     s.root.querySelector('.cp').dataset.open = name;   // not data-part: that marks the buttons
     for (const button of s.root.querySelectorAll('[data-part]')) button.setAttribute('aria-current', String(button.dataset.part === name));
+    if (name === 'choose') window.PDChooserEditor.open(s.root.querySelector('#cpChooseBox'), s.ctx);
     if (name === 'terms') window.PDTermsEditor.open(s.root.querySelector('#cpTermsBox'), s.ctx);
     if (name === 'stats') window.PDCompanionStats.open(s.root.querySelector('#cpStatsBox'), s.ctx);
-    if (!['box', 'background', 'texts'].includes(name)) return;
-    if (!s.saved) { box('#cpLookBox', '<p class="stats-note">先保存人设。</p>'); return; }
+    if (!['intro', 'box', 'background', 'texts'].includes(name)) return;
+    if (!s.saved) { box(name === 'intro' ? '#cpIntroBox' : '#cpLookBox', '<p class="stats-note">先保存人设。</p>'); return; }
     const {profile, cover} = s.ctx.page();
+    if (name === 'intro') { window.PDIntroEditor.open(s.root.querySelector('#cpIntroBox'), s.ctx, {intro: s.intro, usual: s.usual_intro, name: profile.name, avatar: profile.avatar, tuning: s.tuning, saved: s.ready.find(item => item.id === 'intro')?.done}); return; }
     window.PDLookEditor.open(s.root.querySelector('#cpLookBox'), s.ctx, {look: s.look, usual_look: s.usual_look, gradients: s.gradients, tuning: s.tuning, name: profile.name, avatar: profile.avatar, cover: cover.image});
     window.PDLookEditor.show(name);
   }
@@ -109,30 +112,47 @@ window.PDCompanion = (() => {
     const name = esc(s.ctx.page().profile.name || '这位UP主'), locked = !on && open.length > 0, paused = on && open.length > 0;
     box('#cpStageBox', `<div class="cp-master ${paused ? 'is-paused' : on ? 'is-on' : ''}"><div><h2>${name}的 AI 分身</h2>
         <p class="cp-master-state">${paused ? '已暂停' : on ? '已开启' : '已关闭'}</p>
-        <p>${paused ? `还差 ${open.length} 项设置，现在打不开。补上后自动恢复。` : on ? '可以聊天，可以购买回复。' : locked ? `还差 ${open.length} 项设置，完成后才能开启。` : '不能聊天，不能购买。聊天记录和没用完的回复都会保留。'}</p></div>
+        <p>${paused ? `还差 ${open.length} 项设置，现在打不开。补上后自动恢复。` : on ? '可以解锁、聊天和购买回复。' : locked ? `还差 ${open.length} 项设置，完成后才能开启。` : '不能解锁，不能聊天，不能购买。聊天记录和没用完的回复都会保留。'}</p></div>
       <button type="button" class="cp-master-switch" role="switch" aria-checked="${on}" aria-label="${on ? '关闭' : '开启'}${name}的 AI 分身" data-companion="stage" ${locked ? 'disabled' : ''}><i></i><span>${on ? '开' : '关'}</span></button></div>
       <p class="cp-master-note">这是${name}的总开关，不影响其他UP主。目前开启后只有登录后台的人能打开，粉丝还看不到。${on && !open.length ? ` <a class="tool-link" href="${esc(address)}" target="_blank" rel="noopener">打开预览页 ↗</a>` : ''}</p>
       ${(s.advice || []).map(text => `<p class="lk-warn">${esc(text)}</p>`).join('')}${open.length ? `<ul class="cp-ready">${s.ready.map(item => `<li class="${item.done ? 'is-done' : ''}"><span>${item.done ? '✓' : '○'} ${esc(item.label)}</span>${item.done ? '<small>已设置</small>' : `<button type="button" class="tool-link" data-part="${esc(item.part)}">去设置</button>`}</li>`).join('')}</ul>
-      <p class="stats-note">每一项都要看过并保存一次，才能开启。</p>` : '<p class="cp-ready is-done">✓ 人设、模型、免费条数、套餐价格、聊天文字、18+ 和协议都已设置。</p>'}`);
+      <p class="stats-note">每一项都要看过并保存一次，才能开启。</p>` : '<p class="cp-ready is-done">✓ 人设、模型、解锁费、套餐、详情页、聊天文字、18+ 和协议都已设置。</p>'}`);
   }
   /** Something was saved on one of the screens: ask what is still missing. */
   async function recheck() {
-    const {ctx} = s, {ready, stage, advice} = await api();
-    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice}); drawStage(); }
+    const {ctx} = s, {ready, stage, advice, intro} = await api();
+    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice, intro}); drawStage(); }
   }
   function drawTuning() {
     // Never a blank form: until packs are saved, prices to start from.
     const packs = s.tuning.packs.length ? s.tuning.packs : SUGGESTED;
     const field = (name, label, least, most, step, help) => `<label>${label}<small>${help}</small>
       <input name="${name}" type="number" inputmode="decimal" min="${least}" max="${most}" step="${step}" value="${esc(s.tuning[name])}" required></label>`;
-    box('#cpTuningBox', s.saved ? `<form id="cpTuning" class="cp-settings"><h2 class="stats-title">试用和套餐 <small>只对这位UP主</small></h2>
-      ${field('free_rounds', '免费回复条数', 0, 1000, 1, '每位粉丝一共能免费收到几条回复。0 表示没有免费体验。被规则拦下的不算。你的测试粉丝不受限制，只有手机预览会受限')}
-      ${field('context', '记住最近几条原话', 6, 60, 1, '双方的消息都算。更早的会变成摘要。越大越连贯，也越贵')}
-      ${field('temperature', '温度', 0, 1.3, 0.1, '默认 1.0，实测最稳。1.3 更活泼，但偶尔会说不通；0.5 会总说同样的话')}
-      <fieldset><legend>回复套餐</legend><small>免费体验用完后可以买，最多三种，留空就不显示。</small>${s.tuning.packs.length ? '' : '<p class="lk-warn">下面是建议价格，改成你们的价格，再保存。</p>'}
+    const {unlock_cents: fee, trial_rounds: trial} = s.tuning;
+    box('#cpTuningBox', s.saved ? `<div class="lk"><form id="cpTuning" class="cp-settings"><h2 class="stats-title">解锁和套餐 <small>只对这位UP主</small></h2>
+      <p class="stats-note">粉丝要先解锁她，才能和她聊天。</p>${fee == null || !s.tuning.packs.length ? '<p class="lk-warn">下面是建议价格，改成你们的价格，再保存。</p>' : ''}
+      <h3>解锁</h3><label>解锁费（元）<small>付一次，一直有效。0 表示不收费</small><input name="unlock_yuan" type="number" inputmode="decimal" min="0" max="1000" step="0.01" value="${esc((fee ?? SUGGESTED_FEE) / 100)}" required></label>
+      ${field('unlock_replies', '解锁后含几条回复', 1, 1000, 1, '用完后，再买下面的套餐。被规则拦下的不算')}
+      <h3>试聊</h3><label class="lk-tick"><span>允许试聊<small>关闭时，不解锁就不能聊天。打开后，详情页会多一个「先免费聊」按钮</small></span><input name="trial" type="checkbox" ${trial ? 'checked' : ''}></label>
+      <label id="tuTrial" ${trial ? '' : 'hidden'}>试聊几条<small>每位粉丝只有一次，不是每天</small><input name="trial_rounds" type="number" min="1" max="50" step="1" value="${trial || SUGGESTED_TRIAL}"></label>
+      <fieldset><legend>回复套餐</legend><small>解锁后回复用完了才出现，最多三种，留空就不显示。</small>
       ${PACKS.map(i => { const pack = packs[i]; return `<div class="cp-pack"><input name="replies${i}" type="number" min="1" max="10000" step="1" value="${esc(pack?.replies)}" aria-label="套餐 ${i + 1} 回复条数"> 条
         ¥ <input name="price${i}" type="number" min="0.01" max="1000" step="0.01" value="${esc(pack && pack.price_cents / 100)}" aria-label="套餐 ${i + 1} 价格（元）"></div>`; }).join('')}</fieldset>
-      <p><button class="btn btn-primary" type="submit">保存设置</button></p></form>` : '');
+      <h3>回复设置</h3>${field('context', '记住最近几条原话', 6, 60, 1, '双方的消息都算。更早的会变成摘要。越大越连贯，也越贵')}
+      ${field('temperature', '温度', 0, 1.3, 0.1, '默认 1.0，实测最稳。1.3 更活泼，但偶尔会说不通；0.5 会总说同样的话')}
+      <p class="lk-save"><button class="btn btn-primary" type="submit">保存设置</button></p></form>
+      <div class="lk-side"><div class="lk-phone"><div class="lk-screen lk-dark" id="tuScreen" inert></div></div><p class="stats-note">用的是左边还没保存的内容</p></div></div>` : '');
+    if (s.saved) previewUnlock({unlock_cents: fee ?? SUGGESTED_FEE, unlock_replies: s.tuning.unlock_replies, trial_rounds: trial});
+  }
+  function previewUnlock({unlock_cents, unlock_replies, trial_rounds}) {
+    const screen = s.root.querySelector('#tuScreen'), {name, avatar} = s.ctx.page().profile;
+    if (!screen || !s.intro) return;
+    screen.innerHTML = window.PDLook.detail({name, avatar, intro: s.intro}, {unlocked: false, left: trial_rounds, unlock: {price_cents: unlock_cents, replies: unlock_replies}}, s.ctx.media, false);
+    window.PDLook.aim(screen);
+  }
+  /** The money part of the form as it stands. A blank fee is not a fee of zero. */
+  function unlockOf({unlock_yuan, unlock_replies, trial, trial_rounds}) {
+    return {unlock_cents: unlock_yuan.value === '' ? null : Math.round(Number(unlock_yuan.value) * 100), unlock_replies: Number(unlock_replies.value), trial_rounds: trial.checked ? Number(trial_rounds.value) : 0};
   }
   /** Not redrawn when something ends, since a key that was just typed must survive a refusal. So its buttons are
    * never greyed out; a press while something runs does nothing. */
@@ -323,6 +343,8 @@ window.PDCompanion = (() => {
   };
 
   document.addEventListener('input', event => {
+    const money = event.target.closest('#cpTuning');
+    if (money?.elements) { s.root.querySelector('#tuTrial').hidden = !money.elements.trial.checked; previewUnlock(unlockOf(money.elements)); return; }
     if (event.target.closest('#cpForm')) { s.text = event.target.value; return; }   // must survive a redraw
     if (!event.target.closest('#cpPersona')) return;
     const {name, value} = event.target;
@@ -342,7 +364,9 @@ window.PDCompanion = (() => {
       if (half !== undefined) { s.ctx.toast(`套餐 ${half + 1} 的条数和价格要一起填。`, true); return; }
       const packs = PACKS.filter(i => form.elements['replies' + i].value && form.elements['price' + i].value)
         .map(i => ({replies: value('replies' + i), price_cents: Math.round(value('price' + i) * 100)}));
-      await tune({free_rounds: value('free_rounds'), context: value('context'), temperature: value('temperature'), packs});
+      const unlock = unlockOf(form.elements);
+      if (unlock.unlock_cents === null) { s.ctx.toast('请填写解锁费。不想收费就填 0。', true); return; }
+      await tune({...unlock, context: value('context'), temperature: value('temperature'), packs});
       return;
     }
     if (form.id === 'cpSettings') {

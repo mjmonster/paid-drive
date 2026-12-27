@@ -96,10 +96,10 @@ class PreviewLookTests(LookHarness):
             content["contact"]["wechat_id"] = "wx-alpha-88"
             content["posts"][1]["hidden_text"] = "付费内容在这里哦哦"
         self.edit("alpha-collection", page)
-        self.tune(free_rounds=7)
+        self.tune(trial_rounds=7)
         shown = self.shown()
         self.assertEqual(shown["look"], self.look())
-        self.assertEqual(shown["free_rounds"], 7)
+        self.assertEqual(shown["trial_rounds"], 7)
         self.assertEqual(shown["model"], "cn-model")
         text = str(shown)
         self.assertNotIn("wx-alpha-88", text)

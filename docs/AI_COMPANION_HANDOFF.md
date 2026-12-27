@@ -40,7 +40,9 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 | `app/companion_look.py` | How her chat looks and what its page says: checks, usual values, storage (`personas.look_json`) |
 | `app/admin_static/companion_look.*` | Draws the background and the small box, for the phone page and the portal's previews alike |
 | `app/admin_static/companion_look_editor.js`, `chat_terms_editor.js` | The tab's screens for the look and for the terms |
-| `app/pack_orders.py` | Orders for message packs, apart from `orders`, because settlement, buyer counts and access all read that one |
+| `app/companion_chooser.py`, `app/companion_intro.py` | The page to choose an uploader on (one for all) and each uploader's introduction. Words that make her sound underage are refused |
+| `app/admin_static/companion_choose_editor.js` | The tab's screens for both, beside a phone drawn by `companion_look.js` |
+| `app/pack_orders.py` | Orders for unlocking and for message packs, apart from `orders`, because settlement, buyer counts and access all read that one |
 | `app/companion_stats.py`, `app/admin_static/companion_stats.js` | 「效果数据」: funnel, return rate, pack income. Counts only, never words. `audience_of` must learn to say `customer` when a public page exists |
 | `app/chat_terms.py` | The 18+ notice, service agreement and privacy policy in front of the chat, one set for every uploader, with templates |
 | `app/admin_static/companion.js` | The 「AI 分身（测试）」 tab |
@@ -51,11 +53,13 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 - **Switch:** one per uploader, `off` (default) or `preview`. Preview opens `<admin path>/companion-preview/<slug>` for a logged-in
   admin only. There is deliberately no public stage; adding one means finishing [AI_COMPANION.md](AI_COMPANION.md) first.
 - **The switch** is per uploader and asked on every message and purchase, so off also stops a page that is already open. Payments under way are still credited. The admin's pretend fans go on.
-- **Before the switch can be turned on** (`app/companion_ready.py`): persona, model key, free replies, at least one priced pack, chat texts and the terms must each have been saved. The same list closes the page again if something is removed. A future public switch must use it too. Every form opens with a template, never blank; saving is how the admin confirms it.
-- **Free trial:** each uploader has a number of free replies per fan (default 20), in total, not per day. Only the phone preview's fan is
-  limited; the admin's test fans are not. Messages a rule stopped are free, 换一个 counts, clearing the chat gives none back. At the end the
-  page says so plainly, not in her voice; nobody is greeted back, and signs of self-harm are still answered.
-- **Message packs** (chosen by the owner on 2026-12-26 for after the trial): up to three per uploader, replies and price. Offered by the page
+- **Before the switch can be turned on** (`app/companion_ready.py`): persona, model key, unlock fee, at least one priced pack, introduction, chat texts and the terms must each have been saved. The same list closes the page again if something is removed. A future public switch must use it too. Every form opens with a template, never blank; saving is how the admin confirms it.
+- **Unlocking** (`companion.unlocking`, `companion_fans.unlocked`): a visitor pays an uploader's fee (`unlock_cents`, 0 = free, not set = her
+  switch stays locked) before talking to her. It is an order of kind `unlock` in `pack_orders`, settled like a pack, and adds `unlock_replies`.
+  Only then can packs be bought. The admin's own test fans in the tab are never locked.
+- **Free messages before unlocking** (`trial_rounds`): 0 unless the admin switches them on. In total per fan and uploader, not per day. Messages
+  a rule stopped are free, 换一个 counts, clearing the chat gives none back. Someone who has talked may always come back to read.
+- **Message packs** (chosen by the owner on 2026-12-26 for when the replies run out): up to three per uploader, replies and price. Offered by the page
   only when nothing is left. In live mode a pack is a ZPay order, settled by the same notify and status check as unlocks (`live_order` in `app/main.py`); in demo mode it is paid at once without money. It never creates an `orders` or `purchases` row.
   Free replies are used first; paid ones are kept apart (`paid_left`), so changing the trial never takes them. The server only accepts a pack
   on offer at that exact price, once per purchase id. Someone marked under 18 cannot buy.

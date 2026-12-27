@@ -33,6 +33,16 @@ def names(con, creator_id) -> list:
     return [dict(r) for r in con.execute("SELECT id,name FROM companion_fans WHERE creator_id=? ORDER BY created_at,rowid", (creator_id,))]
 
 
+def named(con, creator_id, name) -> dict | None:
+    row = con.execute("SELECT * FROM companion_fans WHERE creator_id=? AND name=?", (creator_id, name)).fetchone()
+    return dict(row) if row else None
+
+
+def unlock(con, fan_id) -> bool:
+    """False when she was unlocked already."""
+    return con.execute("UPDATE companion_fans SET unlocked=1 WHERE id=? AND unlocked=0", (fan_id,)).rowcount > 0
+
+
 def mark_underage(con, fan_id):
     con.execute("UPDATE companion_fans SET underage=1 WHERE id=?", (fan_id,))
 
@@ -51,10 +61,10 @@ def say(con, fan_id, role, content, model=None, persona_version=None) -> int:
                        (fan_id, role, content, model, persona_version, now())).lastrowid
 
 
-def use_round(con, fan_id, free_rounds) -> bool:
+def use_round(con, fan_id, trial_rounds) -> bool:
     """Take one reply, free ones first. False when none is left (e.g. two messages sent at once)."""
     return any(con.execute(f"UPDATE companion_fans SET {change} WHERE id=? AND {allowed}", (fan_id, *values)).rowcount
-               for change, allowed, values in (("rounds=rounds+1", "(on_trial=0 OR rounds<?)", (free_rounds,)),
+               for change, allowed, values in (("rounds=rounds+1", "(on_trial=0 OR rounds<?)", (trial_rounds,)),
                                                ("paid_left=paid_left-1", "paid_left>0", ())))
 
 

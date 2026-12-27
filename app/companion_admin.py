@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, create_model, field_validator
 
-from . import chat_terms, creators, companion, companion_chat as chat, companion_fans as fans, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_stats as stats, pack_orders, companion_rules as rules, page as pages
+from . import chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_stats as stats, pack_orders, companion_rules as rules, page as pages
 from .access import audit, normalize_email
 from .chat_model import ModelError
 
@@ -45,8 +45,12 @@ class Pack(BaseModel):
     price_cents: int = Field(strict=True, ge=companion.PACK["price_cents"][0], le=companion.PACK["price_cents"][1])
 
 
-class PackRequest(Pack):
-    """The pack as the buyer saw it: refused if it is no longer on offer at that price."""
+class OrderRequest(BaseModel):
+    """The pack, or the unlocking, as the buyer saw it: refused if it is no longer on offer at that price."""
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["pack", "unlock"] = "pack"
+    replies: int = Field(strict=True, ge=1)
+    price_cents: int = Field(strict=True, ge=0)
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     email: str | None = Field(None, max_length=254)
 
@@ -54,7 +58,9 @@ class PackRequest(Pack):
 class TuningRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     packs: list[Pack] = Field(default=[], max_length=companion.MOST_PACKS)
-    free_rounds: int = _between("free_rounds")
+    unlock_cents: int = _between("unlock_cents")
+    unlock_replies: int = _between("unlock_replies")
+    trial_rounds: int = _between("trial_rounds")
     context: int = _between("context")
     temperature: float = _between("temperature")
 
@@ -114,7 +120,7 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         shown = persona or companion.starter(page)
         return {"saved": persona is not None, "version": version, "persona": shown, "opening": companion.opening(shown, page),
                 "model": model.name, "stage": companion.stage(con, creator_id), "ready": ready.checklist(con, creator_id, model.name),
-                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "advice": [] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"],
+                "tuning": companion.tuning(con, creator_id), "look": looks.load(con, creator_id), "usual_look": looks.Look().model_dump(), "gradients": looks.gradients(), "intro": intros.load(con, creator_id, page), "usual_intro": intros.draft(page), "advice": [] if support(page)["qr"] else ["客服二维码还没有设置，顾客点「联系客服」时加不到你们。请在「编辑」里，页面最下方的客服弹窗上传。"],
                 "fields": [asdict(field) for field in companion.FIELDS], "fans": fans.names(con, creator_id)}
 
     def fan_for(con, fan_id):
@@ -135,14 +141,14 @@ def register(application, *, base, db, catalog, model, current_admin, collection
         if not order:
             return None
         pending = order["status"] == "pending"
-        return {**{key: order[key] for key in ("id", "reference", "status", "replies", "amount_cents")},
-                "pay_url": gateway.pay_url(order["reference"], order["amount_cents"], f"聊天回复 {order['replies']} 条", "/payment/done") if pending and app_mode == "live" else None}
+        return {**{key: order[key] for key in ("id", "kind", "reference", "status", "replies", "amount_cents")},
+                "pay_url": gateway.pay_url(order["reference"], order["amount_cents"], "解锁 AI 聊天" if order["kind"] == "unlock" else f"聊天回复 {order['replies']} 条", "/payment/done") if pending and app_mode == "live" else None}
 
     def fan_state(con, fan_id):
         fan = fan_for(con, fan_id)
         tuning = companion.tuning(con, fan["creator_id"])
         return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")},
-                "left": chat.left(fan, tuning), "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
+                "left": chat.left(fan, tuning), "unlocked": bool(fan["unlocked"]), "unlock": companion.unlocking(tuning), "trial_rounds": tuning["trial_rounds"], "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
                 "order": shown_order(pack_orders.waiting(con, fan_id, app_mode)), "simulated": app_mode != "live",
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
@@ -260,6 +266,49 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             audit(con, "companion_look", f"{collection['id']} by {session['username']}")
             return described(con, collection["id"], page)
 
+    @application.put(base + "/intro", include_in_schema=False)
+    def introduce(payload: intros.Intro, request: Request, slug: str | None = None):
+        session = current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.transaction() as con:
+            page = pages.load(con, collection)
+            try:
+                intro = intros.clean(payload, page, pages.media_kinds(con, collection["id"]))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            if not intros.store(con, collection["id"], intro):
+                raise HTTPException(409, "请先保存人设。")
+            audit(con, "companion_intro", f"{collection['id']} by {session['username']}")
+            return described(con, collection["id"], page)
+
+    def chooser_state(con):
+        return {"chooser": choosers.load(con), "uploaders": choosers.roster(con, app_mode, model.name, catalog)}
+
+    @application.get(base + "/chooser", include_in_schema=False)
+    def get_chooser(request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            return chooser_state(con)
+
+    @application.put(base + "/chooser", include_in_schema=False)
+    def put_chooser(payload: choosers.Chooser, request: Request):
+        """The same page for everyone, whoever's page they come from."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            choosers.store(con, payload)
+            audit(con, "companion_chooser", f"by {session['username']}")
+            return chooser_state(con)
+
+    @application.post(base + "/choose", include_in_schema=False)
+    def choose(request: Request, slug: str | None = None):
+        """Whom the visitor of the phone preview can talk to."""
+        current_admin(request, write=True)
+        collection = collection_for(slug)
+        with db.connection() as con:
+            shown = choosers.load(con)
+            return {"chooser": {key: shown[key] for key in ("on", "title", "text")},
+                    "cards": choosers.cards(con, app_mode, model.name, catalog, collection["id"], PREVIEW_FAN)}
+
     @application.post(base + "/preview", include_in_schema=False)
     def open_preview(request: Request, slug: str | None = None):
         """What the phone prototype shows. It talks as its own pretend fan, who gets the free trial a customer would."""
@@ -272,15 +321,15 @@ def register(application, *, base, db, catalog, model, current_admin, collection
             if missing:
                 raise HTTPException(409, f"暂时打不开，请先在后台设置：{missing}。")
             page = pages.load(con, collection)
-            fan = next((f["id"] for f in fans.names(con, collection["id"]) if f["name"] == PREVIEW_FAN), None)
+            fan = fans.named(con, collection["id"], PREVIEW_FAN)
             return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"), "cover": page["cover"].get("image"),
                     "look": looks.load(con, collection["id"]), "gradients": looks.gradients(), "terms": chat_terms.load(con), "support": support(page), "model": model.name,
-                    "free_rounds": companion.tuning(con, collection["id"])["free_rounds"],
+                    "slug": collection["slug"], "intro": intros.load(con, collection["id"], page), "terms_version": chat_terms.confirmed(con),
                     "items": [{"id": item["id"], "title": item["title"], "url": f"{portal}/api/items/{collection['id']}/{collection['version']}/{item['id']}"}
                               for item in collection["items"][:collection["preview_count"]]],
                     "page": pages.for_viewer(page, collection, unlocked=False, payer_count=pages.payer_count(con, collection["id"], app_mode),
                                              peers=creators.row(con, app_mode, collection["id"])),
-                    **fan_state(con, fan or fans.add(con, collection["id"], PREVIEW_FAN, on_trial=True))}
+                    **fan_state(con, fan["id"] if fan else fans.add(con, collection["id"], PREVIEW_FAN, on_trial=True))}
 
     @application.get(base + "/settings", include_in_schema=False)
     def get_settings(request: Request):
@@ -338,25 +387,40 @@ def register(application, *, base, db, catalog, model, current_admin, collection
     @application.post(base + "/fans/{fan_id}/open", include_in_schema=False)
     async def open_chat(fan_id: str, request: Request):
         """Her opening message or a greeting, if one is due, then the conversation. Slow when the model writes it."""
+        current_admin(request, write=True)
+        with db.connection() as con:
+            fan = fan_for(con, fan_id)
+            if not chat.may_enter(fan, companion.tuning(con, fan["creator_id"])):
+                raise HTTPException(409, "解锁以后才能和她聊天。")
         await talk(request, fan_id, lambda fan, speaker: chat.opened(db, model, speaker, fan))
         with db.connection() as con:
             return fan_state(con, fan_id)
 
     @application.post(base + "/fans/{fan_id}/orders", include_in_schema=False)
-    async def order_pack(fan_id: str, payload: PackRequest, request: Request):
-        """Buy a pack. Live: a ZPay order, paid in Alipay; the replies come when ZPay confirms. Demo: paid at once, no money."""
+    async def order(fan_id: str, payload: OrderRequest, request: Request):
+        """Unlock her, or buy a pack. Live: a ZPay order, paid in Alipay; the replies come when ZPay confirms. Demo: paid at once, no money."""
         session = current_admin(request, write=True)
         limit("pack-order:" + session["username"], 30, 3600)
         email = normalize_email(payload.email)
         with db.transaction() as con:
-            fan, pack = fan_for(con, fan_id), payload.model_dump(exclude={"id", "email"})
+            fan, pack = fan_for(con, fan_id), payload.model_dump(exclude={"id", "email", "kind"})
             check_open(con, fan)
             if not fan["on_trial"] or fan["underage"]:
                 raise HTTPException(409, "这位粉丝不能购买回复。")
-            if pack not in companion.tuning(con, fan["creator_id"])["packs"]:
-                raise HTTPException(409, "这个套餐已经更新，请刷新后再选。")
+            tuning, unlocking = companion.tuning(con, fan["creator_id"]), payload.kind == "unlock"
+            if unlocking and fan["unlocked"] and not pack_orders.get(con, payload.id):
+                raise HTTPException(409, "已经解锁过了，请刷新页面。")
+            if not unlocking and not fan["unlocked"]:
+                raise HTTPException(409, "请先解锁，再购买回复。")
+            if pack not in ([companion.unlocking(tuning)] if unlocking else tuning["packs"]):
+                raise HTTPException(409, "价格已经更新，请刷新后再选。")
+            if unlocking and not pack["price_cents"]:   # nothing to pay, so no order
+                fans.unlock(con, fan_id)
+                fans.add_replies(con, fan_id, pack["replies"])
+                stats.record(con, app_mode, fan, "unlocked")
+                return {**fan_state(con, fan_id), "order": None}
             asked_before = pack_orders.waiting(con, fan_id, app_mode)
-            order = pack_orders.place(con, app_mode, fan, payload.id, pack, email)
+            order = pack_orders.place(con, app_mode, fan, payload.id, payload.kind, pack, email)
         if app_mode != "live":
             pack_orders.settle(db, order["id"], "demo-" + order["id"])
         elif asked_before and asked_before["id"] == order["id"]:

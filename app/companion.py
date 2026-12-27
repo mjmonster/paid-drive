@@ -115,7 +115,9 @@ def store(con, creator_id, persona) -> int:
 
 
 TUNING = {   # name: (usual value, least, most)
-    "free_rounds": (20, 0, 1000),       # replies a visitor gets before the free trial ends
+    "unlock_cents": (None, 0, 100_000), # her fee, paid once before anyone can talk to her; None = not set yet, 0 = free
+    "unlock_replies": (20, 1, 1000),    # replies that come with it
+    "trial_rounds": (0, 0, 50),         # free replies before unlocking; 0 = none, which is how it starts
     "context": (20, 6, 60),             # messages sent word for word; older ones become the summary
     "temperature": (1.0, 0.0, 1.3)}     # how varied her replies are; tried on DeepSeek, 1.5 turns into nonsense
 
@@ -126,7 +128,13 @@ PACK = {"replies": (1, 10000), "price_cents": (1, 100_000)}   # least, most
 
 def tuning(con, creator_id) -> dict:
     row = con.execute("SELECT tuning_json FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
-    return {**{name: usual for name, (usual, _, _) in TUNING.items()}, "packs": [], **(json.loads(row["tuning_json"]) if row else {})}
+    saved = json.loads(row["tuning_json"]) if row else {}   # may hold settings that no longer exist
+    return {name: saved.get(name, usual) for name, usual in (*((name, usual) for name, (usual, _, _) in TUNING.items()), ("packs", []))}
+
+
+def unlocking(tuning) -> dict | None:
+    """The fee as an offer: the same shape as a pack."""
+    return None if tuning["unlock_cents"] is None else {"replies": tuning["unlock_replies"], "price_cents": tuning["unlock_cents"]}
 
 
 def tune(con, creator_id, values) -> bool:

@@ -12,9 +12,9 @@ from . import creators
 from .access import now
 from .stats import CHINA, MAX_DAYS, day_of
 
-STEPS = (("seen", "看到入口"), ("opened", "点开"), ("agreed", "同意「开始之前」"), ("chatted", "聊了至少一句"),
-         ("ended", "用完免费条数"), ("chose", "点了套餐"), ("paid", "付了款"))
-REPORTED = ("seen", "opened", "agreed", "chose")   # what the page may say; the rest the server knows by itself
+STEPS = (("seen", "看到入口"), ("opened", "点开"), ("viewed", "看了详情页"), ("agreed", "同意「开始之前」"), ("unlocked", "解锁了"),
+         ("chatted", "聊了至少一句"), ("ended", "用完回复"), ("chose", "点了套餐"), ("paid", "买了套餐"))
+REPORTED = ("seen", "opened", "viewed", "agreed", "chose")   # what the page may say; the rest the server knows by itself
 AUDIENCES = ("customer", "test")
 
 

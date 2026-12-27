@@ -42,3 +42,6 @@ button:focus-visible,a:focus-visible{outline:3px solid #1f6feb;outline-offset:2p
 .ap-sheet>.ap-keep{padding:10px 12px;border-radius:10px;background:#fff7e6;border:1px solid #ffd591;color:#7a4100;font-size:13.5px;line-height:21px}
 .ap-over.is-middle{align-items:center;padding:20px}
 .ap-qr{width:190px;height:190px;object-fit:contain;margin:4px auto;border-radius:12px}
+.ap-full{position:fixed;inset:0;z-index:30;max-width:430px;margin:0 auto;overflow-y:auto;overscroll-behavior:contain;background:var(--ai-night);color:#fff;animation:rise .28s cubic-bezier(.32,.72,0,1)}
+#choose{padding-top:env(safe-area-inset-top,0px)}
+.ap-packs .ac-main{margin-bottom:12px}

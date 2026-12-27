@@ -13,7 +13,11 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from .access import now
 
-AGREEMENT = """一、这是什么
+PAYING = """每位UP主的 AI 分身需要分别解锁。解锁费一次付清，解锁后一直有效，并包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"""
+# Before the unlock fee. Not true any more, so an agreement that still says it has to be confirmed again.
+OLD_PAYING = "每位用户有一定条数的免费回复，用完后可以购买回复套餐。套餐一次付清，不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"
+
+AGREEMENT = f"""一、这是什么
 AI 分身是由人工智能扮演的聊天角色，不是UP主本人，本人看不到你们的聊天。
 
 二、谁可以使用
@@ -26,7 +30,7 @@ AI 分身是由人工智能扮演的聊天角色，不是UP主本人，本人看
 不要利用聊天制作、索取或传播违法和不良信息，包括色情、赌博、毒品、暴力、诈骗、危害国家安全、侵害他人权益的内容。本站不发布违法内容，发现后会停止服务，并依法处理。
 
 五、付费
-每位用户有一定条数的免费回复，用完后可以购买回复套餐。套餐一次付清，不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。
+{PAYING}
 
 六、保存好订单号
 本站没有账号。换手机或清除浏览器后，需要凭订单号或你留下的邮箱联系客服。
@@ -76,7 +80,14 @@ class ChatTerms(BaseModel):
 
 def load(con) -> dict:
     row = con.execute("SELECT content_json FROM chat_terms WHERE id=1").fetchone()
-    return {**ChatTerms().model_dump(), **(json.loads(row["content_json"]) if row else {})}
+    terms = {**ChatTerms().model_dump(), **(json.loads(row["content_json"]) if row else {})}
+    return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING)}
+
+
+def confirmed(con) -> int | None:
+    """When the admin last saved them; None if never, or if what was saved is no longer true."""
+    row = con.execute("SELECT content_json,updated_at FROM chat_terms WHERE id=1").fetchone()
+    return row["updated_at"] if row and OLD_PAYING not in json.loads(row["content_json"])["agreement"] else None
 
 
 def store(con, terms: ChatTerms):
