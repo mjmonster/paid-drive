@@ -6,6 +6,7 @@ window.PDCompanionStats = (() => {
   const ENOUGH = 30;   // people at the entrance below which a percentage says little
   const s = {root: null, ctx: null, data: null, days: 30, audience: 'customer', scope: 'all', asked: 0};
   const percent = (part, whole) => whole ? (part / whole * 100).toFixed(1) + '%' : '—';
+  const share = (part, whole) => part > whole ? '—' : percent(part, whole);   // arrived another way, so not a share of them
   const count = n => Number(n).toLocaleString('en-US');
 
   async function open(root, ctx) { Object.assign(s, {root, ctx}); root.innerHTML = '<p class="stats-loading">正在加载数据…</p>'; await load(); }
@@ -31,27 +32,30 @@ window.PDCompanionStats = (() => {
     return `流失最多的一步：「${steps[worst - 1].label}」到「${steps[worst].label}」，${count(steps[worst - 1].people - steps[worst].people)} 人没有继续。`;
   }
   const step = (now, i, steps) => `<tr><th scope="row">${esc(now.label)}</th><td class="cs-bar"><progress class="share" max="1" value="${(steps[0].people ? now.people / steps[0].people : 0).toFixed(3)}" aria-hidden="true"></progress></td>
-    <td>${count(now.people)}</td><td>${percent(now.people, steps[0].people)}</td><td>${i ? percent(now.people, steps[i - 1].people) : '—'}</td></tr>`;
+    <td>${count(now.people)}</td><td>${share(now.people, steps[0].people)}</td><td>${i ? share(now.people, steps[i - 1].people) : '—'}</td></tr>`;
 
   function draw() {
-    const {steps, replies, typical_replies, returned, revenue_cents, days, uploaders, orders, mode} = s.data;
+    const {steps, replies, typical_replies, returned, revenue_cents, days, uploaders, orders, mode, unlock_cents, chooser, trial} = s.data;
     const at = Object.fromEntries(steps.map(one => [one.id, one.people]));
-    const cells = row => steps.map(one => `<td>${count(row[one.id])}</td>`).join('') + `<td>¥${yuan(row.revenue_cents)}</td>`;
+    const cells = (row, first = '') => first + steps.map(one => `<td>${count(row[one.id])}</td>`).join('') + `<td>¥${yuan(row.revenue_cents)}</td>`;
     const heads = steps.map(one => `<th scope="col">${esc(one.label)}</th>`).join('') + '<th scope="col">收入</th>';
     s.root.innerHTML = `<div class="stats-bar">${choice('看谁的数据', 'cs-audience', [['customer', '真实粉丝'], ['test', '后台测试']], s.audience)}
         ${choice('时间范围', 'cs-days', [[7, '近 7 天'], [30, '近 30 天'], [90, '近 90 天']], s.days)}${choice('范围', 'cs-scope', [['all', '全部UP主'], ['one', '只看当前UP主']], s.scope)}</div>
       ${s.audience === 'test' ? '<p class="cp-notice">这些是你们自己在手机预览里的试用，不代表粉丝的兴趣。</p>' : ''}${mode === 'demo' ? '<p class="stats-note">演示模式的数据，和正式数据分开统计，付款是模拟的。</p>' : ''}
       <div class="stat-tiles">${tile('点开率', percent(at.opened, at.seen), '看到入口的人里，点开的比例')}${tile('聊天人数', count(at.chatted), '至少收到过一条回复的人')}
         ${tile('人均回复', count(typical_replies), '每人收到的回复数，取中位数')}${tile('回头率', percent(returned, at.chatted), '聊过的人里，隔天又来聊的比例')}
-        ${tile('解锁率', percent(at.unlocked, at.viewed), '看过详情页的人里，解锁的比例')}${tile('续买率', percent(at.paid, at.unlocked), '解锁的人里，又买了套餐的比例')}${tile('收入', '¥' + yuan(revenue_cents), '解锁费和套餐，只算已确认的付款，不计入UP主结算')}</div>
+        ${tile('解锁率', share(at.unlocked, at.viewed), '看过详情页的人里，解锁的比例')}${tile('续买率', share(at.paid, at.unlocked), '解锁的人里，又买了套餐的比例')}${trial.tried ? tile('试聊后解锁', percent(trial.unlocked, trial.tried), `${count(trial.tried)} 人试聊过，${count(trial.unlocked)} 人解锁了同一位UP主`) : ''}
+        ${tile('收入', `¥${yuan(revenue_cents)}<small>解锁 ¥${yuan(unlock_cents)} · 套餐 ¥${yuan(revenue_cents - unlock_cents)}</small>`, '只算已确认的付款，不计入UP主结算')}</div>
       <h2 class="stats-title">从看到到付款</h2><p class="cs-verdict">${esc(verdict(steps))}</p>
       <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col"><span class="sr-only">占比图</span></th><th scope="col">人数</th><th scope="col">占看到的人</th><th scope="col">占上一步</th></tr></thead><tbody>${steps.map(step).join('')}</tbody></table>
-      ${uploaders.length ? `<h2 class="stats-title">按UP主</h2><table class="stats-table"><thead><tr><th scope="col">UP主</th>${heads}</tr></thead><tbody>${uploaders.map(u => `<tr><th scope="row">${esc(u.name)}</th>${cells(u)}</tr>`).join('')}</tbody></table>` : ''}
+      <h2 class="stats-title">选人页</h2>${chooser.saw ? `<div class="stat-tiles">${tile('看到选人页', count(chooser.saw), '人数')}${tile('选了一位', percent(chooser.picked, chooser.saw), '看到选人页的人里，点开某位UP主的比例')}${tile('选了别人', percent(chooser.elsewhere, chooser.saw), '看到选人页的人里，选了来源主页以外的UP主的比例')}</div>`
+        : '<p class="stats-note">这段时间没有人看到选人页：选人页关着，或者只有一位UP主开启。</p>'}
+      ${uploaders.length ? `<h2 class="stats-title">按UP主</h2><p class="stats-note">「看到入口」和「点开」算在来源主页，之后的步骤算在粉丝选中的UP主。</p><table class="stats-table"><thead><tr><th scope="col">UP主</th><th scope="col">被选中</th>${heads}</tr></thead><tbody>${uploaders.map(u => `<tr><th scope="row">${esc(u.name)}</th>${cells(u, `<td>${count(u.picked)}</td>`)}</tr>`).join('')}</tbody></table>` : ''}
       <h2 class="stats-title">每日明细</h2><table class="stats-table"><thead><tr><th scope="col">日期</th>${heads}</tr></thead><tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(d)}</tr>`).join('')}</tbody></table>
       <h2 class="stats-title">订单 <small>最近 50 笔</small></h2>
       <form class="cr-add" id="csFind"><input name="q" type="search" maxlength="254" autocomplete="off" aria-label="订单号或邮箱" placeholder="顾客给的订单号或邮箱"><button class="btn btn-ghost" type="submit">查找</button></form>
       <div id="csOrders">${list(orders)}</div>
-      <p class="stats-note">日期按北京时间。同一个人隔天再来，每天各算一次，合计只算一次。这里只统计次数和人数，不包含任何聊天内容，一共 ${count(replies)} 条回复。</p>`;
+      <p class="stats-note">日期按北京时间。同一个人隔天再来，每天各算一次，合计只算一次。看了几位UP主，也只算一个人。这里只统计次数和人数，不包含任何聊天内容，一共 ${count(replies)} 条回复。</p>`;
   }
 
   /** For customer service: an order number or an email leads back to the order. */

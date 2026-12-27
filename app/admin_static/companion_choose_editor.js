@@ -85,31 +85,51 @@
   })();
 
   window.PDChooserEditor = (() => {
-    const s = {root: null, ctx: null, chooser: null, people: []};
+    const s = {root: null, ctx: null, chooser: null, saved: null, people: [], switching: false};
     async function open(root, ctx) {
       Object.assign(s, {root, ctx});
       root.innerHTML = '<p class="stats-loading">正在加载…</p>';
       try { const got = await ctx.api('/api/companion/chooser'); if (s.ctx === ctx) { learn(got); draw(); } } catch (error) { root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; }
     }
-    const learn = ({chooser, uploaders}) => Object.assign(s, {chooser, people: uploaders});
+    const learn = ({chooser, uploaders}) => Object.assign(s, {chooser, saved: {...chooser}, people: uploaders});
     function draw() {
-      const {on, title, text} = s.chooser;
+      const {title, text} = s.chooser;
       s.root.innerHTML = `<div class="lk"><form id="chooserForm" class="cp-settings"><h2 class="stats-title">选人页 <small>所有UP主共用</small></h2><p class="stats-note">点「AI 聊天」并确认 18+ 以后看到的第一页。</p>
-        <label class="lk-tick"><span>先选人，再聊天<small>关掉以后，粉丝点谁主页的按钮，就直接打开谁的详情页。只有一位开启时也一样</small></span><input name="on" type="checkbox" ${on ? 'checked' : ''}></label>
+        <div id="chooserSwitch"></div>
         <label>标题<input name="title" type="text" maxlength="12" value="${esc(title)}"></label><label>说明<textarea name="text" rows="2" maxlength="80">${esc(text)}</textarea></label>
         <h3>谁会出现，按什么顺序</h3><p class="stats-note">粉丝从谁的主页点进来，谁就排第一位。其余按这里的顺序。解锁费在各自的「解锁和套餐」里改。</p>
         <div id="chooserPeople"></div>${foot('')}</form><div class="lk-side">${phone('chooserScreen')}</div></div>`;
       show();
     }
+    /** Works at once, like an uploader's own switch. What is being typed in the form stays unsaved. */
+    async function flip() {
+      if (s.switching) return;
+      const {ctx, saved} = s;
+      s.switching = true;
+      try {
+        const {chooser} = await ctx.api('/api/companion/chooser', {method: 'PUT', body: {...saved, on: !saved.on}});
+        if (s.ctx === ctx) { s.saved = {...chooser}; s.chooser.on = chooser.on; show(); }
+        ctx.toast(chooser.on ? '选人页已开启。' : '选人页已关闭，粉丝会直接看到她的解锁页。');
+      } catch (error) { ctx.toast(error.message, true); } finally { s.switching = false; }
+    }
     function show() {
+      const {on} = s.chooser;
+      el('chooserSwitch').innerHTML = `<div class="cp-master ${on ? 'is-on' : ''}"><div><h2>选人页</h2><p class="cp-master-state">${on ? '已开启' : '已关闭'}</p>
+        <p>${on ? '粉丝先选一位UP主，再看她的解锁页。只有一位开启时，会自动跳过。' : '粉丝从谁的主页点进来，就直接打开谁的解锁页。'}</p></div>
+        <button type="button" class="cp-master-switch" role="switch" aria-checked="${on}" aria-label="${on ? '关闭' : '开启'}选人页" data-chooser="on"><i></i><span>${on ? '开' : '关'}</span></button></div>`;
       el('chooserPeople').innerHTML = `<ul class="ch-list">${s.people.map((p, i) => `<li><span><b>${esc(p.name)}</b>
         <small class="${p.open ? 'is-good' : 'is-bad'}">${p.open ? `已开启 · ${p.unlock_cents ? '¥' + yuan(p.unlock_cents) : '免费'}，含 ${p.unlock_replies} 条` : p.missing ? '还差：' + esc(p.missing) : '开关是关闭的'}</small></span>
         <label><input type="checkbox" data-chooser="show" data-id="${esc(p.id)}" aria-label="显示${esc(p.name)}" ${p.open && p.shown ? 'checked' : ''} ${p.open ? '' : 'disabled'}>显示</label>
         <button type="button" data-chooser="up" data-id="${esc(p.id)}" aria-label="${esc(p.name)}上移" ${i ? '' : 'disabled'}>↑</button><button type="button" data-chooser="down" data-id="${esc(p.id)}" aria-label="${esc(p.name)}下移" ${i < s.people.length - 1 ? '' : 'disabled'}>↓</button></li>`).join('')}</ul>`;
       const cards = s.people.filter(p => p.open && p.shown).map(p => ({...p, ...p.card, unlocked: false, left: 0, unlock: {price_cents: p.unlock_cents, replies: p.unlock_replies}}));
-      el('chooserScreen').innerHTML = !s.chooser.on ? '<p class="ch-none">选人页已关闭。粉丝确认 18+ 以后，直接看到她的详情页。</p>'
+      el('chooserScreen').innerHTML = !on ? instead()
         : cards.length ? L.chooser(s.chooser, cards, s.ctx.media, false) : '<p class="ch-none">还没有开启的 AI 分身。</p>';
       L.aim(el('chooserScreen'));
+    }
+    /** With the page off a fan lands on the introduction of whoever's page it was: shown for the uploader being edited. */
+    function instead() {
+      const p = s.people.find(one => one.slug === s.ctx.slug) || s.people[0];
+      return p ? L.detail({name: p.name, avatar: p.avatar, intro: p.intro}, {unlocked: false, left: p.trial_rounds, unlock: {price_cents: p.unlock_cents ?? 990, replies: p.unlock_replies}}, s.ctx.media, false) : '';
     }
     const DO = {
       show: person => { person.shown = !person.shown; },
@@ -118,12 +138,13 @@
     };
     document.addEventListener('click', event => {
       const {chooser, id} = event.target.closest('[data-chooser]')?.dataset || {}, i = s.people.findIndex(p => p.id === id);
+      if (chooser === 'on') { flip(); return; }
       if (chooser && i >= 0) { DO[chooser](s.people[i], i); show(); }
     });
     document.addEventListener('input', event => {
       const {target} = event;
       if (!target.closest('#chooserForm') || !target.name) return;
-      s.chooser[target.name] = target.type === 'checkbox' ? target.checked : target.value;
+      s.chooser[target.name] = target.value;
       show();
     });
     document.addEventListener('submit', async event => {

@@ -227,6 +227,21 @@ class PhonePageTests(unittest.TestCase):
         self.assertIn("小贝", result["hers"][1])
         self.assertEqual((result["hers"][2], result["back"], result["detail"], result["asked"]), ("小贝", False, True, 2))
 
+    def test_the_choosing_page_and_the_choice_are_reported_for_the_right_uploader(self):
+        result = self.page("""
+          await act('enter');
+          replies[`POST ${base}/api/companion/preview`] = {...shown, slug: 'beta', fan: {...shown.fan, id: 'f2'}}; b.serve({...replies, [`POST ${base}/api/companion/fans/f2/events`]: {}, [`GET ${base}/api/companion/fans/f2`]: shown});
+          await act('meet', {id: 'beta'}); await act('back'); await b.settle();
+          return b.calls.filter(c => c.key.endsWith('/events')).map(c => c.key.split('/').at(-2) + ' ' + c.body.kind);
+        """, many=True)
+        self.assertEqual(result, ["f1 seen", "f1 opened", "f1 listed", "f2 viewed", "f2 picked"])
+
+    def test_with_the_choosing_page_off_nothing_about_it_is_reported(self):
+        self.assertEqual(self.page("await act('enter'); return told();", many=True, choosing=False), ["seen", "opened", "viewed"])
+
+    def test_someone_who_agreed_before_still_counts_as_having_agreed(self):
+        self.assertIn("agreed", self.page("kept.set('chatAgreed', '7'); await act('enter'); await act('unlock'); return told();", **self.LOCKED))
+
     def test_words_not_sent_yet_never_reach_another_uploader(self):
         self.assertEqual(self.page("""
           await act('enter'); await act('meet', {id: 'alpha'}); el('text').value = '只想和你说';

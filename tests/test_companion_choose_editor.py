@@ -70,6 +70,28 @@ class ChooseEditorTests(ChooseHarness):
         self.assertEqual((body["title"], body["order"][:2]), ("想和谁聊", ["beta", "alpha"]))
         self.assertEqual(self.call("PUT", "/api/companion/chooser", body).status_code, 200)
 
+    def test_the_page_is_switched_on_and_off_at_once_without_saving_or_losing_what_is_being_typed(self):
+        self.open_up()
+        result = self.editor("""
+          await PDChooserEditor.open(root, ctx); await b.settle();
+          const before = b.find('#chooserSwitch').innerHTML;
+          await input('#chooserForm', 'title', '还没保存');
+          data.chooser = {...data.chooser, chooser: {...data.chooser.chooser, on: false}};
+          await b.click('chooser', {chooser: 'on'}); await b.settle();
+          const off = b.find('#chooserSwitch').innerHTML, screen = b.find('#chooserScreen').innerHTML, sent1 = sent.at(-1);
+          await submit('#chooserForm');
+          return {before, off, screen, sent1, later: sent.at(-1)};
+        """, chooser=self.chooser())
+        self.assertIn('aria-checked="true"', result["before"])
+        self.assertIn("已开启", result["before"])
+        self.assertIn('aria-checked="false"', result["off"])
+        self.assertIn("直接", result["off"])
+        self.assertIn("解锁", result["screen"])        # what a fan gets instead: her introduction
+        self.assertIn("ac-detail", result["screen"])
+        self.assertEqual((result["sent1"][2]["on"], result["sent1"][2]["title"]), (False, "选一位来聊"))
+        self.assertEqual((result["later"][2]["on"], result["later"][2]["title"]), (False, "还没保存"))
+        self.assertEqual(self.call("PUT", "/api/companion/chooser", result["sent1"][2]).status_code, 200)
+
     def test_someone_who_is_not_ready_is_listed_with_the_reason_and_cannot_be_shown(self):
         self.open_up("alpha-collection")
         html = self.editor("await PDChooserEditor.open(root, ctx); await b.settle(); return [b.find('#chooserPeople').innerHTML, b.find('#chooserScreen').innerHTML];", chooser=self.chooser())

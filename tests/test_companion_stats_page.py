@@ -10,8 +10,8 @@ class StatsPageTests(unittest.TestCase):
       const root = b.find('#cpStatsBox'), asked = [];
       await b.load(data.files.render, data.js);
       const ids = ['seen', 'opened', 'agreed', 'chatted', 'ended', 'chose', 'paid'], people = data.people || [100, 40, 30, 24, 6, 3, 1];
-      const row = extra => ({...Object.fromEntries(ids.map((id, i) => [id, people[i]])), revenue_cents: 990, ...extra});
-      const report = {mode: data.mode || 'live', audience: 'customer', steps: ids.map((id, i) => ({id, label: '步骤' + i, people: people[i]})), replies: 60, typical_replies: 2.5, returned: 6, revenue_cents: 990,
+      const row = extra => ({...Object.fromEntries(ids.map((id, i) => [id, people[i]])), revenue_cents: 990, picked: 5, ...extra});
+      const report = {mode: data.mode || 'live', audience: 'customer', steps: ids.map((id, i) => ({id, label: '步骤' + i, people: people[i]})), replies: 60, typical_replies: 2.5, returned: 6, revenue_cents: 990, unlock_cents: 390, chooser: data.chooser || {saw: 0, picked: 0, elsewhere: 0}, trial: data.trial || {tried: 0, unlocked: 0},
         days: [row({day: '2026-12-26'})], uploaders: [row({id: 'a', name: '<小阿>'})], orders: [{reference: '2026001', creator_id: 'a', replies: 100, amount_cents: 990, status: 'pending', created_at: 1800000000, paid_at: null}]};
       const ctx = {slug: 'alpha', active: () => true, toast() {}, api: async (path, {method, body} = {}) => { asked.push(body ? [path, body] : path); return body ? {orders: [{...report.orders[0], reference: '2026777', email: 'fan@example.com'}]} : report; }};
       await window.PDCompanionStats.open(root, ctx);
@@ -35,6 +35,24 @@ class StatsPageTests(unittest.TestCase):
         html = self.stats("return root.innerHTML;", people=[0] * 7)
         self.assertIn("还没有", html)
         self.assertNotIn("NaN", html)
+
+    def test_the_choosing_page_and_free_messages_are_shown_only_when_they_were_used(self):
+        without = self.stats("return root.innerHTML;")
+        self.assertIn("没有人看到选人页", without)
+        self.assertNotIn("试聊后解锁", without)
+        html = self.stats("return root.innerHTML;", chooser={"saw": 40, "picked": 30, "elsewhere": 12}, trial={"tried": 10, "unlocked": 4})
+        for text in ("75.0%", "40.0%", "试聊后解锁", "被选中"):
+            self.assertIn(text, html)
+
+    def test_income_says_what_it_is_made_of(self):
+        html = self.stats("return root.innerHTML;")
+        self.assertIn("解锁 ¥3.9", html)
+        self.assertIn("套餐 ¥6", html)
+
+    def test_a_step_with_more_people_than_the_one_before_shows_no_false_percentage(self):
+        html = self.stats("return root.innerHTML;", people=[2, 1, 8, 1, 0, 0, 0])
+        self.assertNotIn("800.0%", html)
+        self.assertNotIn("400.0%", html)
 
     def test_customer_service_finds_an_order_by_number_or_email(self):
         result = self.stats("""
