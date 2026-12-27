@@ -3,7 +3,7 @@ import json
 
 from pydantic import Field
 
-from . import companion, companion_chat, companion_fans as fans, companion_intro as intros, companion_ready as ready, creators, page as pages
+from . import companion, companion_chat, companion_intro as intros, companion_ready as ready, creators, page as pages
 from .access import now
 from .companion_look import Part, words
 
@@ -43,15 +43,15 @@ def roster(con, mode, model_name, catalog) -> list:
     return sorted(rows, key=lambda r: place.get(r["id"], len(place)))
 
 
-def cards(con, mode, model_name, catalog, came_from, visitor) -> list:
+def cards(con, roster, came_from, fan_of, for_fans) -> list:
     """Whom this visitor can choose. The uploader whose page they came from is always there, and first."""
     result = []
-    for row in roster(con, mode, model_name, catalog):
+    for row in roster:
         first = row["id"] == came_from
-        if not (row["ready"] if first else row["open"] and row["shown"]):   # her own page can be tried before it is public
+        open_ = row["live"] if for_fans else row["ready"] if first else row["open"]   # her own page can be tried before it is public
+        if not open_ or not (first or row["shown"]):
             continue
-        tuning = companion.tuning(con, row["id"])
-        fan = fans.named(con, row["id"], visitor)
+        tuning, fan = companion.tuning(con, row["id"]), fan_of(row["id"])
         result.append({"slug": row["slug"], "name": row["name"], **row["card"], "unlock": companion.unlocking(tuning), "unlocked": bool(fan and fan["unlocked"]),
                        "left": companion_chat.left(fan, tuning) if fan else tuning["trial_rounds"], "first": first})
     return sorted(result, key=lambda card: not card.pop("first"))

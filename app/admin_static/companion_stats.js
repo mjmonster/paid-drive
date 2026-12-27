@@ -25,7 +25,7 @@ window.PDCompanionStats = (() => {
   /** What the funnel says in one sentence, or that it is too early to say anything. */
   function verdict(steps) {
     const first = steps[0].people;
-    if (!first) return s.audience === 'customer' ? '还没有真实粉丝的数据：AI 分身还没有对粉丝开放。' : '这段时间还没有人试用手机预览。';
+    if (!first) return s.audience === 'customer' ? '还没有真实粉丝的数据。对粉丝开放以后，这里会显示。' : '这段时间还没有人试用手机预览。';
     if (first < ENOUGH) return `人数太少（${first} 人），先看个大概，不要下结论。`;
     let worst = 1;
     steps.forEach((step, i) => { if (i && steps[i - 1].people - step.people > steps[worst - 1].people - steps[worst].people) worst = i; });
@@ -54,6 +54,7 @@ window.PDCompanionStats = (() => {
       <h2 class="stats-title">每日明细</h2><table class="stats-table"><thead><tr><th scope="col">日期</th>${heads}</tr></thead><tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(d)}</tr>`).join('')}</tbody></table>
       <h2 class="stats-title">订单 <small>最近 50 笔</small></h2>
       <form class="cr-add" id="csFind"><input name="q" type="search" maxlength="254" autocomplete="off" aria-label="订单号或邮箱" placeholder="顾客给的订单号或邮箱"><button class="btn btn-ghost" type="submit">查找</button></form>
+      <div id="csLink" role="status"></div>
       <div id="csOrders">${list(orders)}</div>
       <p class="stats-note">日期按北京时间。同一个人隔天再来，每天各算一次，合计只算一次。看了几位UP主，也只算一个人。这里只统计次数和人数，不包含任何聊天内容，一共 ${count(replies)} 条回复。</p>`;
   }
@@ -61,9 +62,26 @@ window.PDCompanionStats = (() => {
   /** For customer service: an order number or an email leads back to the order. */
   function list(orders) {
     const names = Object.fromEntries((s.data.uploaders || []).map(u => [u.id, u.name]));
-    return orders.length ? `<table class="stats-table"><thead><tr>${['订单号', '时间', 'UP主', '买了什么', '金额', '状态', '邮箱'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-      <tbody>${orders.map(o => `<tr><th scope="row">${esc(o.reference)}</th><td>${new Date(o.created_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}</td><td>${esc(names[o.creator_id] || o.creator_id)}</td><td>${o.kind === 'unlock' ? '解锁，含 ' : '套餐 '}${o.replies} 条</td><td>¥${yuan(o.amount_cents)}</td><td>${o.status === 'paid' ? '已付款' : '待付款'}</td><td>${esc(o.email || '—')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有订单。</p>';
+    return orders.length ? `<table class="stats-table"><thead><tr>${['订单号', '时间', 'UP主', '买了什么', '金额', '状态', '邮箱', '客服'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${orders.map(o => `<tr><th scope="row">${esc(o.reference)}</th><td>${new Date(o.created_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})}</td><td>${esc(names[o.creator_id] || o.creator_id)}</td><td>${o.kind === 'unlock' ? '解锁，含 ' : '套餐 '}${o.replies} 条</td><td>¥${yuan(o.amount_cents)}</td><td>${o.status === 'paid' ? '已付款' : '待付款'}</td><td>${esc(o.email || '—')}</td><td class="cs-help">${o.person && o.status === 'paid' ? `<button type="button" data-cs-order="move" data-id="${esc(o.reference)}">恢复到新手机</button>` : ''}${o.person && o.underage ? `<button type="button" data-cs-order="adult" data-id="${esc(o.reference)}">解除未成年</button>` : ''}${o.person ? `<button type="button" data-cs-order="erase" data-id="${esc(o.reference)}">删除资料</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有订单。</p>';
   }
+  /** What customer service can do for the person behind an order. Nothing they said is ever shown. */
+  const HELP = {
+    move: ['POST', '/move', '', got => { s.root.querySelector('#csLink').innerHTML = `<p class="lk-warn">把这个链接发给顾客，在新手机上打开，聊天和没用完的回复就会恢复。只能用一次，${got.days} 天内有效。请先确认对方是付款的本人。<input readonly value="${esc(got.url)}" aria-label="恢复链接"></p>`; }],
+    adult: ['POST', '/adult', '确认这位顾客已满 18 周岁？\n\n系统因为对方说过自己未成年，停止了聊天。请先核实，再解除。', () => s.ctx.toast('已解除，可以继续聊天。')],
+    erase: ['DELETE', '/person', '删除这位顾客的全部聊天、记忆和没用完的回复？\n\n不能恢复。付款记录会保留，但不再关联到本人。', () => s.ctx.toast('已删除。')],
+  };
+  document.addEventListener('click', async event => {
+    const {csOrder, id} = event.target.closest('[data-cs-order]')?.dataset || {};
+    if (!csOrder) return;
+    const [method, path, question, done] = HELP[csOrder];
+    if (question && !window.confirm(question)) return;
+    try {
+      const got = await s.ctx.api(`/api/companion/orders/${encodeURIComponent(id)}${path}`, {method});
+      if (csOrder !== 'move') await load();
+      done(got);
+    } catch (error) { s.ctx.toast(error.message, true); }
+  });
   document.addEventListener('submit', async event => {
     const form = event.target.closest('#csFind');
     if (!form) return;

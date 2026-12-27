@@ -219,6 +219,26 @@ CREATE TABLE IF NOT EXISTS companion_chooser (
     content_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- The people behind the phones that use the chat (app/companion_visitors.py), what they agreed to and when. Cookies and
+-- links are kept only as hashes.
+CREATE TABLE IF NOT EXISTS companion_visitors (
+    id TEXT PRIMARY KEY,
+    underage INTEGER NOT NULL DEFAULT 0,
+    agreed_to INTEGER,
+    agreed_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_browsers (
+    token_hash TEXT PRIMARY KEY,
+    visitor_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_moves (
+    token_hash TEXT PRIMARY KEY,
+    visitor_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+);
 -- Who talks to an AI version (app/companion_fans.py): for now only pretend fans the admin names. Never keyed by the
 -- browser session, which `redeem` in app/main.py replaces. Deleting a fan deletes everything below about them.
 CREATE TABLE IF NOT EXISTS companion_fans (
@@ -342,6 +362,8 @@ ADDED_COLUMNS = (
     ("personas", "intro_json", "TEXT NOT NULL DEFAULT '{}'"),
     # 'unlock' opens her chat and brings its replies; 'pack' only adds replies.
     ("pack_orders", "kind", "TEXT NOT NULL DEFAULT 'pack'"),
+    # The real person (companion_visitors); NULL = one of the admin's test fans.
+    ("companion_fans", "visitor", "TEXT"),
     ("companion_fans", "unlocked", "INTEGER NOT NULL DEFAULT 0"),
     # Who it was, across uploaders: a visitor is a separate fan of each one they talk to. NULL = before this was kept.
     ("companion_activity", "visitor", "TEXT"),
@@ -360,6 +382,7 @@ def add_missing_columns(con):
         existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
         if column not in existing:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_companion_fans_visitor ON companion_fans(visitor,creator_id)")   # needs an added column
 
 
 class Database:

@@ -89,7 +89,7 @@ class PreviewLookTests(LookHarness):
     def shown(self):
         self.finish_setup()
         self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
-        return self.call("POST", "/api/companion/preview?slug=alpha-collection").json()
+        return self.call("POST", "/api/companion/enter?slug=alpha-collection").json()
 
     def test_the_preview_gets_the_look_and_her_page_as_a_visitor_sees_it(self):
         def page(content):

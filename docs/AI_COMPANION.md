@@ -1,21 +1,24 @@
 # AI 分身 (AI companion)
 
-Status, 2026-12-25: **admin-only prototype. Customers cannot reach it.**
+Status, 2026-12-27: **built for customers, closed until an admin opens an uploader with 「对粉丝开放」.** The owner said on
+that day that the lawyer's review and the legal requirements are finished, and that the lawyer accepted the 18+ button as the
+only age check. The list below was written before that and is kept as it was: this code still has no real age check, no
+emergency contact, no alert to a person when someone is in danger, and no moderation service.
 
 ## What exists
 
-- Admin portal, 「AI 分身（测试）」 tab: write a persona per uploader, test the chat as a named pretend fan, rate replies, and see or change what the AI remembers. The interview script is [AI_COMPANION_INTERVIEW.md](AI_COMPANION_INTERVIEW.md).
+- Admin portal, 「AI 分身」 tab: write a persona per uploader, test the chat as a named pretend fan, rate replies, and see or change what the AI remembers. The interview script is [AI_COMPANION_INTERVIEW.md](AI_COMPANION_INTERVIEW.md).
 - The first draft uses only her public bio and public posts. A persona containing the WeChat ID or the text of a locked post is refused.
 - Test chats, ratings and memories **are stored on our site** until deleted. Messages, persona and memories **are also sent to the model provider**.
 - Phone preview (admin only): her page with the small box, the 「开始之前」 notice, the designed chat with a random typing wait, packs and payment.
 - Per uploader, in the same tab: the box (place, size, words, picture), the chat background, the chat texts, her introduction, her unlock fee, free messages before unlocking (off) and packs.
 - **Unlocking** (owner, 2026-12-27): after the 18+ notice a fan chooses an uploader, reads her introduction, and pays her fee once before chatting. The fee brings some replies; packs come after. Each uploader is unlocked separately.
-- **Before the chat** (`app/chat_terms.py`, the same for every uploader): an 18+ notice, a service agreement and a privacy policy. They belong to the chat, not to the website (owner, 2026-12-26). They come as templates that describe what the site does today; a lawyer has not confirmed them, and if the site changes, they must.
+- **Before the chat** (`app/chat_terms.py`, the same for every uploader): an 18+ notice, a service agreement and a privacy policy. They belong to the chat, not to the website (owner, 2026-12-26). They come as templates that describe what the site does today; if the site changes, they must.
 - Rules enforced in code (`app/companion_rules.py`): signs of self-harm, a stated age under 18, sexual words, contact details, "are you real?", the AI claiming to be her, and guilt-tripping.
 
 ## Set up
 
-Nothing goes in `.env`. In the 「AI 分身（测试）」 tab, under 模型设置, choose the provider, type the model's name, paste the
+Nothing goes in `.env`. In the 「AI 分身」 tab, under 模型设置, choose the provider, type the model's name, paste the
 API key and press 保存并测试. It works at once, without a restart. All uploaders share this one setting.
 
 - The key is stored encrypted and opened only to call the provider. The portal shows its last four characters.
@@ -25,9 +28,9 @@ API key and press 保存并测试. It works at once, without a restart. All uplo
 - Only the providers listed in `app/companion_settings.py` can be chosen, so a stolen admin login cannot send the key elsewhere.
   Changing provider always needs a new key.
 
-## Before any customer can use it
+## Written before the launch
 
-Do not add a public route until every item is done. Have a lawyer confirm the legal items; article
+Have a lawyer confirm the legal items; article
 numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in force since 2026-07-15), read from reprints.
 
 **Minors**
@@ -57,11 +60,11 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 **Money, if it is ever sold**
 - [x] Message packs are paid through ZPay (`app/pack_orders.py`), in a ledger of their own. In live mode the admin's phone preview charges **real money**; in demo mode it is simulated.
 - [ ] One small real payment on production, start to finish. Only a pretend gateway has been used so far.
-- [ ] A way to give a buyer their replies back in another browser. Today customer service can only *find* the order (by number, or by the email the buyer may leave); no email is sent.
+- [x] A buyer gets their chats back on another phone: customer service finds the order and sends a link, good once and for three days.
 - [ ] Decide what happens to unused replies when a fan is erased or the service stops (the order stays on record, the replies go with the fan). No refunds, decided 2026-12-26.
 - [ ] Decide whether packs count towards the uploader's settlement. Today they do not: the tab 「效果数据」 shows them apart.
 - [ ] If free messages before unlocking are switched on: a new browser gets them again, because there is no login.
-- [ ] Someone who says they are under 18 to one uploader's AI is stopped there and on that visit, but not yet remembered for the others.
+- [x] Someone who says they are under 18 to one uploader's AI is stopped with all of them. Customer service can undo a mistake.
 - [ ] Chat orders must not create a `purchases` row: `access_level` treats any unknown tier as paid content.
 
 ## Test personas

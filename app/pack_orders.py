@@ -72,5 +72,6 @@ def recent(con, mode, audience, creator_id=None, q="", limit=50) -> list:
     scope, args = (" AND creator_id=?", [creator_id]) if creator_id else ("", [])
     if q:
         scope, args = scope + " AND (instr(reference,?) OR instr(email,?))", [*args, q.strip(), q.strip().casefold()]
-    return [dict(r) for r in con.execute("SELECT reference,email,creator_id,kind,replies,amount_cents,status,created_at,paid_at FROM pack_orders "
+    return [dict(r) for r in con.execute("SELECT reference,email,creator_id,kind,replies,amount_cents,status,created_at,paid_at,"
+                                         "(SELECT visitor IS NOT NULL FROM companion_fans WHERE id=fan_id) person,(SELECT underage FROM companion_fans WHERE id=fan_id) underage FROM pack_orders "
                                          f"WHERE mode=? AND audience=?{scope} ORDER BY created_at DESC,rowid DESC LIMIT ?", (mode, audience, *args, limit))]

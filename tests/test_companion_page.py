@@ -13,25 +13,27 @@ LOOK = Look().model_dump()
 @unittest.skipUnless(NODE, "Node is needed to run the page scripts")
 class PhonePageTests(unittest.TestCase):
     OPEN = """
-      const el = id => b.find('#' + id), base = '/studio', waits = [];
+      const el = id => b.find('#' + id), base = data.fans ? '' : '/studio', waits = [];
       const shown = {name: '小<阿>', avatar: 'a1', cover: 'c1', look: data.look, gradients: data.gradients, terms: data.terms, model: 'cn-model', slug: 'alpha', intro: data.intro, terms_version: 7, page: null, items: [],
         fan: {id: 'f1', greetings: 1, underage: data.underage || 0}, left: data.left ?? 2, unlocked: data.unlocked ?? true, unlock: {replies: 20, price_cents: data.fee ?? 990}, trial_rounds: data.trial ?? 0, paid: 0, packs: data.packs || [{replies: 100, price_cents: 990}],
-        messages: [{id: 1, role: 'assistant', content: '来啦', created_at: 1000}], memories: [{id: 5, kind: 'fact', text: '养了<猫>'}], simulated: !data.live, order: data.order || null, support: {title: '联系客服', text: '请提供订单号。', qr: data.qr || null}};
+        messages: [{id: 1, role: 'assistant', content: '来啦', created_at: 1000}], memories: [{id: 5, kind: 'fact', text: '养了<猫>'}], simulated: !data.live, agreed: data.agreed ?? null, order: data.order || null, support: {title: '联系客服', text: '请提供订单号。', qr: data.qr || null}};
       if (data.withPage) shown.page = {support: {}};
       const ORDER = {id: 'o1', reference: '2026', status: 'pending', replies: 100, amount_cents: 990, pay_url: 'https://pay.example/submit.php?x=1'};
       const CARD = (slug, more = {}) => ({slug, name: '小' + slug, picture: 'p-' + slug, y: 30, line: '来<聊>', tags: ['慢热'], unlocked: false, left: 0, unlock: {replies: 20, price_cents: 990}, ...more});
       if (data.many) data.cards = [CARD('alpha', {unlocked: true, left: 12}), CARD('beta')];
       const opened = []; window.open = () => { const tab = {closed: false, location: {}, close() { this.closed = true; }}; opened.push(tab); return data.popup === false ? null : tab; };
       location.assign = url => opened.push(url);
-      location.pathname = base + '/companion-preview/alpha';
+      location.pathname = data.fans ? '/c/alpha/chat' : base + '/companion-preview/alpha'; location.hash = data.hash || ''; location.origin = 'https://x';
+      globalThis.history = {replaceState: () => { location.hash = ''; }};
       const fan = `${base}/api/companion/fans/f1`;
       const after = data.unlocked === false && !data.trial ? {...shown, messages: []} : {...shown, left: 1, messages: [...shown.messages, {id: 2, role: 'user', content: '在吗', created_at: 1001}, {id: 3, role: 'assistant', content: '另一句', created_at: 1002}]};
-      const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/preview`]: shown, [`POST ${base}/api/companion/choose`]: {chooser: {on: data.choosing ?? true, title: '选<一>位', text: '先看看'}, cards: data.cards || [CARD('alpha')]}, [`GET ${fan}`]: after,
+      const replies = {[`GET ${base}/api/me`]: {csrf_token: 'x'}, [`POST ${base}/api/companion/enter`]: shown, [`POST ${base}/api/companion/choose`]: {chooser: {on: data.choosing ?? true, title: '选<一>位', text: '先看看'}, cards: data.cards || [CARD('alpha')]}, [`GET ${fan}`]: after,
         [`POST ${fan}/open`]: shown, [`POST ${fan}/chat`]: data.answer || {reply: '<b>在呀</b>', guard: null, id: 3, left: 1, paid: 0},
         [`POST ${fan}/retry`]: data.retry || {reply: '另一句', guard: null, id: 4}, [`POST ${fan}/orders`]: data.live ? {...shown, left: 0, order: ORDER} : {...shown, left: 100, paid: 100, order: {...ORDER, status: 'paid', pay_url: null}}, [`POST ${fan}/events`]: {},
         [`POST ${base}/api/companion/orders/o1/refresh`]: data.confirmed ? {...shown, left: 100, paid: 100, order: {...ORDER, status: 'paid', pay_url: null}} : {...shown, left: 0, order: ORDER},
         [`PUT ${fan}/greetings`]: {...shown, fan: {...shown.fan, greetings: 0}}, [`DELETE ${fan}/messages`]: shown,
         [`DELETE ${base}/api/companion/memories/5`]: {...shown, memories: []}, [`PUT ${base}/api/companion/messages/3/rating`]: {}};
+      if (data.fans) Object.assign(replies, {'GET /api/companion/session': {csrf_token: 'x'}, 'POST /api/companion/agree': {ok: true}, 'POST /api/companion/move': {ok: true}});
       for (const key of data.missing || []) delete replies[key.replace('BASE', base)];
       b.serve(replies);
       globalThis.setTimeout = (fn, ms) => { waits.push(ms); return setImmediate(fn); };   // the waits are recorded, not lived through
@@ -41,9 +43,9 @@ class PhonePageTests(unittest.TestCase):
       globalThis.localStorage = {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v)};
       for (const id of ['age', 'choose', 'detail', 'gate', 'chat', 'help', 'closed', 'sheet']) el(id).hidden = true;   // as in the markup
       let drawn = null;
-      await b.load(data.files.render, data.dir + '/companion_look.js');
+      await b.load(data.files.render, data.assets + '/companion_look.js');
       if (data.withPage) window.PDPage.render = (view, ctx) => { drawn = ctx; return ''; };
-      await b.load(data.dir + '/companion_preview.js');
+      await b.load(data.assets + '/companion_chat.js');
       const act = (name, more = {}) => b.click('do', {do: name, ...more});
       const agree = async () => { await act('enter'); await act('talk'); await b.fire(el('agree'), 'click'); };
       const say = async text => { el('text').value = text; await b.fire(el('send'), 'submit'); };
@@ -53,7 +55,7 @@ class PhonePageTests(unittest.TestCase):
     TRIAL_OVER = {"reply": "", "guard": "trial", "id": None, "left": 0, "paid": 0}
 
     def page(self, script, look=None, **data):
-        return run(self.OPEN + script, dir=str(ADMIN_JS), look=look or LOOK, intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(), **data)
+        return run(self.OPEN + script, dir=str(ADMIN_JS), assets=str(ROOT / "app/static"), look=look or LOOK, intro=Intro().model_dump(), gradients=gradients(), terms=ChatTerms().model_dump(), **data)
 
     # ---- before the chat
     def test_her_page_comes_first_then_her_introduction_the_notice_and_the_chat(self):
@@ -217,11 +219,11 @@ class PhonePageTests(unittest.TestCase):
     def test_choosing_another_uploader_opens_hers_and_going_back_returns_to_the_choice(self):
         result = self.page("""
           await act('enter');
-          replies[`POST ${base}/api/companion/preview`] = {...shown, slug: 'beta', name: '小贝', fan: {...shown.fan, id: 'f2'}, unlocked: false, left: 0, messages: []}; b.serve(replies);
+          replies[`POST ${base}/api/companion/enter`] = {...shown, slug: 'beta', name: '小贝', fan: {...shown.fan, id: 'f2'}, unlocked: false, left: 0, messages: []}; b.serve(replies);
           await act('meet', {id: 'beta'});
           const hers = [el('detail').hidden, el('detail').innerHTML, el('name').textContent];
           await act('back');
-          return {hers, back: el('choose').hidden, detail: el('detail').hidden, asked: b.calls.filter(c => c.key.includes('preview')).length};
+          return {hers, back: el('choose').hidden, detail: el('detail').hidden, asked: b.calls.filter(c => c.key.includes('enter')).length};
         """, many=True)
         self.assertFalse(result["hers"][0])
         self.assertIn("小贝", result["hers"][1])
@@ -230,7 +232,7 @@ class PhonePageTests(unittest.TestCase):
     def test_the_choosing_page_and_the_choice_are_reported_for_the_right_uploader(self):
         result = self.page("""
           await act('enter');
-          replies[`POST ${base}/api/companion/preview`] = {...shown, slug: 'beta', fan: {...shown.fan, id: 'f2'}}; b.serve({...replies, [`POST ${base}/api/companion/fans/f2/events`]: {}, [`GET ${base}/api/companion/fans/f2`]: shown});
+          replies[`POST ${base}/api/companion/enter`] = {...shown, slug: 'beta', fan: {...shown.fan, id: 'f2'}}; b.serve({...replies, [`POST ${base}/api/companion/fans/f2/events`]: {}, [`GET ${base}/api/companion/fans/f2`]: shown});
           await act('meet', {id: 'beta'}); await act('back'); await b.settle();
           return b.calls.filter(c => c.key.endsWith('/events')).map(c => c.key.split('/').at(-2) + ' ' + c.body.kind);
         """, many=True)
@@ -245,7 +247,7 @@ class PhonePageTests(unittest.TestCase):
     def test_words_not_sent_yet_never_reach_another_uploader(self):
         self.assertEqual(self.page("""
           await act('enter'); await act('meet', {id: 'alpha'}); el('text').value = '只想和你说';
-          replies[`POST ${base}/api/companion/preview`] = {...shown, slug: 'beta', fan: {...shown.fan, id: 'f2'}}; b.serve(replies);
+          replies[`POST ${base}/api/companion/enter`] = {...shown, slug: 'beta', fan: {...shown.fan, id: 'f2'}}; b.serve(replies);
           await act('meet', {id: 'beta'}); return el('text').value;
         """, many=True), "")
 
@@ -257,6 +259,45 @@ class PhonePageTests(unittest.TestCase):
     def test_leaving_the_chat_returns_to_the_choice(self):
         self.assertEqual(self.page("await act('enter'); await act('meet', {id: 'alpha'}); await act('talk'); await b.fire(el('agree'), 'click'); const open = el('chat').hidden; await b.fire(el('leave'), 'click'); return [open, el('chat').hidden, el('choose').hidden];", many=True),
                          [False, True, False])
+
+    # ---- the same page for fans
+    def test_for_fans_the_choice_opens_at_once_and_nothing_speaks_of_an_admin(self):
+        result = self.page("return {choose: el('choose').hidden, html: el('choose').innerHTML, told: told(), title: document.title, asked: asked()};", many=True, fans=True, agreed=False)
+        self.assertFalse(result["choose"])
+        self.assertIn("/api/companion/media/p-alpha", result["html"])
+        self.assertEqual(result["told"], ["opened", "listed"])   # who saw the entrance is counted on her page
+        self.assertEqual(result["asked"][:2], ["GET /api/companion/session", "POST /api/companion/enter"])
+
+    def test_for_fans_18_comes_first_and_someone_younger_is_sent_back_to_her_page(self):
+        result = self.page("const first = [el('age').hidden, el('choose').hidden]; await act('minor'); return {first, went: opened.at(-1)};", many=True, fans=True, newcomer=True, agreed=False)
+        self.assertEqual(result, {"first": [False, True], "went": "/c/alpha"})
+
+    def test_a_fans_agreement_is_kept_by_the_site_not_only_by_the_phone(self):
+        result = self.page("""
+          kept.set('chatAgreed', '7'); await act('unlock'); const asks = !el('gate').hidden, before = b.calls.filter(c => c.key.endsWith('/agree')).length;
+          await b.fire(el('agree'), 'click'); return {asks, before, sent: b.calls.find(c => c.key.endsWith('/agree')).body, pay: sheet()};
+        """, fans=True, agreed=False, **self.LOCKED)
+        self.assertEqual((result["asks"], result["before"], result["sent"]), (True, 0, {"version": 7}))
+        self.assertIn("支付宝", result["pay"])
+
+    def test_if_the_agreement_cannot_be_kept_nothing_goes_on(self):
+        result = self.page("await act('unlock'); await b.fire(el('agree'), 'click'); return [sheet(), el('toast').textContent];", fans=True, agreed=False, missing=["POST /api/companion/agree"], **self.LOCKED)
+        self.assertEqual(result[0], "")
+        self.assertTrue(result[1])
+
+    def test_leaving_goes_back_to_her_page(self):
+        self.assertEqual(self.page("await act('quit'); return opened.at(-1);", many=True, fans=True), "/c/alpha")
+        self.assertEqual(self.page("await act('back'); return opened.at(-1);", fans=True), "/c/alpha")
+
+    def test_a_link_for_a_new_phone_is_used_once_and_taken_out_of_the_address(self):
+        result = self.page("return {sent: b.calls.find(c => c.key.endsWith('/move')).body, order: asked().slice(0, 3), hash: location.hash};", fans=True, hash="#move=abc")
+        self.assertEqual((result["sent"], result["hash"]), ({"code": "abc"}, ""))
+        self.assertEqual(result["order"], ["GET /api/companion/session", "POST /api/companion/move", "POST /api/companion/enter"])
+
+    def test_when_she_is_closed_a_fan_reads_that_and_finds_the_way_back(self):
+        html = self.page("return el('notice').textContent + el('notice').innerHTML;", fans=True, missing=["POST /api/companion/enter"])
+        self.assertIn('href="/c/alpha"', html)
+        self.assertNotIn("后台", html)
 
     # ---- unlocking her
     LOCKED = {"unlocked": False, "left": 0}
@@ -324,7 +365,7 @@ class PhonePageTests(unittest.TestCase):
     def test_a_payment_that_arrives_after_another_uploader_was_opened_changes_nothing_of_hers(self):
         result = self.page("""
           await act('enter'); await act('meet', {id: 'alpha'}); await act('unlock'); await b.fire(el('agree'), 'click'); await act('pay'); await act('cancel');
-          replies[`POST ${base}/api/companion/preview`] = {...shown, slug: 'beta', name: '小贝', fan: {...shown.fan, id: 'f2'}, unlocked: false, left: 0, order: null}; b.serve(replies);
+          replies[`POST ${base}/api/companion/enter`] = {...shown, slug: 'beta', name: '小贝', fan: {...shown.fan, id: 'f2'}, unlocked: false, left: 0, order: null}; b.serve(replies);
           const late = act('check'); await act('meet', {id: 'beta'}); await late;
           return [sheet().includes('已'), el('detail').innerHTML.includes('继续聊天')];
         """, many=True, live=True, confirmed=True, **self.LOCKED)
@@ -490,7 +531,7 @@ class LookScriptTests(unittest.TestCase):
     """companion_look.js draws the background and the small box for both the phone page and the portal."""
 
     def look(self, script, **data):
-        return run("await b.load(data.files.render, data.dir + '/companion_look.js'); const L = window.PDLook;" + script, dir=str(ADMIN_JS), gradients=gradients(), look=LOOK, **data)
+        return run("await b.load(data.files.render, data.assets + '/companion_look.js'); const L = window.PDLook;" + script, dir=str(ADMIN_JS), assets=str(ROOT / "app/static"), gradients=gradients(), look=LOOK, **data)
 
     def test_the_picture_used_is_the_upload_the_cover_or_her_avatar(self):
         script = """

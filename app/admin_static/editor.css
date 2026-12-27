@@ -322,3 +322,12 @@ p.cp-ready{max-width:none;font-size:14px}
 .ch-none{padding:40vh 28px 0;text-align:center;color:#dfe1e8;font-size:15px;line-height:25px}
 #chooserSwitch{margin:12px 0 18px}
 #cpStatsBox .stat-value small{display:block;font-size:12.5px;line-height:18px;font-weight:400;color:var(--ink-2)}
+.cp-stages{display:flex;flex:none;padding:4px;border-radius:16px;background:#e4e6ea}
+.cp-stages button{min-height:52px;padding:0 16px;border-radius:12px;font-size:14.5px;font-weight:600;color:#3d434d;white-space:nowrap}
+.cp-stages button.is-on{background:#fff;color:#14161a;box-shadow:0 1px 4px rgba(20,22,26,.18)}
+.is-on .cp-stages button.is-on{background:#0a7a3c;color:#fff}
+.cp-stages button:disabled{opacity:.45;cursor:not-allowed}
+.cp-master.is-testing{background:#eef4ff;border-color:#2f6fd6}.is-testing .cp-master-state{color:#1d4f9f}
+@media (max-width:760px){.cp-master{flex-wrap:wrap}}
+.cs-help{white-space:nowrap}.cs-help button{min-height:36px;margin-right:10px;font-size:13px;color:#1d5fc4}
+#csLink input{width:100%;box-sizing:border-box;height:44px;margin:6px 0;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:14px}

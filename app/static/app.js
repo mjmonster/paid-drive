@@ -138,7 +138,25 @@
     if (state.data.variant === 'b' && state.data.bpage) { renderB(); return; }
     const ctx = context();
     $('#app').innerHTML = window.PDPage.render(state.data.page, ctx);
+    drawChatEntrance();
     updateScrollCue();
+  }
+
+  // The way into her AI chat, a page of its own: a button beside her avatar and, if the admin placed it, the small box.
+  function drawChatEntrance() {
+    const chat = state.data.companion, page = $('#app .phone') || $('#app');
+    if (!chat || !state.slug) return;
+    const L = window.PDLook, href = `/c/${encodeURIComponent(state.slug)}/chat`, link = `<a class="btn btn-dark" href="${href}">${L.icon('chat', 15)}<span>AI 聊天</span></a>`;
+    const side = $('#app [data-action="side-image"]');
+    if (side) side.outerHTML = link; else $('#app .hero-cta')?.insertAdjacentHTML('beforeend', link);
+    if (chat.box.on && !state.boxClosed) {
+      const box = unlocked() ? {...chat.box, text: chat.box.paid_text} : chat.box;
+      const markup = `<div class="ac-box" id="chatBox"><a class="ac-box-open" href="${href}" aria-label="打开 AI 分身聊天">${L.box(box, {...chat, media: id => `/api/companion/media/${encodeURIComponent(id)}?size=display`})}</a>
+        <button class="ac-box-close" type="button" data-action="close-chat-box" aria-label="收起"><span>${L.icon('close', 12)}</span></button></div>`;
+      page.insertAdjacentHTML('beforeend', chat.box.follow ? `<div class="ap-follow">${markup}</div>` : markup);
+      L.place($('#chatBox'), chat.box, chat.gradients);
+    }
+    if (!state.chatSeen) { state.chatSeen = true; request('/api/companion/seen', {method: 'POST', body: {slug: state.slug}}).catch(() => {}); }
   }
 
   // Bottom-right "下滑" pill: only on the first screen of the profile page, and gone
@@ -527,6 +545,7 @@
     }
     else if (action === 'support') { event.preventDefault(); showSupport(); }
     else if (action === 'side-image') showSideImage();
+    else if (action === 'close-chat-box') { state.boxClosed = true; $('#chatBox')?.remove(); }
     else if (action === 'pending') showPending();
     else if (action === 'copy-order') await copyText(receiptReference(), '订单号已复制');
     else if (action === 'copy-contact') await copyText(state.data.page.contact?.wechat_id, '已复制微信号');

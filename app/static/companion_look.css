@@ -131,3 +131,6 @@
 .ac-detail-talk{display:flex;flex-direction:column;gap:7px}
 .ac-detail footer{position:sticky;bottom:0;display:flex;flex-direction:column;gap:8px;padding:14px 18px calc(18px + env(safe-area-inset-bottom,0px));background:#252833;border-top:1px solid rgba(255,255,255,.1)}
 .ac-detail footer p{margin-bottom:3px;text-align:center;font-size:13.5px;line-height:20px;color:#dfe1e8}
+.ap-follow{position:fixed;inset:0;z-index:20;max-width:430px;margin:0 auto;pointer-events:none}
+.ap-follow>*{pointer-events:auto}
+a.ac-box-open{display:block;text-decoration:none}

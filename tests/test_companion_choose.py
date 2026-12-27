@@ -53,7 +53,7 @@ class ChooserTests(ChooseHarness):
         self.open_up()
         card = self.cards()["cards"][0]
         self.assertEqual((card["unlocked"], card["left"], card["unlock"]["price_cents"], len(card["tags"])), (False, 0, 990, 2))
-        fan = self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["fan"]["id"]
+        fan = self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["fan"]["id"]
         self.call("POST", f"/api/companion/fans/{fan}/orders", {"kind": "unlock", "id": "a" * 32, "replies": 20, "price_cents": 990})
         self.assertEqual([(c["unlocked"], c["left"]) for c in self.cards()["cards"]], [(True, 20), (False, 0)])
 
@@ -102,7 +102,7 @@ class IntroTests(ChooseHarness):
         picture = self.picture()
         self.assertEqual(self.write(line="来聊聊云", tags=["爱拍云", "慢热", "散步"], media=picture, y=20).status_code, 200)
         self.open_up()
-        shown = self.call("POST", "/api/companion/preview?slug=alpha-collection").json()["intro"]
+        shown = self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["intro"]
         self.assertEqual((shown["line"], shown["media"], shown["y"]), ("来聊聊云", picture, 20))
         mine, other = self.cards()["cards"]
         self.assertEqual((mine["line"], mine["tags"], mine["picture"]), ("来聊聊云", ["爱拍云", "慢热"], picture))

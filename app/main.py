@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, bpage, creators, experiments, pack_orders, page as pages, sources, stats
+from . import admin_web, auth, bpage, companion_public, companion_talks, creators, experiments, pack_orders, page as pages, sources, stats
 from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -233,6 +233,9 @@ def create_app(settings: Settings | None = None):
             return True
         return False
 
+    chat_site = companion_talks.Site(db=db, catalog=catalog, model=companion_model, app_mode=settings.app_mode, gateway=gateway,
+                                     settle_if_paid=settle_if_paid, limit=limit, support_qr=settings.support_qr_path is not None)
+
     def my_purchase(sid, **filters):
         with db.connection() as con:
             row = session_purchase(con, sid, mode=settings.app_mode, **filters)
@@ -331,6 +334,7 @@ def create_app(settings: Settings | None = None):
             level = access_level(con, request.state.sid, current["id"], settings.app_mode) if purchase else None
             peers = creators.row(con, settings.app_mode, current["id"])
             ready_videos = videos.ready(con, current["id"])
+            chat = companion_public.entrance(chat_site, con, current)
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
@@ -358,7 +362,7 @@ def create_app(settings: Settings | None = None):
             "latest_order": public_order(latest) if latest else None,
             "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat",
                                      peers=peers, for_sale=for_sale, videos=ready_videos),
-            "variant": variant, "bpage": b_view,
+            "variant": variant, "bpage": b_view, "companion": None if variant == "b" else chat,
         }
 
     @application.post("/api/stats/event", status_code=204)
@@ -649,17 +653,23 @@ def create_app(settings: Settings | None = None):
                 allowed = level is not None or media_id in marked   # paid posts, or a preview anyone may see
             if not allowed:
                 raise HTTPException(403, "购买后即可查看。")
+        return send_page_media(media_id, size, public=row["kind"] == "public")
+
+    def send_page_media(media_id, size, public):
+        """The picture itself. Whoever calls this has checked that it may be seen."""
+        with db.connection() as con:
+            mime = con.execute("SELECT mime FROM page_media WHERE id=?", (media_id,)).fetchone()["mime"]
 
         def data():
             with db.connection() as con:
                 return con.execute("SELECT data FROM page_media WHERE id=?", (media_id,)).fetchone()["data"]
 
         # Uploads are never rewritten in place, so the media id names fixed bytes.
-        headers = cache_for_a_year(public=row["kind"] == "public")
+        headers = cache_for_a_year(public=public)
         copy = variants.get("page-" + media_id, size, data) if size else None
         if copy:
             return FileResponse(copy, media_type="image/webp", headers=headers)
-        return Response(data(), media_type=row["mime"],
+        return Response(data(), media_type=mime,
                         headers={**headers, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
 
     def converted_video(video_id):
@@ -720,9 +730,10 @@ def create_app(settings: Settings | None = None):
             token = issue_video_link(con, settings.app_mode, purchase["id"], video_id, VIDEO_LINK_SECONDS)
         return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
 
-    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos, companion_model=companion_model,
+    companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
+    admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
-                       check_origin=check_origin, gateway=gateway, settle_if_paid=settle_if_paid)
+                       check_origin=check_origin, chat_site=chat_site)
 
     @application.get("/payment/done", include_in_schema=False)
     def payment_done():
@@ -740,6 +751,11 @@ def create_app(settings: Settings | None = None):
     @application.get("/favicon.ico", include_in_schema=False)
     def favicon():
         return PlainTextResponse("", status_code=204)
+
+    @application.get("/c/{slug}/chat", include_in_schema=False)
+    def chat_page(slug: str):
+        """The AI chat for fans. No analytics from outside here: what is said in it is private."""
+        return FileResponse(STATIC / "companion_chat.html", media_type="text/html", headers={"X-Robots-Tag": "noindex, nofollow"})
 
     @application.get("/")
     @application.get("/c/{slug}")

@@ -13,7 +13,7 @@ ADMIN_JS = ROOT / "app/admin_static"
 class EditorTests(LookHarness):
     OPEN = """
       const toasts = [], sent = [], root = b.find('#cpLookBox'), clone = v => JSON.parse(JSON.stringify(v));
-      await b.load(data.files.render, data.dir + '/companion_look.js', data.dir + '/companion_look_editor.js');
+      await b.load(data.files.render, data.assets + '/companion_look.js', data.dir + '/companion_look_editor.js');
       const E = window.PDLookEditor;
       const ctx = {slug: data.slug || 'alpha', toast: (m, bad) => toasts.push([m, Boolean(bad)]), visitor: () => '<div class="phone"></div>', media: id => '/m/' + id, upload: async file => 'new-' + file.name,
         api: async (path, {method, body}) => { sent.push([method, path.split('?')[0], clone(body)]); if (data.refuse) throw new Error(data.refuse); return {...data.about, look: body}; }};
@@ -26,7 +26,7 @@ class EditorTests(LookHarness):
 
     def editor(self, script, **data):
         about = self.companion()
-        return run(self.OPEN + script, dir=str(ADMIN_JS), about={k: about[k] for k in ("look", "usual_look", "gradients", "tuning")}, **data)
+        return run(self.OPEN + script, dir=str(ADMIN_JS), assets=str(ROOT / "app/static"), about={k: about[k] for k in ("look", "usual_look", "gradients", "tuning")}, **data)
 
     def accepted(self, look):
         response = self.call("PUT", "/api/companion/look?slug=alpha-collection", look)

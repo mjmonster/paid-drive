@@ -142,8 +142,8 @@ def tune(con, creator_id, values) -> bool:
     return con.execute("UPDATE personas SET tuning_json=? WHERE creator_id=?", (json.dumps(values), creator_id)).rowcount > 0
 
 
-# Who can open her AI chat page. There is deliberately no public stage: see docs/AI_COMPANION.md before adding one.
-STAGES = ("off", "preview")   # nobody; a logged-in admin, on a phone
+# Who can open her AI chat page. "public" also needs what app/companion_talks.py missing_for_fans asks for, at all times.
+STAGES = ("off", "preview", "public")   # nobody; a logged-in admin, on a phone; every fan
 
 
 def stage(con, creator_id) -> str:

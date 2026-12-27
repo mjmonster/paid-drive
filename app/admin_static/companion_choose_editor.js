@@ -118,7 +118,7 @@
         <p>${on ? '粉丝先选一位UP主，再看她的解锁页。只有一位开启时，会自动跳过。' : '粉丝从谁的主页点进来，就直接打开谁的解锁页。'}</p></div>
         <button type="button" class="cp-master-switch" role="switch" aria-checked="${on}" aria-label="${on ? '关闭' : '开启'}选人页" data-chooser="on"><i></i><span>${on ? '开' : '关'}</span></button></div>`;
       el('chooserPeople').innerHTML = `<ul class="ch-list">${s.people.map((p, i) => `<li><span><b>${esc(p.name)}</b>
-        <small class="${p.open ? 'is-good' : 'is-bad'}">${p.open ? `已开启 · ${p.unlock_cents ? '¥' + yuan(p.unlock_cents) : '免费'}，含 ${p.unlock_replies} 条` : p.missing ? '还差：' + esc(p.missing) : '开关是关闭的'}</small></span>
+        <small class="${p.open ? 'is-good' : 'is-bad'}">${p.open ? `${p.live ? '已对粉丝开放' : '内部测试'} · ${p.unlock_cents ? '¥' + yuan(p.unlock_cents) : '免费'}，含 ${p.unlock_replies} 条` : p.missing ? '还差：' + esc(p.missing) : '开关是关闭的'}</small></span>
         <label><input type="checkbox" data-chooser="show" data-id="${esc(p.id)}" aria-label="显示${esc(p.name)}" ${p.open && p.shown ? 'checked' : ''} ${p.open ? '' : 'disabled'}>显示</label>
         <button type="button" data-chooser="up" data-id="${esc(p.id)}" aria-label="${esc(p.name)}上移" ${i ? '' : 'disabled'}>↑</button><button type="button" data-chooser="down" data-id="${esc(p.id)}" aria-label="${esc(p.name)}下移" ${i < s.people.length - 1 ? '' : 'disabled'}>↓</button></li>`).join('')}</ul>`;
       const cards = s.people.filter(p => p.open && p.shown).map(p => ({...p, ...p.card, unlocked: false, left: 0, unlock: {price_cents: p.unlock_cents, replies: p.unlock_replies}}));

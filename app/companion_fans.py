@@ -13,13 +13,13 @@ MAX_NAME = 20
 MAX_MEMORIES = 60   # of each kind
 
 
-def add(con, creator_id, name, on_trial=False) -> str:
+def add(con, creator_id, name, on_trial=False, visitor=None, underage=False) -> str:
     name = " ".join(name.split())
     if not 0 < len(name) <= MAX_NAME:
         raise ValueError(f"粉丝名字需要 1 到 {MAX_NAME} 个字。")
     fan_id = uuid.uuid4().hex
-    if con.execute("INSERT OR IGNORE INTO companion_fans(id,creator_id,name,on_trial,created_at) VALUES(?,?,?,?,?)",
-                   (fan_id, creator_id, name, on_trial, now())).rowcount == 0:
+    if con.execute("INSERT OR IGNORE INTO companion_fans(id,creator_id,name,on_trial,created_at,visitor,underage) VALUES(?,?,?,?,?,?,?)",
+                   (fan_id, creator_id, name, on_trial, now(), visitor, underage)).rowcount == 0:
         raise LookupError("已经有这个名字的粉丝了。")
     return fan_id
 
@@ -30,12 +30,36 @@ def get(con, fan_id) -> dict | None:
 
 
 def names(con, creator_id) -> list:
-    return [dict(r) for r in con.execute("SELECT id,name FROM companion_fans WHERE creator_id=? ORDER BY created_at,rowid", (creator_id,))]
+    """The admin's pretend fans. Real ones are never listed."""
+    return [dict(r) for r in con.execute("SELECT id,name FROM companion_fans WHERE creator_id=? AND visitor IS NULL ORDER BY created_at,rowid", (creator_id,))]
 
 
 def named(con, creator_id, name) -> dict | None:
     row = con.execute("SELECT * FROM companion_fans WHERE creator_id=? AND name=?", (creator_id, name)).fetchone()
     return dict(row) if row else None
+
+
+def met(con, creator_id, visitor) -> dict | None:
+    row = con.execute("SELECT * FROM companion_fans WHERE creator_id=? AND visitor=?", (creator_id, visitor)).fetchone()
+    return dict(row) if row else None
+
+
+def of_visitor(con, visitor) -> list:
+    return [r["id"] for r in con.execute("SELECT id FROM companion_fans WHERE visitor=?", (visitor,))]
+
+
+def merge(con, visitor, into):
+    """One person, two phones. Whom only this one knew moves over; with an uploader both know, the longer-standing
+    chat stays and what was bought is added to it."""
+    for fan in [dict(r) for r in con.execute("SELECT * FROM companion_fans WHERE visitor=?", (visitor,))]:
+        kept = met(con, fan["creator_id"], into)
+        if not kept:
+            con.execute("UPDATE companion_fans SET visitor=? WHERE id=?", (into, fan["id"]))
+            con.execute("UPDATE companion_activity SET visitor=? WHERE fan_id=?", (into, fan["id"]))
+            continue
+        con.execute("UPDATE companion_fans SET paid_left=paid_left+?,unlocked=MAX(unlocked,?),rounds=MAX(rounds,?) WHERE id=?", (fan["paid_left"], fan["unlocked"], fan["rounds"], kept["id"]))
+        con.execute("UPDATE pack_orders SET fan_id=? WHERE fan_id=?", (kept["id"], fan["id"]))   # also one still being paid
+        erase(con, fan["id"])
 
 
 def unlock(con, fan_id) -> bool:
