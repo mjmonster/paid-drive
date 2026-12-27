@@ -328,7 +328,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
                 with db.transaction() as con:
                     desk.underage(con, fan)
             if not result["guard"]:
-                later.add_task(memory.learn, db, model, speaker.page, fan_id)
+                later.add_task(memory.learn, db, model, speaker.page, fan_id, app_mode)
             with db.connection() as con:
                 fan = fans.get(con, fan_id) or fan
             left = chat.left(fan, speaker.tuning)

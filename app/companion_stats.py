@@ -28,12 +28,12 @@ def visitor_of(fan) -> str:
     return fan["visitor"] or "preview"
 
 
-def record(con, mode, fan, kind):
+def record(con, mode, fan, kind, times=1):
     """The admin's pretend fans in the portal are not visitors and count nowhere."""
     if fan["on_trial"]:
-        con.execute("INSERT INTO companion_activity(day,mode,audience,creator_id,fan_id,kind,visitor,n) VALUES(?,?,?,?,?,?,?,1) "
-                    "ON CONFLICT(day,mode,audience,creator_id,fan_id,kind) DO UPDATE SET n=n+1",
-                    (day_of(now()), mode, audience_of(fan), fan["creator_id"], fan["id"], kind, visitor_of(fan)))
+        con.execute("INSERT INTO companion_activity(day,mode,audience,creator_id,fan_id,kind,visitor,n) VALUES(?,?,?,?,?,?,?,?) "
+                    "ON CONFLICT(day,mode,audience,creator_id,fan_id,kind) DO UPDATE SET n=n+excluded.n",
+                    (day_of(now()), mode, audience_of(fan), fan["creator_id"], fan["id"], kind, visitor_of(fan), times))
 
 
 def passed_by(con, mode, creator_id, session):
@@ -48,6 +48,7 @@ def forget(con, fan_id):
 
 
 def report(con, mode, audience, days, creator_id=None) -> dict:
+    from . import companion_topics as topics   # it records through this module
     today = datetime.fromtimestamp(now(), CHINA).date()
     dates = [str(today - timedelta(days=back)) for back in reversed(range(min(max(days, 1), MAX_DAYS)))]
     scope, args = (" AND creator_id=?", [creator_id]) if creator_id else ("", [])
@@ -81,6 +82,7 @@ def report(con, mode, audience, days, creator_id=None) -> dict:
         "returned": sum(len(on) > 1 for on in active.values()), "revenue_cents": income(), "unlock_cents": income(kind="unlock"),
         "chooser": {"saw": len({who for who, _, _ in listed}), "picked": len(chose), "elsewhere": len(elsewhere)},
         "trial": {"tried": len({who for who, _ in tried}), "unlocked": len({who for who, _ in tried & unlocked})},
+        "topics": topics.report(con, rows, audience, int(datetime.combine(today - timedelta(days=len(dates) - 1), datetime.min.time(), CHINA).timestamp()), creator_id),
         "days": [{"day": day, **{kind: people(kind, day=day) for kind in kinds},
                   "revenue_cents": income(day=day)} for day in dates],
         "uploaders": [] if creator_id else [
