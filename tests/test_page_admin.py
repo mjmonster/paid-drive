@@ -105,6 +105,35 @@ class PageModelTests(IsolatedProject):
         self.assertIsNone(clean["profile"]["side_button"]["icon"])
         self.assertEqual((clean["support"]["label"], clean["support"]["title"], clean["support"]["qr"]), ("联系客服", "联系客服", None))
 
+    def test_highlights_are_validated_and_passed_to_viewer(self):
+        content = pages.seed(self.collection)
+        content["profile"]["highlights"] = [
+            {"icon": "tag", "title": "闲置出售", "sub": "小裙子·玩偶·周边"},
+            {"icon": "chat", "title": "语音聊天", "sub": "加上微信好友，可语音聊天"},
+            {"icon": "bogus", "title": "非法图标回落", "sub": ""},
+            {"title": "", "sub": ""},
+        ]
+        clean = pages.validate(content, self.collection, media_kinds={})
+        self.assertEqual(clean["profile"]["highlights"], [
+            {"icon": "tag", "title": "闲置出售", "sub": "小裙子·玩偶·周边"},
+            {"icon": "chat", "title": "语音聊天", "sub": "加上微信好友，可语音聊天"},
+            {"icon": "tag", "title": "非法图标回落", "sub": ""},
+        ])
+        visitor = pages.for_viewer(clean, self.collection, unlocked=False, payer_count=0)
+        self.assertEqual(visitor["profile"]["highlights"][1]["title"], "语音聊天")
+
+    def test_too_many_highlights_rejected(self):
+        content = pages.seed(self.collection)
+        content["profile"]["highlights"] = [{"title": f"卖点{i}", "sub": ""} for i in range(5)]
+        with self.assertRaisesRegex(ValueError, "卖点徽章"):
+            pages.validate(content, self.collection, media_kinds={})
+
+    def test_old_page_without_highlights_still_validates(self):
+        content = pages.seed(self.collection)
+        del content["profile"]["highlights"]
+        clean = pages.validate(content, self.collection, media_kinds={})
+        self.assertEqual(clean["profile"]["highlights"], [])
+
     def test_posts_take_uploaded_images_public_when_free_and_private_when_locked(self):
         content = pages.seed(self.collection)
         content["posts"][0]["items"] = ["image-1", {"media": "pub"}]

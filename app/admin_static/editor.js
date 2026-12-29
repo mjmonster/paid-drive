@@ -378,6 +378,16 @@
       setDirty(true);
       draw();
     }
+    if (el.dataset.field.startsWith('profile.highlights.')) {
+      const parts = el.dataset.field.split('.');
+      const idx = Number(parts[2]), key = parts[3];
+      const hl = state.content.profile.highlights;
+      if (hl && hl[idx] && key === 'title' && !fieldValue(el)) {
+        hl.splice(idx, 1);
+        setDirty(true);
+        draw();
+      }
+    }
   }
   // Paste as plain text: formatting from other sites never reaches the page.
   function onPaste(event) {
@@ -454,6 +464,16 @@
     else if (action === 'add-tag') {
       if (state.content.profile.tags.length >= 12) { toast('标签最多 12 个。', true); return; }
       state.content.profile.tags.push('#新标签');
+    }
+    else if (action === 'add-highlight') {
+      const hl = state.content.profile.highlights || (state.content.profile.highlights = []);
+      if (hl.length >= 4) { toast('卖点徽章最多 4 个。', true); return; }
+      hl.push({icon: 'tag', title: '新卖点', sub: ''});
+      draw();
+    }
+    else if (action === 'remove-highlight') {
+      (state.content.profile.highlights || []).splice(i, 1);
+      draw();
     }
     else if (action === 'remove-image') posts[i].items.splice(Number(target.dataset.j), 1);
     else if (action === 'toggle-preview') {

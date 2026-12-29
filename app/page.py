@@ -21,6 +21,8 @@ from .access import now
 SHORT, LINE, RICH = 40, 200, 3000
 SUPPORT_TEXT = "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。"
 MAX_POSTS, MAX_TAGS = 50, 12
+MAX_HIGHLIGHTS = 4
+HIGHLIGHT_ICONS = ("tag", "chat")
 PEERS_DEFAULT = {"title": "其他UP主", "note": "点一下，去他们主页看看"}
 MAX_PAGE_BYTES = 2 * 1024 * 1024  # an admin page save: many posts, any number of pictures each
 MAX_PRICE_CENTS = 100_000_000
@@ -103,7 +105,8 @@ def seed(collection) -> dict:
         "cover": {"kicker": name, "status": "持续更新", "title": escape(collection["title"]),
                   "subtitle": collection.get("subtitle") or "", "image": None},
         "profile": {"name": name, "handle": "原创图片合集", "bio": escape(collection.get("description") or ""),
-                    "tags": [], "avatar": None, "side_button": {"label": "", "icon": None, "image": None},
+                    "tags": [], "avatar": None, "highlights": [],
+                    "side_button": {"label": "", "icon": None, "image": None},
                     "unlock_label": "解锁", "paid_label": "联系方式"},
         "peers": dict(PEERS_DEFAULT),
         "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
@@ -197,6 +200,24 @@ def _peers(value) -> dict:
             "note": _plain(peers.get("note"), SHORT, "其他UP主备注")}
 
 
+def _highlights(value) -> list:
+    """Optional sell-point badges under the profile tags: {icon, title, sub}."""
+    items = value if isinstance(value, list) else []
+    if len(items) > MAX_HIGHLIGHTS:
+        raise ValueError(f"卖点徽章最多 {MAX_HIGHLIGHTS} 个。")
+    highlights = []
+    for number, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            raise ValueError("卖点徽章格式不正确。")
+        title = _plain(item.get("title"), SHORT, f"卖点{number}标题")
+        sub = _plain(item.get("sub"), LINE, f"卖点{number}说明")
+        if not title and not sub:
+            continue
+        icon = item.get("icon") if item.get("icon") in HIGHLIGHT_ICONS else "tag"
+        highlights.append({"icon": icon, "title": title, "sub": sub})
+    return highlights
+
+
 def validate(content, collection, media_kinds, video_kinds=MappingProxyType({})) -> dict:
     """Return a clean copy of editor-submitted content, or raise ValueError (Chinese message)."""
     if not isinstance(content, dict):
@@ -248,6 +269,7 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                     "bio": _rich(profile.get("bio"), RICH, "简介"),
                     "tags": [t for t in (_plain(t, 20, "标签") for t in tags) if t],
                     "avatar": _media(profile.get("avatar"), media_kinds, "public", "头像"),
+                    "highlights": _highlights(profile.get("highlights")),
                     "side_button": {"label": _plain(side.get("label"), 12, "头像旁按钮"),
                                     "icon": _media(side.get("icon"), media_kinds, "public", "头像旁按钮图标"),
                                     "image": _media(side.get("image"), media_kinds, "public", "头像旁按钮弹窗")},

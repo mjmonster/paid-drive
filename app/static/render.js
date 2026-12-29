@@ -9,6 +9,8 @@ window.PDPage = (() => {
   const check = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   const chat = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a7.5 7.5 0 0 1-10.9 6.7L4.5 19.5l1.3-4A7.5 7.5 0 1 1 20.5 11.5z"/></svg>';
   const image = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
+  const tagIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor"/></svg>';
+  const headIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.5" y="13" width="4" height="6" rx="1.5"/><rect x="17.5" y="13" width="4" height="6" rx="1.5"/></svg>';
 
   const play = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
 
@@ -53,6 +55,7 @@ window.PDPage = (() => {
   function hero(v, ctx) {
     const p = v.profile;
     const side = p.side_button || {};
+    const highlights = (p.highlights || []).filter(h => h && (h.title || h.sub));
     // The editor shows the before-payment button; its after-payment label sits in the side-button card.
     const unlockBtn = ctx.wechat && !ctx.editing
       ? `<button class="btn btn-green" type="button" data-action="contact">${check}${esc(p.paid_label || '联系方式')}</button>`
@@ -69,6 +72,16 @@ window.PDPage = (() => {
       ${show(ctx, p.handle) ? text('p', 'handle', 'profile.handle', p.handle, {placeholder: '名字下方小字'}) : ''}
       ${show(ctx, p.bio) ? text('p', 'bio', 'profile.bio', p.bio, {rich: true, placeholder: '写一段简介'}) : ''}
       <ul class="tags" data-tags>${(p.tags || []).map((t, i) => `<li data-field="profile.tags.${i}" data-kind="plain">${esc(t)}</li>`).join('')}</ul>
+      ${(ctx.editing || highlights.length) ? `<div class="highlights">${highlights.map((h, i) => {
+        // 卖点并入微信门槛费：未付费点开走微信解锁，已付费后跳到同一个联系卡。
+        const hlAction = ctx.editing ? '' : (ctx.wechat ? 'data-action="contact"' : (sells(v, ctx) ? 'data-action="purchase" data-tier="wechat"' : ''));
+        return `
+        <div class="hl" ${hlAction}>
+          <div class="hl-icon">${h.icon === 'chat' ? headIcon : tagIcon}</div>
+          <div class="hl-text"><b data-field="profile.highlights.${i}.title" data-kind="plain" data-placeholder="卖点标题">${esc(h.title)}</b><span data-field="profile.highlights.${i}.sub" data-kind="plain" data-placeholder="卖点说明">${esc(h.sub)}</span></div>
+          ${ctx.editing ? `<button type="button" class="hl-del" data-edit="remove-highlight" data-i="${i}" aria-label="删除卖点">×</button>` : ''}
+        </div>`;
+      }).join('')}${ctx.editing ? `<button type="button" class="hl-add" data-edit="add-highlight">+ 卖点</button>` : ''}</div>` : ''}
     </header>`;
   }
 
