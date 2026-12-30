@@ -225,7 +225,7 @@
   function draw(reference) {   // an order number, for the 「订单」 tab
     // Page A's 保存 belongs to the page editor; the A/B tab (ab.js) has its own.
     // (style, not the hidden attribute: .btn sets display, which wins over [hidden])
-    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators', 'orders', 'users', 'settlements', 'stats', 'companion'].includes(state.view) ? 'none' : '';
+    for (const id of ['#saveBtn', '#saveState']) $(id).style.display = ['ab', 'creators', 'orders', 'users', 'plans', 'settlements', 'stats', 'companion'].includes(state.view) ? 'none' : '';
     if (state.view === 'ab') {
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
@@ -249,6 +249,12 @@
       $('#hint').hidden = true;
       $('#app').classList.remove('editing');
       window.PDUsers.open($('#app'), {api, toast, active: () => state.view === 'users'});
+      return;
+    }
+    if (state.view === 'plans') {
+      $('#hint').hidden = true;
+      $('#app').classList.remove('editing');
+      window.PDPlans.open($('#app'), {api, toast, active: () => state.view === 'plans'});
       return;
     }
     if (state.view === 'settlements') {

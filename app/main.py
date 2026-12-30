@@ -18,9 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats
-from .access import (MY_ORDER, SELLS, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
-                     now, order_payload, session_purchase, token_hash, unlocked, video_link_valid)
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats, subscription_web, subscriptions
+from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
+                     now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
 from .chat_model import ChatModel
 from .companion_settings import ModelSettings
@@ -30,6 +30,7 @@ from .mail import process_mail_jobs
 from .payment_log import PaymentLog
 from .payments import PaymentError, ZPay, money_text, new_reference
 from .secret_box import SecretBox
+from .unlocks import SELLS, unlocked
 from .variants import ImageVariants, Size
 from .videos import Videos, cover_number
 
@@ -197,13 +198,16 @@ def create_app(settings: Settings | None = None):
         return order_payload(order, catalog, pay_url)
 
     def live_order(reference):
-        """(order, how to settle it) for our order number: an unlock or a message pack. (None, None) if not ours."""
+        """(order, how to settle it) for our order number: an unlock, a message pack or a subscription. (None, None) if not ours."""
         with db.connection() as con:
             unlock = con.execute("SELECT * FROM orders WHERE reference=? AND mode='live'", (reference,)).fetchone()
             pack = None if unlock else pack_orders.by_reference(con, reference, "live")
+            plan = None if unlock or pack else subscriptions.by_reference(con, reference, "live")
         if unlock:
             return unlock, lambda trade_no: fulfil_order(db, settings, unlock["id"], trade_no)
-        return (pack, lambda trade_no: pack_orders.settle(db, pack["id"], trade_no)) if pack else (None, None)
+        if pack:
+            return pack, lambda trade_no: pack_orders.settle(db, pack["id"], trade_no)
+        return (plan, lambda trade_no: subscriptions.settle(db, plan["id"], trade_no)) if plan else (None, None)
 
     async def settle_if_paid(order):
         """Ask ZPay about a pending order; settle it if paid. Fail-soft: gateway
@@ -321,17 +325,18 @@ def create_app(settings: Settings | None = None):
             current = catalog.for_slug(slug)
         if not current:
             raise HTTPException(404, "未找到这个合集。")
-        held = mine(request, current["id"])
-        purchase = (held.of(current["version"]) if selected_order else held).purchase
-        if not (purchase or selected_order or creators.visible(current["status"], settings.app_mode)):
+        everything = mine(request, current["id"])
+        held = everything.of(current["version"]) if selected_order else everything
+        purchase, opened = held.purchase, held.posts
+        if not (purchase or opened or selected_order or creators.visible(current["status"], settings.app_mode)):
             raise HTTPException(404, "未找到这个合集。")   # draft or removed; buyers and payment returns still get in
-        collection = catalog.get(current["id"], purchase["version"]) if purchase else current
+        collection = catalog.get(current["id"], held.version) if opened else current
         with db.connection() as con:
             marked, _ = pages.previews(pages.load(con, current))
         items = []
         for index, item in enumerate(collection["items"]):
             preview = index < collection["preview_count"]
-            allowed = bool(purchase) or preview or item["id"] in marked   # marked: previews in locked posts
+            allowed = opened or preview or item["id"] in marked   # marked: previews in locked posts
             items.append({"id": item["id"], "title": item["title"], "width": item["width"], "height": item["height"],
                           "is_preview": preview, "unlocked": allowed,
                           "url": f"/media/{collection['id']}/{collection['version']}/{item['id']}" if allowed else None})
@@ -340,7 +345,7 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
-            level = held.level if purchase else None
+            level = everything.level if purchase or opened else None
             peers = creators.row(con, settings.app_mode, current["id"])
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
@@ -349,7 +354,7 @@ def create_app(settings: Settings | None = None):
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
-        if for_sale and not purchase and not selected_order:
+        if for_sale and not opened and not selected_order:
             with db.transaction() as con:
                 variant = experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
                 if variant == "b":
@@ -359,19 +364,19 @@ def create_app(settings: Settings | None = None):
         public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "currency", "preview_count")}
         public["price_cents"] = content["price_cents"]
         public.update({"total_count": len(items), "items": items, "size_bytes": sum(i["size_bytes"] for i in collection["items"]),
-                       "download_url": f"/files/{collection['id']}/{collection['version']}/download" if purchase and items else None})
+                       "download_url": f"/files/{collection['id']}/{collection['version']}/download" if opened and items else None})
         return {
             "site": {"name": "PaidDrive", "mode": settings.app_mode, "support_qr_url": "/support-qr",
                      "support_is_placeholder": settings.support_qr_path is None,
                      "email_enabled": settings.email_enabled, "mail_mode": settings.mail_mode},
             "csrf_token": request.state.csrf, "collection": public,
-            "access": {"unlocked": bool(purchase), "purchase_id": purchase["id"] if purchase else None,
+            "access": {"unlocked": opened, "purchase_id": purchase["id"] if purchase else None,
                        "order_reference": purchase["reference"] if purchase else None,
                        "email_hint": email_hint(purchase["verified_email"]) if purchase else None,
                        "email_verified": bool(purchase and purchase["verified_email"]),
                        "level": level},
             "latest_order": public_order(latest) if latest else None,
-            "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat",
+            "page": pages.for_viewer(content, collection, unlocked=opened, payer_count=payers, wechat=level == "wechat",
                                      peers=peers, for_sale=for_sale, videos=ready_videos),
             "account": account, "variant": variant, "bpage": b_view, "companion": None if variant == "b" else chat,
         }
@@ -735,11 +740,12 @@ def create_app(settings: Settings | None = None):
         if not held.posts:
             raise HTTPException(403, "购买后即可下载。")
         with db.transaction() as con:
-            token = issue_video_link(con, settings.app_mode, held.purchase["id"], video_id, VIDEO_LINK_SECONDS)
+            token = issue_video_link(con, settings.app_mode, held.purchase["id"] if held.purchase else None, video_id, VIDEO_LINK_SECONDS)
         return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
 
     chat_desk = companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
     account_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_csrf=check_csrf, chat=chat_desk, html=STATIC / "account.html")
+    subscription_web.register(application, settings=settings, db=db, catalog=catalog, gateway=gateway, limit=limit, check_csrf=check_csrf, settle_if_paid=settle_if_paid)
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
                        check_origin=check_origin, chat_site=chat_site)

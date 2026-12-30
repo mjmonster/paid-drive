@@ -368,6 +368,69 @@ CREATE TABLE IF NOT EXISTS pack_orders (
     paid_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_pack_orders_fan ON pack_orders(fan_id, created_at);
+-- Subscriptions (app/subscriptions.py). creator_id NULL = all uploaders.
+CREATE TABLE IF NOT EXISTS plans (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    creator_id TEXT REFERENCES creators(id),
+    days INTEGER NOT NULL CHECK(days > 0),
+    price_cents INTEGER NOT NULL CHECK(price_cents > 0),
+    original_cents INTEGER,
+    features_json TEXT NOT NULL,
+    daily_replies INTEGER NOT NULL,
+    badge TEXT NOT NULL,
+    note TEXT NOT NULL,
+    button TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    on_sale INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+-- Orders for a plan, with the plan as it was bought. Never in `orders`: a paid row there is for good and counts as an uploader's sale.
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id TEXT PRIMARY KEY,
+    reference TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    plan_id TEXT NOT NULL REFERENCES plans(id),
+    name TEXT NOT NULL,
+    creator_id TEXT REFERENCES creators(id),
+    days INTEGER NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    features_json TEXT NOT NULL,
+    daily_replies INTEGER NOT NULL,
+    mode TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid')),
+    provider_trade_no TEXT UNIQUE,
+    created_at INTEGER NOT NULL,
+    paid_at INTEGER,
+    starts_at INTEGER,
+    expires_at INTEGER,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, expires_at);
+-- AI replies used of a subscription's daily ones, per Beijing day. scope = the uploader, or '' for a plan of all uploaders.
+CREATE TABLE IF NOT EXISTS daily_replies (
+    user_id TEXT NOT NULL REFERENCES users(id),
+    scope TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL,
+    PRIMARY KEY (user_id, scope, day)
+);
+-- What the AI provider counted, per day (app/model_usage.py), and what it charges.
+CREATE TABLE IF NOT EXISTS model_usage (
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    calls INTEGER NOT NULL,
+    hit INTEGER NOT NULL,
+    miss INTEGER NOT NULL,
+    output INTEGER NOT NULL,
+    PRIMARY KEY (day, kind)
+);
+CREATE TABLE IF NOT EXISTS model_rates (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    hit REAL NOT NULL,
+    miss REAL NOT NULL,
+    output REAL NOT NULL
+);
 -- Who placed an order of either kind (app/order_clients.py). None for orders from before this existed.
 CREATE TABLE IF NOT EXISTS order_clients (
     reference TEXT PRIMARY KEY,

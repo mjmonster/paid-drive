@@ -66,7 +66,7 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 - [ ] Decide whether packs count towards the uploader's settlement. Today they do not: the tab 「效果数据」 shows them apart.
 - [ ] If free messages before unlocking are switched on: a new browser gets them again, because there is no login.
 - [x] Someone who says they are under 18 to one uploader's AI is stopped with all of them. Customer service can undo a mistake.
-- [ ] Chat orders must not create a `purchases` row: `unlocked` (`app/access.py`) reads those as what someone bought.
+- [ ] Chat orders must not create a `purchases` row: `unlocked` (`app/unlocks.py`) reads those as what someone bought.
 
 ## Test personas
 

@@ -43,8 +43,8 @@ class PaymentLog:
             # Only for orders we issued: a forged callback must not grow the database.
             with self.db.connection() as con:
                 con.execute("INSERT INTO payment_events(reference,line,created_at) "
-                            "SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE reference=? UNION ALL SELECT 1 FROM pack_orders WHERE reference=?)",
-                            (str(reference), line, int(time.time()), str(reference), str(reference)))
+                            "SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM orders WHERE reference=? UNION ALL SELECT 1 FROM pack_orders WHERE reference=? UNION ALL SELECT 1 FROM subscriptions WHERE reference=?)",
+                            (str(reference), line, int(time.time()), *[str(reference)] * 3))
 
     def trail(self, reference: str):
         """The order's stored lines, oldest first, each prefixed with its UTC time."""

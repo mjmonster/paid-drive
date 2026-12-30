@@ -37,7 +37,7 @@ window.PDTermsEditor = (() => {
     '18+ 提示': t => s.at === 'farewell' ? L.farewell(t) : L.question(t),
     '协议': t => `<div class="ap-sheet"><h2>${s.at === 'privacy' ? '隐私政策' : '服务协议'}</h2><p class="ap-paper">${esc(s.at === 'privacy' ? t.privacy : t.agreement)}</p></div>`,
     '付款窗口': t => `<div class="ap-sheet"><h2>解锁${esc(name())}</h2>${L.conditions({kind: 'unlock', replies: 20, price_cents: 990}, name(), t)}<button class="ac-main" type="button" tabindex="-1">去支付宝付款 ¥9.9</button><p class="ap-fine">${esc(t.pay_after)}</p><p class="ap-keep">${esc(t.keep_order)}</p></div>`,
-    '回复用完': t => s.at === 'none_left' ? `<div class="tm-wide"><section class="ap-packs"><p>${esc(t.none_left)}</p></section></div>`
+    '回复用完': t => ['none_left', 'day_ended'].includes(s.at) ? `<div class="tm-wide"><section class="ap-packs"><p>${esc(t[s.at])}</p></section></div>`
       : `<div class="tm-wide">${L.offer('回复用完了。想继续和她聊，可以买回复：', [{replies: 50, price_cents: 600}, {replies: 100, price_cents: 1000}], t)}</div>`,
     '聊天窗口': t => `<div class="tm-wide tm-chat"><p>${esc(t.choose_label)}</p><header class="ap-head"><div>${L.face(name(), s.ctx.page().profile.avatar, s.ctx.media)}<p><strong>${esc(name())}</strong><small>${esc(t.label)}</small></p></div></header>
       <div class="ap-sheet"><h2>${s.at === 'clear_warning' ? '清空全部聊天？' : 'AI 记得的事'}</h2><p>${esc(s.at === 'clear_warning' ? t.clear_warning : t.memory_note)}</p></div></div>`,

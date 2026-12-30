@@ -92,6 +92,9 @@ class FanDesk(talks.Desk):
     def owns(self, fan, caller):
         return fan["visitor"] == caller["id"]
 
+    def account(self, caller):
+        return caller["user_id"]
+
     def known(self, con, creator_id, caller):
         return fans.met(con, creator_id, caller["id"])
 

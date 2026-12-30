@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, subscriptions_admin, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -147,6 +147,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/users.js", include_in_schema=False)
     def users_js():
         return static("users.js", "text/javascript")
+
+    @application.get(base + "/plans.js", include_in_schema=False)
+    def plans_js():
+        return static("plans.js", "text/javascript")
 
     @application.get(base + "/settlements.js", include_in_schema=False)
     def settlements_js():
@@ -356,6 +360,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             return settlement(con, creator_id)
 
     accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin)
+    subscriptions_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, page_editor=page_editor, collection_for=collection_for, app_url=settings.app_url)
 
     @application.put(base + "/api/page", include_in_schema=False)

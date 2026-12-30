@@ -125,7 +125,7 @@ async def _learn_facts(db, model, page, fan_id, mode):
     if not said:
         return
     answer = await model.answer([{"role": "system", "content": _learn_prompt([m["text"] for m in facts], with_topic)},
-                                 {"role": "user", "content": _data(script)}], max_tokens=800)
+                                 {"role": "user", "content": _data(script)}], max_tokens=800, kind="memory")
     found, answered = _read(answer, page)
     with db.transaction() as con:
         if _unchanged(con, fan):
@@ -146,7 +146,7 @@ async def _learn_summary(db, model, page, fan_id, _mode):
         return
     old = said[:-(context // 2)]   # half stays word for word, so this is not needed after every message
     answer = await model.answer([{"role": "system", "content": SUMMARY_PROMPT},
-                                 {"role": "user", "content": _data({"旧摘要": fan["summary"], "聊天记录": _script(old)})}], max_tokens=800)
+                                 {"role": "user", "content": _data({"旧摘要": fan["summary"], "聊天记录": _script(old)})}], max_tokens=800, kind="memory")
     with db.transaction() as con:
         if _unchanged(con, fan):
             fans.summarise(con, fan_id, clean_summary(answer, page), old[-1]["id"])

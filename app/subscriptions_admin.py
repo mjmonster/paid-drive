@@ -1,0 +1,102 @@
+"""Portal routes of the 「订阅」 tab: the plans, who has one, and what the AI costs."""
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from . import account_words, creators, model_usage, subscriptions
+from .access import audit
+
+
+class Form(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Switch(Form):
+    on: bool
+
+
+class Order(Form):
+    ids: list[str]
+
+
+class Search(Form):
+    q: str = Field(default="", max_length=100)
+    offset: int = Field(default=0, ge=0)
+
+
+_LABELS = {"name": "名称需要 1 到 20 个字。", "creator_id": "请选择UP主。", "days": "天数需要是 1 到 3660 的整数。", "price_cents": "价格需要在 0.01 元到 100 万元之间。",
+           "original_cents": "原价不正确，不需要时请留空。", "features": "请至少勾选一项包含的内容。", "daily_replies": "每天的回复条数需要是 0 到 1000 的整数。",
+           "badge": "角标最多 12 个字。", "note": "说明最多 120 个字。", "button": "按钮文字需要 1 到 16 个字。"}
+
+
+def checked(body: dict) -> subscriptions.Plan:
+    """What is wrong, in words the admin can act on."""
+    try:
+        return subscriptions.Plan(**body)
+    except ValidationError as error:
+        first = error.errors()[0]
+        raise HTTPException(422, _LABELS.get(first["loc"][0]) if first["loc"] else str(first["ctx"]["error"])) from None
+
+
+def register(application, *, base, settings, db, current_admin):
+    base += "/api/subscriptions"
+
+    def overview(con) -> dict:
+        return {"plans": subscriptions.plans(con), "templates": subscriptions.TEMPLATES, "features": subscriptions.FEATURES, "accounts_open": account_words.is_open(con), "cost": model_usage.report(con),
+                "creators": [{"id": c["id"], "name": c["name"]} for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]}
+
+    def change(request, event, reference, work, refused=(404, "没有找到，可能已经变了，请刷新。")):
+        """One change in one transaction, with who made it. ``work`` answers False when it could not be done."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                if work(con) is False:
+                    raise HTTPException(*refused)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, event, f"{reference} by {session['username']}")
+            return overview(con)
+
+    @application.get(base, include_in_schema=False)
+    def get_plans(request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            return overview(con)
+
+    @application.post(base + "/plans", include_in_schema=False)
+    def add_plan(payload: dict, request: Request):
+        current_admin(request, write=True)
+        plan = checked(payload)
+        return change(request, "plan_added", plan.name, lambda con: subscriptions.add(con, plan))
+
+    @application.put(base + "/plans/order", include_in_schema=False)
+    def order_plans(payload: Order, request: Request):
+        return change(request, "plans_reordered", "", lambda con: subscriptions.reorder(con, payload.ids), (409, "列表已有变化，请刷新后再调整顺序。"))
+
+    @application.put(base + "/plans/{plan_id}", include_in_schema=False)
+    def change_plan(plan_id: str, payload: dict, request: Request):
+        current_admin(request, write=True)
+        plan = checked(payload)
+        return change(request, "plan_changed", plan_id, lambda con: subscriptions.change(con, plan_id, plan))
+
+    @application.put(base + "/plans/{plan_id}/sale", include_in_schema=False)
+    def switch_plan(plan_id: str, payload: Switch, request: Request):
+        return change(request, "plan_on_sale" if payload.on else "plan_off_sale", plan_id, lambda con: subscriptions.sell(con, plan_id, payload.on))
+
+    @application.delete(base + "/plans/{plan_id}", include_in_schema=False)
+    def delete_plan(plan_id: str, request: Request):
+        return change(request, "plan_deleted", plan_id, lambda con: subscriptions.delete(con, plan_id), (409, "已经有人下单的套餐不能删除，请改为下架。"))
+
+    @application.put(base + "/rates", include_in_schema=False)
+    def set_rates(payload: model_usage.Rates, request: Request):
+        return change(request, "model_rates", "", lambda con: model_usage.set_rates(con, payload))
+
+    @application.post(base + "/search", include_in_schema=False)
+    def search_subscriptions(payload: Search, request: Request):
+        current_admin(request, write=True)
+        with db.connection() as con:
+            return subscriptions.search(con, settings.app_mode, payload.q, payload.offset)
+
+    @application.put(base + "/orders/{order_id}/revoked", include_in_schema=False)
+    def revoke_subscription(order_id: str, payload: Switch, request: Request):
+        """Ends it now, or takes that back. Money is returned outside the site, by customer service."""
+        return change(request, "subscription_revoked" if payload.on else "subscription_restored", order_id, lambda con: subscriptions.revoke(con, order_id, payload.on))

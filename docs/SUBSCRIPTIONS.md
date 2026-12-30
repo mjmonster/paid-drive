@@ -1,0 +1,23 @@
+# Subscriptions
+
+Plans are made in the portal's 「订阅」 tab and sold to logged-in customers (`app/subscriptions.py`). Decided by the owner on 2026-12-29.
+
+## Rules
+
+- A plan is for **one uploader or all of them** (later ones too), for a number of days, at one price. ZPay takes single payments, so nothing renews by itself.
+- **Features** are one line each in `FEATURES`; every line becomes a tick box on every plan. Today: paid posts, AI chat. WeChat is never part of a plan.
+- An order keeps the plan **as it was bought**. Changing or withdrawing a plan changes nothing for those who have it.
+- **Renewing** (the same plan, or the same things for the same uploaders) begins when the time left ends. Anything else begins at once, beside it: nothing is credited for an upgrade.
+- What was **bought for good** stays when a subscription ends. A subscriber sees the files on sale now; a buyer keeps the version bought.
+- Subscriptions are **not an uploader's sale** and never appear in 「结算」.
+- `unlocked` (`app/unlocks.py`) answers what someone may open, by purchase or subscription.
+
+## AI replies
+
+- So many a day, new at midnight in Beijing, never saved up. A plan for all uploaders shares them between all; a plan for one uploader has its own.
+- Used in this order: today's, free trial ones, bought ones. Bought ones never expire, also after the subscription.
+- 「换一个」 costs one. Messages a rule answered cost none.
+
+## What the AI costs
+
+「订阅」 → 「AI 成本」 shows it, from the tokens the provider reports and the rates entered there. DeepSeek charges double at peak hours (weekdays 9-12 and 14-18 in Beijing), which is not included. A message is about two calls: the reply, and what is learnt from it. This repository is public, so the owner's cost estimates are not written down here.

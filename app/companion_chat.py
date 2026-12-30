@@ -6,8 +6,9 @@ The database is never held open while waiting for the model.
 from dataclasses import dataclass
 import json
 
-from . import companion, companion_fans as fans, companion_greeting as greeting, companion_memory as memory, companion_rules as rules
+from . import companion, companion_fans as fans, companion_greeting as greeting, companion_memory as memory, companion_rules as rules, companion_visitors as visitors, subscriptions
 from .chat_model import Filtered, ModelError
+from .subscriptions import Pass
 
 MAX_MESSAGE = 300   # characters, for both sides
 SUBJECT = 3         # how many of the latest messages decide what is being talked about
@@ -24,6 +25,7 @@ class Speaker:
     version: int
     page: dict
     tuning: dict
+    mode: str
 
 
 def _turns(said) -> list:
@@ -65,14 +67,26 @@ def _check_same(con, before):
 ENDED = {"guard": "trial", "reply": "", "id": None}   # said by the page, not in her voice: nobody is to be coaxed back
 
 
-def left(fan, tuning) -> int | None:
-    """Replies this fan still has, free and paid; None when they have no limit."""
-    return max(0, tuning["trial_rounds"] - fan["rounds"]) + fan["paid_left"] if fan["on_trial"] else None
+def pass_of(con, mode, fan) -> Pass:
+    """What the fan's account has for this chat by subscription."""
+    visitor = fan["visitor"] and visitors.get(con, fan["visitor"])
+    return subscriptions.chat_pass(con, mode, visitor["user_id"], fan["creator_id"]) if visitor else Pass()
 
 
-def may_enter(fan, tuning) -> bool:
+def left(fan, tuning, held=Pass()) -> int | None:
+    """Replies this fan still has: today's of a subscription, free and paid; None when they have no limit."""
+    return held.left + max(0, tuning["trial_rounds"] - fan["rounds"]) + fan["paid_left"] if fan["on_trial"] else None
+
+
+def may_enter(fan, tuning, held=Pass(), talked=False) -> bool:
     """Whether the chat opens at all. Someone who has talked may always come back to read it, unlocked or not."""
-    return not fan["on_trial"] or bool(fan["unlocked"] or fan["rounds"] or left(fan, tuning))
+    return not fan["on_trial"] or bool(fan["unlocked"] or held.subscribed or talked or fan["rounds"] or left(fan, tuning, held))
+
+
+def _spend(con, fan, speaker) -> bool:
+    """Take one reply: today's first, because they are gone tomorrow. False when none is left (e.g. two messages at once)."""
+    visitor = fan["visitor"] and visitors.get(con, fan["visitor"])
+    return bool(visitor and subscriptions.use_reply(con, speaker.mode, visitor["user_id"], fan["creator_id"])) or fans.use_round(con, fan["id"], speaker.tuning["trial_rounds"])
 
 
 def _keep(con, fan, speaker, model, result) -> dict:
@@ -91,7 +105,7 @@ async def opened(db, model, speaker, fan):
                 fans.say(con, fan["id"], "assistant", companion.opening(speaker.persona, speaker.page), None, speaker.version)
                 fans.claim_greeting(con, fan["id"], today)
             return
-        word = left(fan, speaker.tuning) != 0 and greeting.due(fan, said[-1], moment)
+        word = left(fan, speaker.tuning, pass_of(con, speaker.mode, fan)) != 0 and greeting.due(fan, said[-1], moment)
         if not word or not fans.claim_greeting(con, fan["id"], today):
             return
     recent = [m for m in said if m["id"] > fan["settled_to"]]
@@ -120,16 +134,16 @@ async def answer(db, model, speaker, fan, text) -> dict:
             fans.mark_underage(con, fan["id"])
     if stopped:
         return {"guard": stopped[0], "reply": stopped[1], "id": None}
-    if left(fan, speaker.tuning) == 0:   # after the rules: someone in danger is always answered
-        return ENDED
     with db.connection() as con:
+        if left(fan, speaker.tuning, pass_of(con, speaker.mode, fan)) == 0:   # after the rules: someone in danger is always answered
+            return ENDED
         said, notes = memory.recent(con, fan), memory.notes(con, fan)
     result = await _generate(model, speaker, [*said, {"role": "user", "content": text}], notes)
     if result["guard"]:
         return {**result, "id": None}
     with db.transaction() as con:
         _check_same(con, fan)
-        if not fans.use_round(con, fan["id"], speaker.tuning["trial_rounds"]):
+        if not _spend(con, fan, speaker):
             return ENDED
         fans.say(con, fan["id"], "user", text)
         return _keep(con, fan, speaker, model, result)
@@ -138,10 +152,10 @@ async def answer(db, model, speaker, fan, text) -> dict:
 async def another(db, model, speaker, fan) -> dict | None:
     """A different answer in place of the last one, which stays if this fails or breaks a rule. None: nothing to replace."""
     with db.connection() as con:
-        said, notes = memory.recent(con, fan), memory.notes(con, fan)
+        said, notes, held = memory.recent(con, fan), memory.notes(con, fan), pass_of(con, speaker.mode, fan)
     if len(said) < 2 or said[-1]["role"] != "assistant" or said[-2]["role"] != "user":
         return None
-    if left(fan, speaker.tuning) == 0:
+    if left(fan, speaker.tuning, held) == 0:
         return ENDED
     *said, old = said
     stopped = rules.before(said[-1]["content"], rules.name_of(speaker.page), fan["underage"], said[:-1])
@@ -155,6 +169,6 @@ async def another(db, model, speaker, fan) -> dict | None:
         _check_same(con, fan)
         if not fans.unsay(con, old["id"]):
             raise Gone
-        if not fans.use_round(con, fan["id"], speaker.tuning["trial_rounds"]):
+        if not _spend(con, fan, speaker):
             raise Gone   # rolls back: the old reply stays
         return _keep(con, fan, speaker, model, result)

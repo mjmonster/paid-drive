@@ -105,6 +105,13 @@ class PhonePageTests(unittest.TestCase):
         self.assertIn("模型服务商", result[2])
         self.assertFalse(result[3])
 
+    def test_a_subscriber_sees_the_replies_of_the_day_and_when_there_are_new_ones(self):
+        for today, left, count in ((3, 3, "今天还剩 3 条"), (3, 23, "今天还剩 3 条，另有 20 条"), (0, 20, "还剩 20 条回复"), (0, 0, "今天的回复用完了")):
+            with self.subTest(today=today, left=left):
+                text, packs = self.page("shown.today = {limit: 50, left: data.today}; await agree(); return [el('left').textContent, el('packs').innerHTML];", today=today, left=left, unlocked=True)
+                self.assertEqual(text, count)
+                self.assertEqual("明天会有新的" in packs, left == 0)
+
     def test_pictures_on_her_page_are_asked_for_in_one_size(self):
         self.assertEqual(self.page("return window.PDPage.sized(drawn.mediaUrl('m1'), 'avatar');", withPage=True), "/studio/api/page-media/m1?size=avatar")
 

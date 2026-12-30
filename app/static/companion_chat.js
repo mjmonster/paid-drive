@@ -30,7 +30,7 @@
   /** What the server knows about this fan replaces what the page thought. */
   function learn(state) {
     if (FANS) s.agreed = state.agreed;   // kept by the site, with the time
-    Object.assign(s, {talk: state.messages, left: state.left, unlocked: state.unlocked, unlock: state.unlock, trial: state.trial_rounds, packs: state.packs, memories: state.memories || [], greetings: Boolean(state.fan.greetings), simulated: state.simulated, order: state.order?.status === 'pending' ? state.order : null});
+    Object.assign(s, {talk: state.messages, left: state.left, today: state.today, unlocked: state.unlocked, unlock: state.unlock, trial: state.trial_rounds, packs: state.packs, memories: state.memories || [], greetings: Boolean(state.fan.greetings), simulated: state.simulated, order: state.order?.status === 'pending' ? state.order : null});
     if (state.fan.underage) Object.assign(s, {closed: s.terms.underage, minor: true});
   }
 
@@ -46,7 +46,7 @@
     chat.classList.toggle('is-help', s.help);
     el('help').hidden = !s.help;
     el('log').hidden = s.help;
-    el('left').textContent = s.left == null || s.closed ? '' : s.unlocked ? (s.left ? `还剩 ${s.left} 条回复` : '回复用完了') : s.left ? `试聊还剩 ${s.left} 条` : '试聊已用完';
+    el('left').textContent = s.left == null || s.closed ? '' : s.today ? ofToday() : s.unlocked ? (s.left ? `还剩 ${s.left} 条回复` : '回复用完了') : s.left ? `试聊还剩 ${s.left} 条` : '试聊已用完';
     el('log').innerHTML = s.talk.map((m, i) => time(m, s.talk[i - 1]) + (m.rest ? `<p class="ap-rest">${esc(m.rest)}</p>`
       : `<p class="ac-msg ${m.role === 'user' ? 'is-me' : ''}">${esc(m.content)}</p>`)).join('')
       + (s.typing ? '<div class="ap-dots" role="img" aria-label="正在输入"><i></i><i></i><i></i></div>' : '')
@@ -59,6 +59,11 @@
     ready();
     el('log').scrollTop = el('log').scrollHeight;   // last: the parts below it have taken their room by now
   }
+  /** With a subscription: today's replies, and those bought beside them. */
+  function ofToday() {
+    const day = s.today.left, more = s.left - day;
+    return day ? `今天还剩 ${day} 条${more ? `，另有 ${more} 条` : ''}` : more ? `还剩 ${more} 条回复` : '今天的回复用完了';
+  }
   function ready() { el('go').disabled = s.busy || !el('text').value.trim(); }
   function time(m, before) {
     if (!m.created_at || (before && m.created_at - (before.created_at || m.created_at) < BREAK)) return '';
@@ -69,8 +74,8 @@
     `<button type="button" data-do="${name}" ${name === 'retry' ? '' : `aria-pressed="${m.vote === name}"`}><span>${L.icon(name === 'retry' ? 'redo' : name, 15)}${label}</span></button>`).join('')}</div>`;
   function offer() {
     if (!s.unlocked) return `<section class="ap-packs" aria-label="解锁"><p><b>试聊结束了。</b>解锁${esc(s.name)}，接着刚才的话聊。</p><button class="ac-main" type="button" data-do="unlock">${esc(L.price(s.unlock))}，含 ${s.unlock?.replies ?? 0} 条回复</button></section>`;
-    if (!s.packs.length) return `<section class="ap-packs"><p>${esc(s.terms.none_left)}</p><footer>${support}</footer></section>`;
-    const head = s.cancelled ? (s.simulated ? '还没有付款，也没有扣款。' : '还没有收到付款。如果已经付了，稍等会自动到账，不用重复付。') + '\n想继续聊的话，可以购买回复：' : s.look.texts.ended;
+    if (!s.packs.length) return `<section class="ap-packs"><p>${esc(s.today ? s.terms.day_ended : s.terms.none_left)}</p><footer>${support}</footer></section>`;
+    const head = s.cancelled ? (s.simulated ? '还没有付款，也没有扣款。' : '还没有收到付款。如果已经付了，稍等会自动到账，不用重复付。') + '\n想继续聊的话，可以购买回复：' : s.today ? s.terms.day_ended : s.look.texts.ended;
     return L.offer(head, s.packs, s.terms, support, s.simulated ? '<br>预览：模拟购买，不会扣款' : '');
   }
   function sheet(title, body, close = 'close') {
@@ -125,7 +130,7 @@
     return busy(async slowly => {
       let result;
       try { result = await slowly(api(mine('/chat'), 'POST', {text})); } catch (error) { giveBack(); throw error; }
-      if ('left' in result) s.left = result.left;
+      if ('left' in result) Object.assign(s, {left: result.left, today: result.today});
       if (result.guard === 'trial') { giveBack(); s.note = '回复已经用完，这条没有发送。'; return; }
       if (result.guard === 'crisis') { s.talk = before; s.help = true; return; }
       if (result.guard === 'minor') { Object.assign(s, {closed: s.terms.underage, minor: true}); return; }
@@ -253,8 +258,8 @@
     return api(mine('/orders'), 'POST', {id: s.purchase, ...s.pack, ...(s.email && {email: s.email})});
   }
   /** The replies are there: say so, once. */
-  function arrived({left, unlocked, order}) {
-    Object.assign(s, {left, unlocked, order: null, receipt: order.reference, purchase: '', cancelled: false, note: ''});
+  function arrived({left, today, unlocked, order}) {
+    Object.assign(s, {left, today, unlocked, order: null, receipt: order.reference, purchase: '', cancelled: false, note: ''});
     draw();
     if (s.help) { sheet(''); toast(`已到账，还剩 ${left} 条回复`); return; }   // never over the help page
     introduce();

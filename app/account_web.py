@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, uploaders
+from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, subscriptions, uploaders
 from .access import audit, normalize_email
 from .auth import DUMMY_HASH, hash_password, verify_password
 
@@ -89,6 +89,8 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
             visitor, here = visitors.of_user(con, user["id"]), guest(con, request)
             me = {"username": user["username"], "email": user["email"],
                   "purchases": [{**p, **page_of(con, p["creator_id"])} for p in accounts.purchases(con, user["id"], settings.app_mode)],
+                  "subscriptions": [{**{key: s[key] for key in ("name", "starts_at", "expires_at", "daily_replies")}, "creator": page_of(con, s["creator_id"]) if s["creator_id"] else None}
+                                    for s in subscriptions.of_user(con, settings.app_mode, user["id"])],
                   "chats": [{**page_of(con, fan["creator_id"]), "left": fan["paid_left"]} for fan in (fans.used_by(con, visitor["id"]) if visitor else [])],
                   "pages": [page_of(con, creator_id) for creator_id in uploaders.pages_of(con, user["id"])],
                   "loose": {"purchases": accounts.loose_purchases(con, request.state.sid), "chats": len(fans.used_by(con, here["id"])) if here else 0}}

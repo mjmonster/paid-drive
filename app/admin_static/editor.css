@@ -405,3 +405,14 @@ p.cp-ready{max-width:none;font-size:14px}
 .us-group summary{padding:12px 0;font-size:14px;font-weight:600;cursor:pointer}
 .us-group small{font-weight:400;color:var(--sub)}
 .us-text{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;line-height:1.6}
+/* 「订阅」 */
+.us-form{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
+.us-form small,.us .stats-table small{font-weight:400;color:var(--sub)}
+.us-form .acct-tick{display:flex;font-weight:400;margin:0}
+.us-form .acct-tick input{width:20px;height:20px;margin:0}
+.us-form .btn-ghost{margin-left:8px}
+.pl-new{margin-top:10px}
+.us .stats-table td,.us .stats-table th{white-space:normal;word-break:keep-all}
+.us .stats-table td.cr-tools{line-height:2.8}
+#plList .stats-table td.cr-tools{width:190px}
+.us .cr-status{white-space:nowrap}
