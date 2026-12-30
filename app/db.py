@@ -65,6 +65,52 @@ CREATE TABLE IF NOT EXISTS session_purchases (
     purchase_id TEXT NOT NULL REFERENCES purchases(id),
     PRIMARY KEY(session_id, purchase_id)
 );
+-- Customer accounts (app/accounts.py). Names differ by more than capitals.
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    email TEXT,                 -- unverified: only helps customer service find the account
+    agreed_to TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_login_at INTEGER NOT NULL,
+    disabled_at INTEGER
+);
+-- A purchase belongs to at most one account. What a browser bought without one stays in session_purchases as well.
+CREATE TABLE IF NOT EXISTS user_purchases (
+    purchase_id TEXT PRIMARY KEY REFERENCES purchases(id),
+    user_id TEXT NOT NULL REFERENCES users(id)
+);
+-- The words of the account pages and the switch for registration (app/account_words.py): one row; none = as it starts, closed.
+CREATE TABLE IF NOT EXISTS account_settings (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    content_json TEXT NOT NULL,
+    is_open INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+);
+-- Every agreement someone accepted (users.agreed_to), word for word.
+CREATE TABLE IF NOT EXISTS account_agreements (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+-- Which accounts are uploaders, of which pages, and the links that make them so (app/uploaders.py).
+CREATE TABLE IF NOT EXISTS uploader_pages (
+    user_id TEXT NOT NULL REFERENCES users(id),
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, creator_id)
+);
+CREATE TABLE IF NOT EXISTS uploader_invites (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_user_purchases_user ON user_purchases(user_id);
 CREATE TABLE IF NOT EXISTS recovery_tokens (
     token_hash TEXT PRIMARY KEY,
     mode TEXT NOT NULL,
@@ -389,6 +435,12 @@ ADDED_COLUMNS = (
     ("companion_fans", "rounds", "INTEGER NOT NULL DEFAULT 0"),
     # Replies bought and not used yet. Apart from the free ones, so changing the trial never takes a paid reply.
     ("companion_fans", "paid_left", "INTEGER NOT NULL DEFAULT 0"),
+    # The account this browser is logged in to, and the chat visitor it was before, who comes back after logging out.
+    ("sessions", "user_id", "TEXT"),
+    ("sessions", "guest_visitor", "TEXT"),
+    # The account an order was placed with. NULL = none: it belongs to the browser.
+    ("orders", "user_id", "TEXT"),
+    ("companion_visitors", "user_id", "TEXT"),
 )
 
 
@@ -398,6 +450,9 @@ def add_missing_columns(con):
         if column not in existing:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     con.execute("CREATE INDEX IF NOT EXISTS idx_companion_fans_visitor ON companion_fans(visitor,creator_id)")   # needs an added column
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_companion_visitors_user ON companion_visitors(user_id) WHERE user_id IS NOT NULL")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id) WHERE user_id IS NOT NULL")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id) WHERE user_id IS NOT NULL")
 
 
 class Database:

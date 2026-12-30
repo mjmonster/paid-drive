@@ -85,17 +85,26 @@ def fulfil_order(db, settings, order_id: str, provider_trade_no: str):
         con.execute("INSERT INTO purchases(id,order_id,collection_id,version,created_at) VALUES(?,?,?,?,?)", (pid, order_id, order["collection_id"], order["version"], stamp))
         # Keep the original session record even if expired; its browser needs
         # recovery after expiry, but the purchase itself survives permanently.
-        con.execute("INSERT INTO session_purchases(session_id,purchase_id) VALUES(?,?)", (order["session_id"], pid))
+        if order["user_id"]:
+            con.execute("INSERT INTO user_purchases(purchase_id,user_id) VALUES(?,?)", (pid, order["user_id"]))
+        else:
+            con.execute("INSERT INTO session_purchases(session_id,purchase_id) VALUES(?,?)", (order["session_id"], pid))
         if order["email"] and settings.email_enabled:
             enqueue_link(con, settings, purpose="verify", purchase_id=pid, email=order["email"], ttl=1800)
         audit(con, "payment_verified", order["reference"])
         return dict(con.execute("SELECT * FROM purchases WHERE id=?", (pid,)).fetchone())
 
 
+# Whose something is: this browser's, or the account's it is logged in to. Each takes the session id twice.
+HELD = ("p.id IN (SELECT purchase_id FROM session_purchases WHERE session_id=? UNION ALL "
+        "SELECT up.purchase_id FROM user_purchases up JOIN sessions s ON s.user_id=up.user_id WHERE s.id=?)")
+MY_ORDER = "((session_id=? AND user_id IS NULL) OR user_id=(SELECT s.user_id FROM sessions s WHERE s.id=?))"
+
+
 def session_purchase(con, session_id, purchase_id, mode):
     """One particular purchase, if this browser holds it. What it opens is a question for `unlocked`."""
-    return con.execute("SELECT p.* FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id JOIN orders o ON o.id=p.order_id "
-                       "WHERE sp.session_id=? AND p.id=? AND o.mode=? AND p.revoked_at IS NULL AND o.status='paid'", (session_id, purchase_id, mode)).fetchone()
+    return con.execute(f"SELECT p.* FROM purchases p JOIN orders o ON o.id=p.order_id WHERE {HELD} AND p.id=? AND o.mode=? "
+                       "AND p.revoked_at IS NULL AND o.status='paid'", (session_id, session_id, purchase_id, mode)).fetchone()
 
 
 # What each price level sells. A level this version does not know opens nothing.
@@ -104,7 +113,7 @@ SELLS = {"content": frozenset({"posts"}), "wechat": frozenset({"posts", "wechat"
 
 @dataclass(frozen=True)
 class Unlocked:
-    """What one browser has unlocked of one collection. Every route that guards something sold asks this and nothing else."""
+    """What one browser has unlocked of one collection, with the account it is logged in to. Every route that guards something sold asks this and nothing else."""
     purchases: tuple = ()   # paid and not revoked, newest first
 
     def of(self, version) -> "Unlocked":
@@ -136,9 +145,9 @@ class Unlocked:
 def unlocked(con, session_id, collection_id, mode) -> Unlocked:
     """Orders from before price levels existed (tier NULL) bought everything, so they count as 'wechat'."""
     return Unlocked(tuple(con.execute(
-        "SELECT p.*,o.reference,COALESCE(o.tier,'wechat') tier FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id "
-        "JOIN orders o ON o.id=p.order_id WHERE sp.session_id=? AND p.collection_id=? AND o.mode=? "
-        "AND p.revoked_at IS NULL AND o.status='paid' ORDER BY p.created_at DESC,p.id DESC", (session_id, collection_id, mode))))
+        "SELECT p.*,o.reference,COALESCE(o.tier,'wechat') tier FROM purchases p "
+        f"JOIN orders o ON o.id=p.order_id WHERE {HELD} AND p.collection_id=? AND o.mode=? "
+        "AND p.revoked_at IS NULL AND o.status='paid' ORDER BY p.created_at DESC,p.id DESC", (session_id, session_id, collection_id, mode))))
 
 
 def issue_video_link(con, mode, purchase_id, video_id, ttl):

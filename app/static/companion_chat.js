@@ -345,7 +345,8 @@
       try { await api('/api/companion/move', 'POST', {code: moving[1]}); toast('已经恢复到这部手机'); } catch (error) { say(error.message); return; }
     }
     let shown;
-    try { shown = await api(`/api/companion/enter?slug=${encodeURIComponent(slug)}`, 'POST'); } catch (error) { say(error.message); return; }
+    try { shown = await api(`/api/companion/enter?slug=${encodeURIComponent(slug)}`, 'POST'); }
+    catch (error) { if (FANS && error.status === 401) location.assign('/account?next=' + encodeURIComponent(location.pathname)); else say(error.message); return; }
     wear(shown);
     s.entry = s.fan;   // the one whose page this is: the entrance and the choosing page count as hers
     document.title = `${shown.name} · AI 分身`;

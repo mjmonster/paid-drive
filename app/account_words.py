@@ -1,0 +1,132 @@
+"""Every word of the account pages and buttons, the agreement, and the switch that opens registration.
+
+One set for the site, edited in the portal's 「用户」 tab. The agreement is a template that says what the site really does
+today; a lawyer has not confirmed it. An account keeps the id of the exact text it accepted, and that text is kept.
+"""
+import hashlib
+import json
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from .access import now
+
+AGREEMENT = """一、账号
+账号由用户名和密码组成，不需要手机号。请保管好密码，不要把账号借给别人。
+
+二、我们保存什么
+用户名、加密后的密码、注册和登录时间、你购买的内容，以及你自愿填写的邮箱。我们看不到你的密码。如果你使用 AI 聊天，聊天也会和账号关联。
+
+三、用来做什么
+让你换手机后仍能看到已购内容，以及在你联系客服时找到你的账号。
+
+四、忘记密码
+请联系客服。客服会核对你的购买记录或邮箱，再重置密码。
+
+五、你可以做什么
+你可以随时修改密码、修改或删除邮箱。需要删除账号，请联系客服。"""
+
+
+def _words(longest):
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=longest)]
+
+
+class AccountWords(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entry: _words(12) = "登录 / 注册"
+    mine: _words(12) = "我的账号"
+    save_prompt: _words(24) = "注册账号，换手机也能看"
+    kept: _words(60) = "已存入你的账号，换手机登录后也能看到。"
+    back: _words(12) = "返回主页"
+    register_title: _words(20) = "注册账号"
+    register_text: _words(120) = "不需要手机号。注册后，换手机登录也能看到已购内容。"
+    quick_button: _words(16) = "一键生成账号"
+    register_button: _words(12) = "注册"
+    to_login: _words(24) = "已有账号？去登录"
+    agree: _words(24) = "我已阅读并同意"
+    agreement_name: _words(20) = "《账号协议》"
+    agreement: _words(10000) = AGREEMENT
+    login_title: _words(20) = "登录"
+    login_button: _words(12) = "登录"
+    to_register: _words(24) = "没有账号？去注册"
+    forgot: _words(80) = "忘记密码？请联系客服重置。"
+    done_title: _words(20) = "注册成功"
+    done_text: _words(120) = "请截图或复制下面的账号和密码。我们看不到你的密码，之后不会再显示。"
+    copy_button: _words(16) = "复制账号和密码"
+    done_button: _words(12) = "我已保存，继续"
+    purchases_title: _words(20) = "已购内容"
+    chats_title: _words(20) = "AI 聊天"
+    nothing: _words(40) = "这里还没有内容。"
+    merge_text: _words(120) = "这台设备上有登录前购买的内容或 AI 聊天。如果是你的，可以加入账号。"
+    merge_button: _words(16) = "加入我的账号"
+    email_title: _words(20) = "找回邮箱（选填）"
+    email_text: _words(120) = "忘记密码时，客服可以用它找到你的账号。"
+    email_button: _words(12) = "保存邮箱"
+    password_title: _words(20) = "修改密码"
+    password_text: _words(120) = "修改后，其他设备需要重新登录。"
+    password_button: _words(12) = "修改密码"
+    logout_button: _words(12) = "退出登录"
+    logout_text: _words(120) = "退出后，这台设备看不到账号里的内容，重新登录就能看到。"
+    invite_title: _words(20) = "UP主邀请"
+    invite_text: _words(120) = "邀请你管理「{名字}」的主页。请注册一个账号，或者先登录。"
+    invite_button: _words(12) = "接受邀请"
+    pages_title: _words(20) = "我管理的主页"
+
+
+_LABELS = {   # name: (group; label; rows of the field, 0 = one line; help)
+    "entry": ("主页上的按钮", "页脚按钮（未登录）", 0, ""), "mine": ("主页上的按钮", "页脚按钮（已登录）", 0, "也是账号页的标题"), "save_prompt": ("主页上的按钮", "买家卡片里的按钮", 0, "只给已购买、还没登录的人看"),
+    "kept": ("主页上的按钮", "登录后付款成功的说明", 0, ""), "back": ("我的账号", "返回按钮", 0, ""),
+    "register_title": ("注册", "标题", 0, ""), "register_text": ("注册", "说明", 2, ""), "quick_button": ("注册", "自动生成账号的按钮", 0, ""), "register_button": ("注册", "注册按钮", 0, ""), "to_login": ("注册", "去登录的按钮", 0, ""),
+    "done_title": ("注册", "成功后的标题", 0, ""), "done_text": ("注册", "成功后的说明", 2, ""), "copy_button": ("注册", "复制按钮", 0, ""), "done_button": ("注册", "继续按钮", 0, ""),
+    "agree": ("协议", "勾选框的文字", 0, "后面接协议名称"), "agreement_name": ("协议", "协议名称", 0, ""), "agreement": ("协议", "协议全文", 14, "每个版本都会留底"),
+    "login_title": ("登录", "标题", 0, ""), "login_button": ("登录", "登录按钮", 0, ""), "to_register": ("登录", "去注册的按钮", 0, ""), "forgot": ("登录", "忘记密码的提示", 2, ""),
+    "purchases_title": ("我的账号", "已购内容的标题", 0, ""), "chats_title": ("我的账号", "聊天的标题", 0, ""), "nothing": ("我的账号", "什么都没有时", 0, ""),
+    "merge_text": ("我的账号", "登录前购买的内容：说明", 2, ""), "merge_button": ("我的账号", "登录前购买的内容：按钮", 0, ""),
+    "email_title": ("我的账号", "邮箱标题", 0, ""), "email_text": ("我的账号", "邮箱说明", 2, ""), "email_button": ("我的账号", "邮箱按钮", 0, ""),
+    "password_title": ("我的账号", "修改密码标题", 0, ""), "password_text": ("我的账号", "修改密码说明", 2, ""), "password_button": ("我的账号", "修改密码按钮", 0, ""),
+    "logout_button": ("我的账号", "退出按钮", 0, ""), "logout_text": ("我的账号", "退出说明", 2, ""),
+    "invite_title": ("UP主邀请", "标题", 0, ""), "invite_text": ("UP主邀请", "说明", 2, "{名字} 会换成UP主的名字"), "invite_button": ("UP主邀请", "接受按钮", 0, ""), "pages_title": ("UP主邀请", "账号页里的标题", 0, "")}
+FIELDS = [{"name": name, "group": group, "label": label, "rows": rows, "help": help,
+           "longest": next(m.max_length for m in AccountWords.model_fields[name].metadata if getattr(m, "max_length", None))}
+          for name, (group, label, rows, help) in _LABELS.items()]
+
+
+def _row(con):
+    return con.execute("SELECT * FROM account_settings WHERE id=1").fetchone()
+
+
+def load(con) -> dict:
+    row = _row(con)
+    return {**AccountWords().model_dump(), **(json.loads(row["content_json"]) if row else {})}
+
+
+def store(con, words: AccountWords):
+    con.execute("INSERT INTO account_settings(id,content_json,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
+                (json.dumps(words.model_dump(), ensure_ascii=False), now()))
+
+
+def is_open(con) -> bool:
+    row = _row(con)
+    return bool(row and row["is_open"])
+
+
+def login_required(con, user_id) -> bool:
+    """Owner, 2026-12-29: buying and the AI chat are for logged-in users. Only once accounts are open, or nobody could
+    buy. What someone bought before stays open to them without an account."""
+    return not user_id and is_open(con)
+
+
+def switch(con, on):
+    con.execute("INSERT INTO account_settings(id,content_json,is_open,updated_at) VALUES(1,'{}',?,?) ON CONFLICT(id) DO UPDATE SET is_open=excluded.is_open", (on, now()))
+
+
+def agreement(con) -> dict:
+    """The text, and an id made from it: another text is another id."""
+    text = load(con)["agreement"]
+    return {"id": hashlib.sha256(text.encode()).hexdigest()[:16], "text": text}
+
+
+def keep_agreement(con) -> str:
+    shown = agreement(con)
+    con.execute("INSERT OR IGNORE INTO account_agreements(id,text,created_at) VALUES(?,?,?)", (shown["id"], shown["text"], now()))
+    return shown["id"]

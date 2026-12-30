@@ -6,7 +6,7 @@ nobody else's, only while the uploader is open to fans, and talk or pay only aft
 from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import chat_terms, companion, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_rules as rules, companion_stats as stats, companion_talks as talks, companion_visitors as visitors, creators, page as pages
+from . import account_words, chat_terms, companion, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_rules as rules, companion_stats as stats, companion_talks as talks, companion_visitors as visitors, creators, page as pages
 
 BASE = "/api/companion"
 COOKIE_SECONDS = 400 * 86400   # the longest a browser keeps one
@@ -46,13 +46,24 @@ class FanDesk(talks.Desk):
     def keep(self, response, cookie):
         response.set_cookie(self.cookie, cookie, max_age=COOKIE_SECONDS, secure=self.live, httponly=True, samesite="lax", path="/")
 
+    def drop(self, response):
+        response.delete_cookie(self.cookie, secure=self.live, httponly=True, samesite="lax", path="/")
+
     def recognise(self, request):
+        """Never someone else's chat: with a login only the account's, without one only a chat that no account has."""
         with self.site.db.connection() as con:
-            return visitors.recognise(con, request.cookies.get(self.cookie, ""))
+            visitor = visitors.recognise(con, request.cookies.get(self.cookie, ""))
+        return visitor if visitor and visitor["user_id"] == request.state.user else None
+
+    def check_login(self, request):
+        with self.site.db.connection() as con:
+            if account_words.login_required(con, request.state.user):
+                raise HTTPException(401, "请先登录，再和她聊天。")
 
     def caller(self, request, write=False):
         if write:
             self.check_csrf(request)
+        self.check_login(request)
         visitor = self.recognise(request)
         if not visitor:
             raise HTTPException(404, "没有找到你的聊天，请刷新页面。")
@@ -60,12 +71,13 @@ class FanDesk(talks.Desk):
 
     def arrive(self, request, response):
         self.check_csrf(request)
+        self.check_login(request)
         self.site.limit("chat-enter:" + address(request), 1200, 3600)
         visitor = self.recognise(request)
         if not visitor:
             self.site.limit("chat-new:" + address(request), 600, 3600)
             with self.site.db.transaction() as con:
-                cookie, visitor = visitors.arrive(con)
+                cookie, visitor = visitors.arrive(con, request.state.user)
             self.keep(response, cookie)
         return visitor
 
@@ -153,7 +165,10 @@ def register(application, *, site, check_csrf, send_picture):
         site.limit("chat-move:" + address(request), 30, 3600)
         here = desk.recognise(request)
         with db.transaction() as con:
-            cookie = visitors.take_link(con, payload.code, here)
+            try:
+                cookie = visitors.take_link(con, payload.code, here, request.state.user)
+            except visitors.Owned:
+                raise HTTPException(409, "这段聊天已经在一个账号里了，请登录那个账号。") from None
         if not cookie:
             raise HTTPException(400, "这个链接已经用过或过期了，请联系客服重新发一个。")
         desk.keep(response, cookie)
@@ -174,3 +189,5 @@ def register(application, *, site, check_csrf, send_picture):
         if not allowed:
             raise HTTPException(404, "未找到这张图片。")
         return send_picture(media_id, size if size in ("avatar", "thumb", "display") else None)
+
+    return desk

@@ -18,8 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import admin_web, auth, bpage, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats
-from .access import (SELLS, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats
+from .access import (MY_ORDER, SELLS, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, unlocked, video_link_valid)
 from .catalog import Catalog
 from .chat_model import ChatModel
@@ -146,12 +146,6 @@ def create_app(settings: Settings | None = None):
     application.state.companion_model = companion_model
     application.state.videos = videos
 
-    def new_session(con):
-        raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-        sid = token_hash(raw)
-        con.execute("INSERT INTO sessions(id,csrf_token,expires_at) VALUES(?,?,?)", (sid, csrf, now() + settings.session_days * 86400))
-        return raw, sid, csrf
-
     def renew_session(session):
         """A visit gives the session its full time again, at most once a day. True when it did."""
         full = now() + settings.session_days * 86400
@@ -190,7 +184,7 @@ def create_app(settings: Settings | None = None):
 
     def owned_order(order_id, sid):
         with db.connection() as con:
-            row = con.execute("SELECT * FROM orders WHERE id=? AND session_id=? AND mode=?", (order_id, sid, settings.app_mode)).fetchone()
+            row = con.execute(f"SELECT * FROM orders WHERE id=? AND {MY_ORDER} AND mode=?", (order_id, sid, sid, settings.app_mode)).fetchone()
         if not row:
             raise HTTPException(404, "当前浏览器找不到这笔订单，请通过邮箱恢复访问，或联系微信客服。")
         return row
@@ -264,11 +258,11 @@ def create_app(settings: Settings | None = None):
                 session = con.execute("SELECT * FROM sessions WHERE id=? AND expires_at>?", (sid, now())).fetchone()
             if not session:
                 with db.transaction() as con:
-                    raw, sid, csrf = new_session(con)
+                    raw, sid, csrf = sessions.start(con, settings.session_days)
                 request.state.new_cookie = raw
             else:
                 csrf = session["csrf_token"]
-            request.state.sid, request.state.csrf = sid, csrf
+            request.state.sid, request.state.csrf, request.state.user = sid, csrf, session["user_id"] if session else None
         # Limit large request bodies before JSON/form processing.
         body_limit = 16384
         if in_admin and (path.endswith("/api/uploads") or path.endswith("/poster")):
@@ -319,7 +313,7 @@ def create_app(settings: Settings | None = None):
             # it is never proof of payment or a transferable access credential.
             column, value = ("id", order_id) if order_id else ("reference", order_reference)
             with db.connection() as con:
-                selected_order = con.execute(f"SELECT * FROM orders WHERE {column}=? AND session_id=? AND mode=?", (value, request.state.sid, settings.app_mode)).fetchone()
+                selected_order = con.execute(f"SELECT * FROM orders WHERE {column}=? AND {MY_ORDER} AND mode=?", (value, request.state.sid, request.state.sid, settings.app_mode)).fetchone()
             if not selected_order:
                 raise HTTPException(404, "这笔订单不属于当前浏览器，请回到付款时的浏览器，或通过邮箱、微信客服恢复访问。")
             current = catalog.get(selected_order["collection_id"], selected_order["version"])
@@ -342,7 +336,7 @@ def create_app(settings: Settings | None = None):
                           "is_preview": preview, "unlocked": allowed,
                           "url": f"/media/{collection['id']}/{collection['version']}/{item['id']}" if allowed else None})
         with db.connection() as con:
-            latest = selected_order or con.execute("SELECT * FROM orders WHERE session_id=? AND collection_id=? AND mode=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (request.state.sid, current["id"], settings.app_mode)).fetchone()
+            latest = selected_order or con.execute(f"SELECT * FROM orders WHERE {MY_ORDER} AND collection_id=? AND mode=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (request.state.sid, request.state.sid, current["id"], settings.app_mode)).fetchone()
         with db.connection() as con:
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
@@ -350,6 +344,8 @@ def create_app(settings: Settings | None = None):
             peers = creators.row(con, settings.app_mode, current["id"])
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
+            user, words = request.state.user and accounts.get(con, request.state.user), account_words.load(con)
+            account = {"name": user["username"] if user else None, "open": account_words.is_open(con), "required": account_words.login_required(con, request.state.user), **{key: words[key] for key in ("entry", "mine", "save_prompt", "kept")}}
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
@@ -377,7 +373,7 @@ def create_app(settings: Settings | None = None):
             "latest_order": public_order(latest) if latest else None,
             "page": pages.for_viewer(content, collection, unlocked=bool(purchase), payer_count=payers, wechat=level == "wechat",
                                      peers=peers, for_sale=for_sale, videos=ready_videos),
-            "variant": variant, "bpage": b_view, "companion": None if variant == "b" else chat,
+            "account": account, "variant": variant, "bpage": b_view, "companion": None if variant == "b" else chat,
         }
 
     @application.post("/api/stats/event", status_code=204)
@@ -409,6 +405,9 @@ def create_app(settings: Settings | None = None):
         order (after asking ZPay whether it is already paid), else mint a new one,
         and hand back the signed cashier URL."""
         check_csrf(request)
+        with db.connection() as con:
+            if account_words.login_required(con, request.state.user):
+                raise HTTPException(401, "请先登录，再购买。")
         limit("orders:" + (request.client.host if request.client else "unknown"), 30, 3600)
         page = catalog.get(payload.collection_id)
         if not page:
@@ -443,8 +442,8 @@ def create_app(settings: Settings | None = None):
             if SELLS[tier] <= unlocked(con, sid, collection["id"], settings.app_mode).of(collection["version"]).features:
                 raise HTTPException(409, "当前浏览器已购买这个合集，请刷新页面查看。")
             existing = None if settings.app_mode == "demo" else con.execute(
-                "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND offer_id IS ? AND tier IS ? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
-                (sid, collection["id"], collection["version"], price, payload.offer_id, tier)).fetchone()
+                f"SELECT * FROM orders WHERE {MY_ORDER} AND collection_id=? AND version=? AND amount_cents=? AND offer_id IS ? AND tier IS ? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
+                (sid, sid, collection["id"], collection["version"], price, payload.offer_id, tier)).fetchone()
         if existing:
             # The buyer may have paid before the notify reached us: settle instead of re-billing.
             if not await settle_if_paid(existing) and email:   # asked again without one: the one given before stays
@@ -455,9 +454,9 @@ def create_app(settings: Settings | None = None):
         reference = new_reference()
         method = "demo" if settings.app_mode == "demo" else settings.zpay_pay_type
         with db.transaction() as con:
-            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at,ab_page,variant,offer_id,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            con.execute("INSERT INTO orders(id,reference,session_id,collection_id,version,amount_cents,currency,email,payment_method,mode,created_at,ab_page,variant,offer_id,tier,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (order_id, reference, sid, collection["id"], collection["version"], price, "CNY", email, method, settings.app_mode, now(),
-                         page["id"] if variant else None, variant, payload.offer_id, tier))
+                         page["id"] if variant else None, variant, payload.offer_id, tier, request.state.user))
             order_clients.remember(con, settings.app_mode, reference, request)
             audit(con, "order_created", reference)
         if settings.app_mode == "demo":
@@ -581,15 +580,10 @@ def create_app(settings: Settings | None = None):
                 raise HTTPException(400, "访问链接无效。")
             if not rows:
                 raise HTTPException(400, "这笔购买暂不可用，请联系微信客服。")
-            raw, sid, csrf = new_session(con)
-            con.execute("INSERT OR IGNORE INTO session_purchases(session_id,purchase_id) SELECT ?,purchase_id FROM session_purchases WHERE session_id=?", (sid, request.state.sid))
+            # Replaces only this browser's session, preserving other devices.
+            raw, sid, csrf = sessions.replace(con, request.state.sid, settings.session_days)
             for purchase in rows:
                 con.execute("INSERT OR IGNORE INTO session_purchases(session_id,purchase_id) VALUES(?,?)", (sid, purchase["id"]))
-            # Rotate only this browser's session, preserving other devices.
-            con.execute("UPDATE orders SET session_id=? WHERE session_id=?", (sid, request.state.sid))
-            order_clients.moved(con, request.state.sid, sid)
-            con.execute("DELETE FROM session_purchases WHERE session_id=?", (request.state.sid,))
-            con.execute("UPDATE sessions SET expires_at=0 WHERE id=?", (request.state.sid,))
             con.execute("UPDATE recovery_tokens SET used_at=? WHERE token_hash=?", (now(), token["token_hash"]))
             audit(con, "email_verified" if token["purpose"] == "verify" else "access_restored")
         request.state.new_cookie = raw
@@ -744,7 +738,8 @@ def create_app(settings: Settings | None = None):
             token = issue_video_link(con, settings.app_mode, held.purchase["id"], video_id, VIDEO_LINK_SECONDS)
         return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
 
-    companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
+    chat_desk = companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
+    account_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_csrf=check_csrf, chat=chat_desk, html=STATIC / "account.html")
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
                        check_origin=check_origin, chat_site=chat_site)

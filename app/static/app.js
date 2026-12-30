@@ -139,7 +139,28 @@
     const ctx = context();
     $('#app').innerHTML = window.PDPage.render(state.data.page, ctx);
     drawChatEntrance();
+    drawAccountEntrance();
     updateScrollCue();
+  }
+
+  // ---- the account (a page of its own, account.js). Its words come from the portal's 「用户」 tab ----
+  const accountUrl = () => '/account' + (state.slug ? '?next=' + encodeURIComponent('/c/' + state.slug) : '');
+  function drawAccountEntrance() {
+    const account = state.data.account || {};
+    if (!account.open && !account.name) return;
+    $('#app .foot-actions')?.insertAdjacentHTML('beforeend', `<a class="kf-btn" href="${esc(accountUrl())}">${esc(account.name ? account.mine : account.entry)}</a>`);
+    if (unlocked() && !account.name) $('#app .owned-card')?.insertAdjacentHTML('beforeend', `<a class="btn btn-ghost btn-block" href="${esc(accountUrl())}">${esc(account.save_prompt)}</a>`);
+  }
+  // Buying needs a login once accounts are open. What they wanted is kept for the way back.
+  const mustLogIn = () => Boolean(state.data.account?.required);
+  function goLogIn(tier) {
+    try { if (tier) sessionStorage.setItem('pd-buy', JSON.stringify({slug: state.slug, tier})); } catch { /* they tap again */ }
+    location.assign(accountUrl());
+  }
+  function resumeBuying() {
+    let wanted = null;
+    try { wanted = JSON.parse(sessionStorage.getItem('pd-buy')); sessionStorage.removeItem('pd-buy'); } catch { /* nothing to resume */ }
+    if (wanted?.slug === state.slug && !mustLogIn() && !owns(wanted.tier) && state.data.page.for_sale) showCheckout(wanted.tier);
   }
 
   // The way into her AI chat, a page of its own: a button beside her avatar and, if the admin placed it, the small box.
@@ -189,6 +210,7 @@
   function renderB() {
     $('#app').innerHTML = window.PDBPage.render(state.data.bpage);
     window.PDBPage.layout($('#app'), state.data.bpage, id => '/page-media/' + encodeURIComponent(id));
+    if (state.data.account?.open) $('#app .b-support')?.insertAdjacentHTML('beforeend', ` · <a href="${esc(accountUrl())}">${esc(state.data.account.name ? state.data.account.mine : state.data.account.entry)}</a>`);
     updateScrollCue();
   }
 
@@ -314,7 +336,7 @@
       <p class="done-s">${esc(page.contact?.subtitle || '全部内容已解锁，可反复查看和下载。')}</p>
       ${contactBlock()}
       ${receipt('请保存订单号', a.order_reference)}
-      <p class="fine">当前浏览器会记住访问权限。换设备时，请${esc(supportLabel())}并提供订单号。</p>
+      <p class="fine">${state.data.account?.name ? esc(state.data.account.kept) : `当前浏览器会记住访问权限。换设备时，请${esc(supportLabel())}并提供订单号。`}</p>
       <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="close">查看全部内容</button>
       ${download ? `<a class="btn btn-ghost btn-block" href="${esc(download)}" download>${icons.download}下载整套 ZIP</a>` : ''}</div></div>`);
   }
@@ -536,10 +558,11 @@
     else if (action === 'purchase') {
       const tier = button.dataset.tier === 'content' ? 'content' : 'wechat';
       if (!owns(tier)) track('pay_tap');
+      if (!owns(tier) && mustLogIn()) { goLogIn(tier); return; }
       if (state.data.site.mode === 'demo' && !owns(tier)) await unlockDemo(button, tier);
       else showCheckout(tier);
     }
-    else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); await buyOffer(button); }
+    else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); if (mustLogIn()) goLogIn(); else await buyOffer(button); }
     else if (action === 'contact') scrollToContact();
     else if (action === 'scroll-feed') {
       $('#app :is([data-pinned], [data-posts])')?.closest('.section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -602,7 +625,10 @@
         if (order.status === 'paid') { payWindow?.close(); unparkOrder(); await loadCollection({quiet: true}); showSuccess(); }
         else { parkOrder(order.id); openCashier(order, payWindow); showPending(); startPolling(); }
       }
-    } catch (error) { setBusy(false, button); formMessage(error.message, true); }
+    } catch (error) {
+      setBusy(false, button);
+      if (error.status === 401) goLogIn(form.dataset.tier); else formMessage(error.message, true);   // accounts were opened, or the login ended, meanwhile
+    }
   });
 
   document.addEventListener('keydown', event => {
@@ -637,6 +663,7 @@
         if (pendingOrder()) { showPending(); startPolling(); }
         else if (unlocked()) showSuccess();
       }
+      else resumeBuying();
     } catch (error) {
       $('#loadingState').hidden = true;
       $('#app').setAttribute('aria-busy', 'false');
