@@ -149,8 +149,29 @@
   function drawAccountEntrance() {
     const account = state.data.account || {};
     if (!account.open && !account.name) return;
+    $('#app .cover-top')?.insertAdjacentHTML('beforeend', accountButton('acct-top'));
     $('#app .foot-actions')?.insertAdjacentHTML('beforeend', `<a class="kf-btn" href="${esc(accountUrl())}">${esc(account.name ? account.mine : account.entry)}</a>`);
     if (unlocked() && !account.name) $('#app .owned-card')?.insertAdjacentHTML('beforeend', `<a class="btn btn-ghost btn-block" href="${esc(accountUrl())}">${esc(account.save_prompt)}</a>`);
+  }
+  /** Top right on both pages: the way to the login, or to the panel of who is logged in. */
+  function accountButton(cls) {
+    const {name, top_entry, top_mine} = state.data.account;
+    return name ? `<button class="${cls}" type="button" data-action="account">${esc(top_mine)}</button>` : `<a class="${cls}" href="${esc(accountUrl())}">${esc(top_entry)}</a>`;
+  }
+  /** Asked for when opened, so that an email never comes with the page itself. */
+  async function openAccount() { showAccount(await request('/api/account')); }
+  function showAccount({me, words}) {
+    if (!me) { goLogIn(); return; }   // the login ended meanwhile
+    const w = name => esc(words[name]);
+    openModal('account', shell({title: words.mine, body: `<ul class="acct-list"><li><b>用户名</b><span>${esc(me.username)}</span></li>${me.email ? `<li><b>邮箱</b><span>${esc(me.email)}</span></li>` : ''}</ul>
+      ${me.email ? '' : `<form class="acct-more" data-form="account-email"><h4>${w('email_title')}</h4><p>${w('email_text')}</p>
+        <label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" required></label><button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`}
+      <div class="acct-more"><h4>${w('subscriptions_title')}</h4>${me.subscriptions.length ? `<ul class="acct-list">${PLANS.terms(me.subscriptions)}</ul>` : `<p>${w('panel_none')}</p>`}</div>
+      <div class="stack"><a class="btn btn-primary btn-block" href="${esc(accountUrl())}">${w('panel_all')}</a></div>`}));
+  }
+  async function saveEmail(form) {
+    try { showAccount(await request('/api/account/email', {method: 'PUT', body: {email: form.elements.email.value.trim()}})); showToast('邮箱已保存。'); }
+    catch (error) { if (error.status === 401) goLogIn(); else formMessage(error.message, true); }
   }
   // Buying needs a login once accounts are open. What they wanted is kept for the way back.
   const mustLogIn = () => Boolean(state.data.account?.required);
@@ -213,6 +234,7 @@
     $('#app').innerHTML = window.PDBPage.render(state.data.bpage);
     window.PDBPage.layout($('#app'), state.data.bpage, id => '/page-media/' + encodeURIComponent(id));
     if (state.data.account?.open) $('#app .b-support')?.insertAdjacentHTML('beforeend', ` · <a href="${esc(accountUrl())}">${esc(state.data.account.name ? state.data.account.mine : state.data.account.entry)}</a>`);
+    if (state.data.account?.open || state.data.account?.name) $('#app .bpage')?.insertAdjacentHTML('afterbegin', `<p class="b-account">${accountButton('')}</p>`);
     updateScrollCue();
   }
 
@@ -622,6 +644,7 @@
       $('#app :is([data-pinned], [data-posts])')?.closest('.section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
     else if (action === 'support') { event.preventDefault(); showSupport(); }
+    else if (action === 'account') { try { await openAccount(); } catch (error) { showToast(error.message, true); } }
     else if (action === 'side-image') showSideImage();
     else if (action === 'close-chat-box') { state.boxClosed = true; $('#chatBox')?.remove(); }
     else if (action === 'pending') showPending();
@@ -660,6 +683,7 @@
     if (!form) return;
     event.preventDefault();
     if (state.busy || !form.reportValidity()) return;
+    if (form.dataset.form === 'account-email') { await saveEmail(form); return; }
     const button = $('button[type="submit"]', form);
     const kind = form.dataset.form;
     if (kind !== 'checkout') return;

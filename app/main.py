@@ -353,7 +353,7 @@ def create_app(settings: Settings | None = None):
             chat = companion_public.entrance(chat_site, con, current)
             subscribe = subscriptions.offered(con, settings.app_mode, request.state.user, current["id"])
             user, words = request.state.user and accounts.get(con, request.state.user), account_words.load(con)
-            account = {"name": user["username"] if user else None, "open": account_words.is_open(con), "required": account_words.login_required(con, request.state.user), **{key: words[key] for key in ("entry", "mine", "save_prompt", "kept")}}
+            account = {"name": user["username"] if user else None, "open": account_words.is_open(con), "required": account_words.login_required(con, request.state.user), **{key: words[key] for key in ("entry", "mine", "top_entry", "top_mine", "save_prompt", "kept")}}
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None

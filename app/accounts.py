@@ -48,6 +48,14 @@ def named(con, name) -> dict | None:
     return dict(row) if row else None
 
 
+def claimed(con, who) -> dict | None:
+    """The account a user name or an email means. "@" is never in a user name."""
+    if "@" not in who:
+        return named(con, who)
+    row = con.execute("SELECT * FROM users WHERE email=? ORDER BY created_at,rowid", (who.strip().casefold(),)).fetchone()
+    return dict(row) if row else None
+
+
 def get(con, user_id) -> dict | None:
     row = con.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     return dict(row) if row else None
@@ -57,8 +65,12 @@ def logged_in(con, user_id):
     con.execute("UPDATE users SET last_login_at=? WHERE id=?", (now(), user_id))
 
 
-def set_email(con, user_id, email):
-    con.execute("UPDATE users SET email=? WHERE id=?", (email, user_id))
+def set_email(con, user_id, email) -> bool:
+    """One account per email (owner, 2026-12-30). False when there is no such account. Asked here as well as by the index,
+    which waits while accounts from before share one (app/db.py)."""
+    if email and con.execute("SELECT 1 FROM users WHERE email=? AND id<>?", (email, user_id)).fetchone():
+        raise Taken("这个邮箱已经被使用，请换一个。")
+    return bool(con.execute("UPDATE users SET email=? WHERE id=?", (email, user_id)).rowcount)
 
 
 def set_password(con, user_id, password_hash, but=None, but_chat=""):

@@ -54,7 +54,7 @@ class PlansTabTests(PlanHarness):
 
     def test_the_account_page_shows_the_last_day(self):
         phone = self.subscriber(self.plan(name="<甲>"))
-        shown = pages.run("Object.assign(location, {pathname: '/account', hash: '', search: ''}); b.serve({'GET /api/account': data.account}); await b.load(data.files.render, data.files.account); return b.find('#account').innerHTML;", account=phone.state())
+        shown = pages.run("Object.assign(location, {pathname: '/account', hash: '', search: ''}); b.serve({'GET /api/account': data.account}); await b.load(data.files.render, data.files.subscribe, data.files.account); return b.find('#account').innerHTML;", account=phone.state())
         self.assertIn("&lt;甲&gt;", shown)
         self.assertRegex(shown, r"到 20\d\d/\d+/\d+")
 

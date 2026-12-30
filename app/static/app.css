@@ -48,6 +48,10 @@ svg{flex:0 0 auto}
 .cover-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .cover-kicker{font-size:10px;letter-spacing:.34em;color:rgba(255,255,255,.62);font-weight:500}
 .cover-live{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);font-size:11px;color:rgba(255,255,255,.86)}
+.cover-top .cover-live{margin-left:auto;flex:0 0 auto;white-space:nowrap}
+.cover-top:has(.acct-top) .cover-kicker{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* gives way on small phones */
+.acct-top{position:relative;flex:0 0 auto;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.92);font-size:12px;font-weight:600;line-height:1.5;color:var(--ink);white-space:nowrap}
+.acct-top::after{content:"";position:absolute;inset:-9px -4px}   /* a finger needs more room than the pill */
 .dot{width:6px;height:6px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.2)}
 .cover-title{font-size:31px;line-height:1.08;font-weight:900;letter-spacing:-.02em;color:#fff;opacity:.96;margin-bottom:48px;text-shadow:0 2px 20px rgba(0,0,0,.45)}
 .cover-title-text{display:block}
@@ -288,6 +292,8 @@ dialog#modal.lightbox{align-items:center}
 .bpage .b-buttons button{all:revert;display:block;width:100%;margin:6px 0;font-size:16px}
 .bpage .b-buttons p{margin:0;color:#666}
 .bpage hr{all:revert}
+.bpage .b-account{text-align:right;margin:0 0 6px}
+.bpage .b-account a,.bpage .b-account button{all:revert}
 .bpage .b-support{text-align:center}
 .bpage .b-support a{all:revert}
 .grid-locked .ph-more{font-size:20px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -328,6 +334,11 @@ dialog#modal.lightbox{align-items:center}
 .acct-new dt{color:var(--sub)}
 .acct-new dd{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;user-select:all}
 .acct .text-button{display:block;margin:6px auto 0;min-height:44px}
+.acct-more{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.acct-more h4{margin:0 0 4px;font-size:14px;font-weight:700}
+.acct-more p:not(.form-message){font-size:13px;color:var(--ink-2);line-height:1.7}
+.acct-more .btn-block{margin-top:12px}
+.modal-panel .acct-list li>span{word-break:break-all;text-align:right}
 .acct-back{text-align:center}
 
 /* plans (subscribe.js) */
