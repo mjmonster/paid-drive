@@ -90,6 +90,15 @@ class LookingAfterAccountsTests(AdminHarness):
         self.assertEqual(phone.login(password=PASSWORD).status_code, 401)
         self.ok(phone.login(password=given["password"]))
 
+    def test_an_email_is_freed_for_its_real_owner(self):
+        taker, owner = self.phone(), self.phone()
+        self.ok(taker.register("taker"))
+        self.ok(taker.send("PUT", "/email", {"email": "owner@example.com"}))
+        self.ok(owner.register("owner"))
+        self.ok(self.call("DELETE", f"/users/{self.user('taker')['id']}/email"))
+        self.assertIsNone(taker.me["email"])        # still logged in, only without it
+        self.ok(owner.send("PUT", "/email", {"email": "owner@example.com"}))
+
     def test_a_disabled_account_is_signed_out_and_comes_back_with_everything(self):
         phone = self.phone()
         self.ok(phone.register())
@@ -105,7 +114,7 @@ class LookingAfterAccountsTests(AdminHarness):
         self.assertEqual(self.view(phone.web)["access"]["level"], "content")
 
     def test_unknown_accounts_say_so(self):
-        for method, path, body in (("POST", "/users/x/password", None), ("PUT", "/users/x/active", {"on": False}), ("DELETE", "/invites/x", None), ("DELETE", "/uploaders/x/alpha", None)):
+        for method, path, body in (("POST", "/users/x/password", None), ("DELETE", "/users/x/email", None), ("PUT", "/users/x/active", {"on": False}), ("DELETE", "/invites/x", None), ("DELETE", "/uploaders/x/alpha", None)):
             with self.subTest(path=path):
                 self.assertEqual(self.call(method, path, body).status_code, 404)
 

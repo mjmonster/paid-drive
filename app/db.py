@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from pathlib import Path
+import logging
 import sqlite3
 
 
@@ -70,7 +71,7 @@ CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
-    email TEXT,                 -- unverified: only helps customer service find the account
+    email TEXT,                 -- unverified; one account each (one_account_per_email)
     agreed_to TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     last_login_at INTEGER NOT NULL,
@@ -523,6 +524,17 @@ def add_missing_columns(con):
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_companion_visitors_user ON companion_visitors(user_id) WHERE user_id IS NOT NULL")
     con.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id) WHERE user_id IS NOT NULL")
     con.execute("CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id) WHERE user_id IS NOT NULL")
+    one_account_per_email(con)
+
+
+def one_account_per_email(con):
+    """Accounts from before the rule may share an email. Nobody's is taken away and the site still starts: the index waits
+    until the admin has removed the extra ones in the portal's 「用户」 tab."""
+    shared = con.execute("SELECT COUNT(*) FROM (SELECT 1 FROM users WHERE email IS NOT NULL GROUP BY email HAVING COUNT(*)>1)").fetchone()[0]
+    if shared:
+        logging.getLogger("paiddrive.accounts").warning("%d emails are shared by several accounts; remove the extra ones in the portal, then restart", shared)
+        return
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL")
 
 
 class Database:

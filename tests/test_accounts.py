@@ -1,5 +1,6 @@
 """Customer accounts: register, log in and out, and what belongs to an account, through the public site."""
 import re
+import sqlite3
 import unittest
 
 from test_page_admin import ADMIN
@@ -120,7 +121,7 @@ class RegisterAndLoginTests(AccountHarness):
 
     def test_changes_need_the_pages_own_token(self):
         phone = self.phone()
-        for path in ("/register", "/login", "/logout", "/merge", "/invite", "/invite/accept"):
+        for path in ("/register", "/login", "/reset", "/logout", "/merge", "/invite", "/invite/accept"):
             with self.subTest(path=path):
                 self.assertIn(phone.web.post("/api/account" + path, json={}).status_code, (403, 422))
         self.assertEqual(phone.web.post("/api/account/login", json={"username": "a", "password": "b"}).status_code, 403)
@@ -139,6 +140,86 @@ class RegisterAndLoginTests(AccountHarness):
         self.assertIsNone(other.me)
         self.assertEqual(self.phone().login().status_code, 401)
         self.ok(self.phone().login(password="a better one"))
+
+    def reset(self, who, old=PASSWORD, new="a better one", phone=None):
+        return (phone or self.phone()).send("POST", "/reset", {"who": who, "old": old, "new": new})
+
+    def with_email(self, name, email, password=PASSWORD):
+        phone = self.phone()
+        self.ok(phone.register(name, password))
+        self.ok(phone.send("PUT", "/email", {"email": email}))
+        return phone
+
+    def test_a_password_is_reset_by_name_or_email_with_the_old_one(self):
+        self.with_email("小明", "buyer@example.com")
+        self.ok(self.reset("小明", PASSWORD, "second password"))
+        phone = self.phone()
+        self.ok(self.reset(" Buyer@Example.com ", "second password", "third password", phone))
+        self.assertEqual(phone.me["username"], "小明")    # logged in at once, and told the name they may have forgotten
+        self.assertEqual(self.phone().login(password="second password").status_code, 401)
+        self.ok(self.phone().login(password="third password"))
+
+    def test_resetting_signs_out_every_other_phone(self):
+        other, phone = self.with_email("小明", "buyer@example.com"), self.phone()
+        self.ok(self.reset("小明", phone=phone))
+        self.assertIsNone(other.me)
+        self.assertIsNotNone(phone.me)
+
+    def test_a_reset_without_the_right_password_never_says_whether_the_account_exists(self):
+        self.with_email("小明", "buyer@example.com")
+        answers = [self.reset(who, "not this one") for who in ("小明", "buyer@example.com", "没有这个人", "nobody@example.com")]
+        self.assertEqual([a.status_code for a in answers], [401] * 4)
+        self.assertEqual(len({a.text for a in answers}), 1)
+        self.ok(self.phone().login())
+
+    def test_a_reset_refuses_a_short_new_password(self):
+        self.ok(self.phone().register())
+        self.assertEqual(self.reset("小明", new="1234567").status_code, 422)
+
+    def test_guessing_through_the_reset_counts_with_the_login(self):
+        self.ok(self.phone().register())
+        for n in range(10):
+            self.phone().login(password=f"guess-{n:04}")
+        self.assertEqual(self.reset("小明").status_code, 429)
+
+    def test_an_email_belongs_to_one_account(self):
+        first, second = self.with_email("first", "buyer@example.com"), self.phone()
+        self.ok(second.register("second"))
+        refused = second.send("PUT", "/email", {"email": "Buyer@Example.com"})
+        self.assertEqual((refused.status_code, refused.json()["detail"]), (409, "这个邮箱已经被使用，请换一个。"))
+        self.assertIsNone(second.me["email"])
+        self.ok(first.send("PUT", "/email", {"email": "buyer@example.com"}))   # saving one's own again is fine
+        self.ok(first.send("PUT", "/email", {"email": ""}))
+        self.ok(second.send("PUT", "/email", {"email": "buyer@example.com"}))   # free again
+
+    def test_any_number_of_accounts_may_have_no_email(self):
+        for name in ("first", "second"):
+            self.assertIsNone(self.with_email(name, "").me["email"])
+
+    def test_the_database_itself_refuses_a_second_account_with_an_email(self):
+        self.with_email("first", "buyer@example.com")
+        self.ok(self.phone().register("second"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.execute("UPDATE users SET email='buyer@example.com' WHERE username='second'")
+
+    def test_emails_shared_from_before_stop_nothing_and_are_kept_until_someone_sorts_them_out(self):
+        from app.db import Database
+        first, second = self.with_email("first", "buyer@example.com"), self.with_email("second", "other@example.com")
+        self.execute("DROP INDEX idx_users_email")
+        self.execute("UPDATE users SET email='buyer@example.com'")
+        with self.assertLogs("paiddrive", "WARNING") as said:
+            Database(self.settings.database_path)     # the site starts
+        self.assertNotIn("buyer@example.com", "".join(said.output))
+        self.assertEqual([p.me["email"] for p in (first, second)], ["buyer@example.com"] * 2)
+        self.ok(second.send("PUT", "/email", {"email": ""}))
+        Database(self.settings.database_path)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.execute("UPDATE users SET email='buyer@example.com'")
+
+    def test_a_disabled_account_cannot_reset(self):
+        self.ok(self.phone().register())
+        self.execute("UPDATE users SET disabled_at=1")
+        self.assertEqual(self.reset("小明").status_code, 403)
 
     def test_a_recovery_email_can_be_left_changed_and_removed(self):
         phone = self.phone()

@@ -87,6 +87,11 @@ def register(application, *, base, settings, db, catalog, current_admin):
             audit(con, "account_password_reset", f"{user_id} by {session['username']}")
         return {"username": user["username"], "password": password}
 
+    @application.delete(base + "/users/{user_id}/email", include_in_schema=False)
+    def free_email(user_id: str, request: Request):
+        """Emails are unverified and belong to one account, so someone may have taken another person's."""
+        return change(request, "account_email_removed", user_id, lambda con: accounts.set_email(con, user_id, None))
+
     @application.put(base + "/users/{user_id}/active", include_in_schema=False)
     def switch_user(user_id: str, payload: Switch, request: Request):
         return change(request, "account_active" if payload.on else "account_disabled", user_id, lambda con: accounts.switch(con, user_id, payload.on))

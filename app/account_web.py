@@ -13,6 +13,7 @@ from .auth import DUMMY_HASH, hash_password, verify_password
 
 BASE = "/api/account"
 NOBODY = "用户名或密码不正确。"
+NOT_THEIRS = "用户名、邮箱或密码不正确。"
 GONE = "这个邀请链接已经用过或过期了，请联系管理员重新发一个。"
 
 
@@ -41,6 +42,10 @@ class EmailForm(Form):
 class PasswordForm(Form):
     old: str = Field(max_length=256)
     new: str = Field(max_length=256)
+
+
+class ResetForm(PasswordForm):
+    who: str = Field(max_length=254)           # a user name or an email
 
 
 def register(application, *, settings, db, catalog, limit, check_csrf, chat, html):
@@ -81,6 +86,21 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
         if here:
             chat.keep(response, visitors.join(con, user_id, here))
             sessions.remember_guest(con, request.state.sid, None)
+
+    def enter(con, request, response, user, refused, new_secret=None):
+        """Log in as ``user``, whose password in that row was just checked, and give them a new one if there is one."""
+        if user["disabled_at"]:
+            raise HTTPException(403, "这个账号已停用，请联系客服。")
+        now_user = accounts.get(con, user["id"])
+        if now_user["password_hash"] != user["password_hash"] or now_user["disabled_at"]:   # changed while the password was checked
+            raise HTTPException(401, refused)
+        if new_secret:
+            accounts.set_password(con, user["id"], new_secret, but=request.state.sid)
+        here = guest(con, request)
+        cookie = visitors.phone_for(con, user["id"])
+        renew(con, request, user["id"], guest_visitor=here["id"] if here else None)
+        chat.keep(response, cookie) if cookie else chat.drop(response)
+        accounts.logged_in(con, user["id"])
 
     def described(con, request) -> dict:
         user = request.state.user and accounts.get(con, request.state.user)
@@ -134,17 +154,26 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
             user = accounts.named(con, payload.username)
         if not verify_password(payload.password, user["password_hash"] if user else DUMMY_HASH) or not user:
             raise HTTPException(401, NOBODY)
-        if user["disabled_at"]:
-            raise HTTPException(403, "这个账号已停用，请联系客服。")
         with db.transaction() as con:
-            now_user = accounts.get(con, user["id"])
-            if now_user["password_hash"] != user["password_hash"] or now_user["disabled_at"]:   # changed while the password was checked
-                raise HTTPException(401, NOBODY)
-            here = guest(con, request)
-            cookie = visitors.phone_for(con, user["id"])
-            renew(con, request, user["id"], guest_visitor=here["id"] if here else None)
-            chat.keep(response, cookie) if cookie else chat.drop(response)
-            accounts.logged_in(con, user["id"])
+            enter(con, request, response, user, NOBODY)
+            return described(con, request)
+
+    @application.post(BASE + "/reset", include_in_schema=False)
+    def reset_password(payload: ResetForm, request: Request, response: Response):
+        """A new password for someone who is not logged in, by user name or email, with the old password (owner,
+        2026-12-30). Logs in at once, which also tells those who came with an email their user name."""
+        check_csrf(request)
+        limit("account-login-ip:" + address(request), 100, 900)   # one count with the login: both try passwords
+        limit("account-login:" + payload.who.strip().casefold(), 10, 900)
+        valid(accounts.check_password, payload.new)
+        with db.connection() as con:
+            user = accounts.claimed(con, payload.who)
+        if not verify_password(payload.old, user["password_hash"] if user else DUMMY_HASH) or not user:
+            raise HTTPException(401, NOT_THEIRS)
+        secret = hash_password(payload.new)
+        with db.transaction() as con:
+            enter(con, request, response, user, NOT_THEIRS, secret)
+            audit(con, "account_password_changed", user["id"])
             return described(con, request)
 
     @application.post(BASE + "/logout", include_in_schema=False)
@@ -169,9 +198,13 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
     @application.put(BASE + "/email", include_in_schema=False)
     def change_email(payload: EmailForm, request: Request):
         check_csrf(request)
-        email = normalize_email(payload.email)
+        user_id, email = user_of(request), normalize_email(payload.email)
+        limit("account-email:" + user_id, 20, 3600)   # a refusal tells that an email is registered
         with db.transaction() as con:
-            accounts.set_email(con, user_of(request), email)
+            try:
+                accounts.set_email(con, user_id, email)
+            except accounts.Taken as error:
+                raise HTTPException(409, str(error)) from None
             return described(con, request)
 
     @application.put(BASE + "/password", include_in_schema=False)

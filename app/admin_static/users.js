@@ -52,9 +52,9 @@ window.PDUsers = (() => {
       ${s.given ? `<p class="us-given">「${esc(s.given.username)}」的新密码，只显示这一次：<strong>${esc(s.given.password)}</strong></p>` : ''}
       ${users.length ? `<table class="stats-table"><thead><tr>${['用户名', '邮箱', '已购', '注册时间', '最近登录', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${users.map(u =>
         `<tr><th scope="row">${esc(u.username)}${u.disabled ? ' <span class="cr-status">已停用</span>' : ''}</th><td>${esc(u.email || '没有留')}</td><td>${u.purchases}</td><td>${when(u.created_at)}</td><td>${when(u.last_login_at)}</td>
-        <td class="cr-tools">${tool('reset', '重置密码', {id: u.id})}${u.disabled ? tool('enable', '恢复', {id: u.id}) : tool('disable', '停用', {id: u.id}, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的用户。</p>'}
+        <td class="cr-tools">${tool('reset', '重置密码', {id: u.id})}${u.email ? tool('free', '清除邮箱', {id: u.id}) : ''}${u.disabled ? tool('enable', '恢复', {id: u.id}) : tool('disable', '停用', {id: u.id}, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的用户。</p>'}
       ${users.length < total ? `<button class="btn btn-ghost" type="button" data-us="more">再显示一些（还有 ${total - users.length} 个）</button>` : ''}
-      <p class="stats-note">邮箱是用户自己填的，没有验证过。重置密码前，请先核对订单号等购买信息，确认是本人。重置或停用后，这个账号在所有设备上都会退出；停用不会删除任何内容。</p>`;
+      <p class="stats-note">邮箱是用户自己填的，没有验证过，一个邮箱只能用于一个账号。如果有人填了别人的邮箱，核对后可以清除。重置密码前，请先核对订单号等购买信息，确认是本人。重置或停用后，这个账号在所有设备上都会退出；停用不会删除任何内容。</p>`;
   }
 
   function words() {
@@ -67,7 +67,7 @@ window.PDUsers = (() => {
 
   // ---- changes ------------------------------------------------------------------------
   const ARMED = {open: () => s.data.open ? '关闭后，不登录也能购买和聊天。再点一次确认。' : '开放后，购买和 AI 聊天都需要登录。再点一次确认。', reset: () => '这个账号会在所有设备上退出。再点一次确认。',
-    disable: () => '停用后不能登录。再点一次确认。', remove: () => '取消后，这个账号不再管理这个主页。再点一次确认。', cancel: () => '撤回后，链接不能再用。再点一次确认。'};
+    free: () => '清除后，这个邮箱可以给别的账号用。再点一次确认。', disable: () => '停用后不能登录。再点一次确认。', remove: () => '取消后，这个账号不再管理这个主页。再点一次确认。', cancel: () => '撤回后，链接不能再用。再点一次确认。'};
   const user = id => '/api/accounts/users/' + encodeURIComponent(id);
   async function changed(path, method, body, done) { s.data = await s.ctx.api(path, {method, body}); s.ctx.toast(done); }
   async function copy(text) { try { await navigator.clipboard.writeText(text); s.ctx.toast('已复制。'); } catch { s.ctx.toast('复制失败，请手动选中复制。', true); } }
@@ -78,6 +78,7 @@ window.PDUsers = (() => {
     remove: ({id, page}) => changed(`/api/accounts/uploaders/${encodeURIComponent(id)}/${encodeURIComponent(page)}`, 'DELETE', undefined, '已取消关联。'),
     cancel: ({id}) => changed('/api/accounts/invites/' + encodeURIComponent(id), 'DELETE', undefined, '已撤回。'),
     async reset({id}) { s.given = await s.ctx.api(user(id) + '/password', {method: 'POST'}); },
+    async free({id}) { await changed(user(id) + '/email', 'DELETE', undefined, '已清除邮箱。'); s.found = await search(); },
     async disable({id}) { await changed(user(id) + '/active', 'PUT', {on: false}, '已停用。'); s.found = await search(); },
     async enable({id}) { await changed(user(id) + '/active', 'PUT', {on: true}, '已恢复。'); s.found = await search(); },
     async more() { const next = await search(s.found.users.length); s.found = {total: next.total, users: [...s.found.users, ...next.users.filter(u => !s.found.users.some(old => old.id === u.id))]}; },

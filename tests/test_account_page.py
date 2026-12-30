@@ -51,6 +51,66 @@ class PublicPageTests(AdminHarness):
         self.open_registration(False)
         self.assertEqual(run(inserted + self.OPEN + "return put.join('');", page=self.view(self.other_client())), "")
 
+    # What is put into the page's top bar (page A) or on top of it (page B).
+    TOP = "const top = []; for (const s of ['#app .cover-top', '#app .bpage']) b.find(s).insertAdjacentHTML = (where, html) => top.push(html);"
+    PANEL = "await b.click('action', {action: 'account'}); const sheet = () => b.find('#modalContent').innerHTML;"
+
+    def member(self, email="", **me):
+        phone = self.phone()
+        self.ok(phone.register())
+        self.ok(phone.send("PUT", "/email", {"email": email}))
+        state = phone.state()
+        state["me"].update(me)
+        return phone, {"more": {"GET /api/account": state}}
+
+    def test_the_button_at_the_top_leads_to_the_login_or_opens_the_panel(self):
+        self.edit_words(top_entry="进来<b>", top_mine="我<b>")
+        guest = run(self.TOP + self.OPEN + "return top;", page=self.view(self.other_client()))
+        self.assertEqual(len(guest), 1)
+        self.assertIn('href="/account?next=%2Fc%2Falpha-collection"', guest[0])
+        self.assertIn("进来&lt;b&gt;", guest[0])
+        phone, more = self.member()
+        mine, = run(self.TOP + self.OPEN + "return top;", page=self.view(phone.web), **more)
+        self.assertIn('data-action="account"', mine)
+        self.assertIn("我&lt;b&gt;", mine)
+
+    def test_page_b_has_the_button_at_the_top_too(self):
+        page = {**self.view(self.other_client()), "variant": "b", "bpage": {"texts": [], "offers": []}}
+        got = run("globalThis.wrap = () => { window.PDBPage = {render: () => '', layout() {}}; };" + self.TOP + self.OPEN.replace("await b.load(", "wrap(); await b.load(") + "return top;", page=page)
+        self.assertEqual(len(got), 1)
+        self.assertIn("登录 / 注册", got[0])
+
+    def test_there_is_no_button_at_the_top_while_accounts_are_closed(self):
+        self.open_registration(False)
+        self.assertEqual(run(self.TOP + self.OPEN + "return top;", page=self.view(self.other_client())), [])
+
+    def test_the_panel_shows_name_email_and_plans(self):
+        plan = {"name": "<会员>", "starts_at": 1700000000, "expires_at": 1800000000, "daily_replies": 50, "creator": {"name": "Alpha", "slug": "alpha-collection"}}
+        phone, more = self.member("buyer@example.com", subscriptions=[plan])
+        shown = run(self.OPEN + self.PANEL + "return sheet();", page=self.view(phone.web), **more)
+        for part in ("小明", "buyer@example.com", "&lt;会员&gt; · Alpha", "到 2027/1/15"):
+            self.assertIn(part, shown)
+        self.assertNotIn('data-form="account-email"', shown)
+        self.assertNotIn("还没有订阅", shown)
+
+    def test_without_an_email_the_panel_asks_for_one_and_saves_it(self):
+        phone, more = self.member()
+        saved = phone.state()
+        saved["me"]["email"] = "new@example.com"
+        more["more"]["PUT /api/account/email"] = saved
+        got = run(self.OPEN + self.PANEL + "const first = sheet(); await form('account-email', {email: 'new@example.com'}); return {first, sent: b.calls.filter(c => c.key === 'PUT /api/account/email').map(c => c.body), then: sheet()};",
+                  page=self.view(phone.web), **more)
+        self.assertIn('data-form="account-email"', got["first"])
+        self.assertIn("还没有订阅", got["first"])
+        self.assertEqual(got["sent"], [{"email": "new@example.com"}])
+        self.assertIn("new@example.com", got["then"])
+        self.assertNotIn('data-form="account-email"', got["then"])
+
+    def test_a_login_that_ended_meanwhile_leads_to_the_login(self):
+        phone, more = self.member()
+        more["more"]["GET /api/account"]["me"] = None
+        self.assertEqual(run(self.OPEN + self.PANEL + "return gone;", page=self.view(phone.web), **more), ["/account?next=%2Fc%2Falpha-collection"])
+
     def edit_words(self, **words):
         self.ok(self.call("PUT", "/words", {**self.ok(self.call("GET"))["words"], **words}))
 
@@ -59,7 +119,7 @@ class PublicPageTests(AdminHarness):
 class AccountPageTests(AdminHarness):
     def page(self, script, phone=None, hash="", search="", **replies):
         phone = phone or self.phone()
-        return run("Object.assign(location, {pathname: '/account', hash: data.hash, search: data.search}); b.serve({'GET /api/account': data.account, ...data.replies}); await b.load(data.files.render, data.files.account);"
+        return run("Object.assign(location, {pathname: '/account', hash: data.hash, search: data.search}); b.serve({'GET /api/account': data.account, ...data.replies}); await b.load(data.files.render, data.files.subscribe, data.files.account);"
                    "const shown = () => b.find('#account').innerHTML; const sent = path => b.calls.filter(c => c.key === path).map(c => c.body);" + script,
                    account=phone.state(), hash=hash, search=search, replies=replies)
 
@@ -74,6 +134,33 @@ class AccountPageTests(AdminHarness):
         self.assertEqual(got["sent"], [{"username": "小明", "password": "correct horse", "agreement": self.phone().state()["agreement"]["id"]}])
         self.assertIn("correct horse", got["shown"])
         self.assertNotIn("correct horse", "".join(got["kept"]))   # never stored in the browser
+
+    def test_after_registering_an_email_may_be_left_before_going_on(self):
+        account = self.registered().state()
+        for email, sent in (("", []), (" a@b.cn ", [{"email": "a@b.cn"}])):
+            with self.subTest(email=email):
+                got = self.page("await b.click('do', {do: 'quick'}); const asked = shown(); await form('done', {email: data.search_email}); return {asked, sent: sent('PUT /api/account/email'), gone};".replace("data.search_email", json.dumps(email)),
+                                search="?next=%2Fc%2Falpha-collection", **{"POST /api/account/register": account, "PUT /api/account/email": account})
+                self.assertIn('name="email"', got["asked"])
+                self.assertIn("找回邮箱（选填）", got["asked"])
+                self.assertEqual((got["sent"], got["gone"]), (sent, ["/c/alpha-collection"]))
+
+    def test_an_email_that_is_refused_keeps_the_password_on_the_screen(self):
+        got = self.page("await form('register', {username: '小明', password: 'correct horse'}); await form('done', {email: 'a@b.cn'}); return {shown: shown(), gone};",
+                        search="?next=%2Fc%2Falpha-collection", **{"POST /api/account/register": self.registered().state()})   # no answer for the email: 404
+        self.assertIn("correct horse", got["shown"])
+        self.assertEqual(got["gone"], [])
+
+    def test_the_login_offers_the_reset_which_logs_in(self):
+        account = self.registered().state()
+        got = self.page("await b.click('do', {do: 'to-login'}); const login = shown(); await b.click('do', {do: 'to-reset'}); const asked = shown();"
+                        "await form('reset', {who: ' a@b.cn ', old: 'correct horse', new: 'a better one'}); return {login, asked, sent: sent('POST /api/account/reset'), gone, kept: [...kept.values()]};",
+                        search="?next=%2Fc%2Falpha-collection", **{"POST /api/account/reset": account})
+        self.assertIn('data-do="to-reset"', got["login"])
+        for field in ("who", "old", "new"):
+            self.assertIn(f'name="{field}"', got["asked"])
+        self.assertEqual(got["sent"], [{"who": "a@b.cn", "old": "correct horse", "new": "a better one"}])
+        self.assertEqual((got["gone"], got["kept"]), (["/c/alpha-collection"], ["小明"]))    # the name, never what was typed
 
     def test_the_agreement_stands_before_the_buttons_that_agree_to_it(self):
         shown = self.page("return shown();", search="?next=%2Fc%2Falpha-collection")
@@ -153,6 +240,13 @@ class UsersTabTests(AdminHarness):
                        "await b.click('us', {us: 'reset', id}); const once = calls.length; await b.click('us', {us: 'reset', id}); return {more: calls.length - once, shown: b.find('#usList').innerHTML};")
         self.assertEqual(got["more"], 1)
         self.assertIn("abcd2345xy", got["shown"])
+
+    def test_removing_an_email_takes_two_taps_and_is_offered_only_where_there_is_one(self):
+        got = self.tab("const id = data.found.users[0].id, before = b.find('#usList').innerHTML; data.found.users[0].email = 'a@b.cn'; await b.fire(document, 'submit', {target: {closest: s => s === '#usFind' ? {elements: {q: {value: ''}}} : null}}); const after = b.find('#usList').innerHTML;"
+                       "await b.click('us', {us: 'free', id}); const once = calls.filter(c => c[0] === 'DELETE').length; await b.click('us', {us: 'free', id}); return {before, after, once, sent: calls.filter(c => c[0] === 'DELETE').map(c => c[1].split('/').at(-1))};")
+        self.assertNotIn('data-us="free"', got["before"])
+        self.assertIn('data-us="free"', got["after"])
+        self.assertEqual((got["once"], got["sent"]), (0, ["email"]))
 
     def test_an_invitation_shows_its_link(self):
         got = self.tab("b.find('#usCreator').value = 'alpha'; await b.click('us', {us: 'invite'}); return {sent: calls.at(-1), shown: b.find('#usUploaders').innerHTML};",

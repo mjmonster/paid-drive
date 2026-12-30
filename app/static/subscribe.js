@@ -1,5 +1,5 @@
 /* Choosing a plan and waiting for its payment, shared by her page (app.js) and her AI chat (companion_chat.js). Both draw
- * their own pop-ups; here are the list of plans, the order, and asking until ZPay has confirmed. */
+ * their own pop-ups; here are the list of plans, what someone already has (the account page shows it too), the order, and asking until ZPay has confirmed. */
 window.PDSubscribe = (() => {
   'use strict';
   const {esc, yuan} = window.PDPage;
@@ -20,6 +20,12 @@ window.PDSubscribe = (() => {
       <p class="sub-has">包含：${plan.includes.map(esc).join(' · ')}</p>
       ${plan.note ? `<p>${esc(plan.note)}</p>` : ''}${effect(plan, mine) ? `<p class="sub-effect">${effect(plan, mine)}</p>` : ''}
       <button class="btn btn-primary btn-block" type="button" ${attribute}="choose-plan" data-id="${esc(plan.id)}">${esc(plan.button)}</button></article>`).join('')}</div>`;
+
+  /** What someone has, as list items. One bought early begins when the one before it ends. */
+  const terms = subs => subs.map(sub => {
+    const later = sub.starts_at * 1000 > Date.now(), name = `${esc(sub.name)} · ${esc(sub.creator ? sub.creator.name : '全部UP主')}`;
+    return `<li>${sub.creator ? `<a href="/c/${encodeURIComponent(sub.creator.slug)}">${name}</a>` : `<b>${name}</b>`}<span>${later ? `${day(sub.starts_at)} 起，` : ''}到 ${day(sub.expires_at)}</span></li>`;
+  }).join('');
 
   const store = work => { try { return work(sessionStorage); } catch { return null; } };
   const parked = () => store(s => s.getItem(KEY)), unpark = () => store(s => s.removeItem(KEY));
@@ -52,5 +58,5 @@ window.PDSubscribe = (() => {
     }
     return null;
   }
-  return {list, buy, cashier, check, wait, parked, unpark, day};
+  return {list, terms, buy, cashier, check, wait, parked, unpark, day};
 })();

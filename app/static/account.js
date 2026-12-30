@@ -40,15 +40,14 @@
     return card(w('invite_title'), `<p>${w('invite_text').replace('{名字}', () => esc(s.page.name))}</p>${s.data.me ? button('accept', 'invite_button', 'btn btn-primary btn-block') : ''}`);
   }
   const canRegister = () => s.data.open || Boolean(s.page);
-  const day = seconds => new Date(seconds * 1000).toLocaleDateString('zh-CN', {timeZone: 'Asia/Shanghai'});
-  function term(sub) {   // one bought early begins when the one before it ends
-    const later = sub.starts_at * 1000 > Date.now(), name = `${esc(sub.name)} · ${esc(sub.creator ? sub.creator.name : '全部UP主')}`;
-    return `<li>${sub.creator ? `<a href="/c/${encodeURIComponent(sub.creator.slug)}">${name}</a>` : `<b>${name}</b>`}<span>${later ? `${day(sub.starts_at)} 起，` : ''}到 ${day(sub.expires_at)}</span></li>`;
-  }
+  const emailInput = value => `<label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(value)}"></label>`;
   const VIEWS = {
     login: () => `${invitation()}${card(w('login_title'), `<form data-form="login">
       ${input('用户名', 'username', 'text', 'username', `maxlength="20" value="${esc(remembered())}"`)}${input('密码', 'password', 'password', 'current-password', 'maxlength="64"')}
-      ${submit('login_button')}</form><p class="fine center">${w('forgot')}</p>${canRegister() ? button('to-register', 'to_register') : ''}`)}`,
+      ${submit('login_button')}</form>${button('to-reset', 'to_reset')}<p class="fine center">${w('forgot')}</p>${canRegister() ? button('to-register', 'to_register') : ''}`)}`,
+    reset: () => card(w('reset_title'), `<p>${w('reset_text')}</p><form data-form="reset">
+      ${input(w('reset_who'), 'who', 'text', 'username', `maxlength="254" value="${esc(remembered())}"`)}${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}
+      ${submit('reset_button')}</form><p class="fine center">${w('forgot')}</p>${button('to-login', 'login_button')}`),
     register: () => `${invitation()}${card(w('register_title'), `<p>${w('register_text')}</p>
       <details class="acct-terms"><summary>${w('agree')}${w('agreement_name')}</summary><p>${esc(s.data.agreement.text)}</p></details>
       ${button('quick', 'quick_button', 'btn btn-primary btn-block')}<p class="fine center">自动生成用户名和密码，注册后可以复制。也可以自己填：</p>
@@ -57,7 +56,8 @@
       ${input('密码（至少 8 位）', 'password', 'password', 'new-password', 'minlength="8" maxlength="64"')}
       ${error}<button class="btn btn-ghost btn-block" type="submit">${w('register_button')}</button></form>${button('to-login', 'to_login')}`)}`,
     done: () => card(w('done_title'), `<p>${w('done_text')}</p><dl class="acct-new"><dt>用户名</dt><dd>${esc(s.fresh.username)}</dd><dt>密码</dt><dd>${esc(s.fresh.password)}</dd></dl>
-      ${button('copy', 'copy_button', 'btn btn-ghost btn-block')}${button('done', 'done_button', 'btn btn-primary btn-block')}`),
+      ${button('copy', 'copy_button', 'btn btn-ghost btn-block')}
+      <form data-form="done" class="acct-more"><h2>${w('email_title')}</h2><p>${w('email_text')}</p>${emailInput('')}${submit('done_button')}</form>`),
     me: () => {
       const {me} = s.data, rows = list => `<ul class="acct-list">${list.join('')}</ul>`;
       const link = (item, path, note) => `<li><a href="/c/${encodeURIComponent(item.slug)}${path}">${esc(item.name)}</a><span>${note}</span></li>`;
@@ -65,17 +65,17 @@
       return `<header class="acct-head"><h1>${w('mine')}</h1><p>${esc(me.username)}</p></header>${invitation()}
         ${loose ? card(w('merge_button'), `<p>${w('merge_text')}</p>${button('merge', 'merge_button', 'btn btn-primary btn-block')}`) : ''}
         ${me.pages.length ? card(w('pages_title'), rows(me.pages.map(p => link(p, '', '')))) : ''}
-        ${me.subscriptions.length ? card(w('subscriptions_title'), rows(me.subscriptions.map(term))) : ''}
+        ${me.subscriptions.length ? card(w('subscriptions_title'), `<ul class="acct-list">${window.PDSubscribe.terms(me.subscriptions)}</ul>`) : ''}
         ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', {wechat: '内容 + 微信', contact: '微信'}[p.level] || '内容'))) : `<p>${w('nothing')}</p>`)}
         ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => link(c, '/chat', `还剩 ${c.left} 条`)))) : ''}
-        ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email"><label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(me.email || '')}"></label><button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}
+        ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email">${emailInput(me.email || '')}<button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}
         ${card(w('password_title'), `<p>${w('password_text')}</p><form data-form="password">${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}<button class="btn btn-ghost btn-block" type="submit">${w('password_button')}</button></form>`)}
         <p class="fine center">${w('logout_text')}</p>${button('logout', 'logout_button')}`;
     },
   };
   function show(view) {
     s.view = view;
-    document.title = s.data.words[{login: 'login_title', register: 'register_title', done: 'done_title', me: 'mine'}[view]];
+    document.title = s.data.words[{login: 'login_title', register: 'register_title', reset: 'reset_title', done: 'done_title', me: 'mine'}[view]];
     box.innerHTML = VIEWS[view]() + (view === 'done' ? '' : `<p class="acct-back"><a class="text-button" href="${esc(s.next || '/')}">${w('back')}</a></p>`);
     window.scrollTo(0, 0);
   }
@@ -93,7 +93,7 @@
   }
   const pick = (letters, n) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => letters[v % letters.length]).join('');
   const DO = {
-    'to-login': () => show('login'), 'to-register': () => show('register'),
+    'to-login': () => show('login'), 'to-register': () => show('register'), 'to-reset': () => show('reset'),
     async quick() {
       const letters = 'abcdefghjkmnpqrstuvwxyz23456789', made = () => join('用户_' + pick(letters, 6), pick(letters, 12));
       try { await made(); } catch (problem) { if (problem.status !== 409) throw problem; await made(); }   // the name was taken
@@ -102,7 +102,6 @@
       const text = `用户名：${s.fresh.username}\n密码：${s.fresh.password}`;
       try { await navigator.clipboard.writeText(text); toast('已复制，请粘贴保存。'); } catch { toast('复制失败，请截图保存。'); }
     },
-    done() { s.fresh = null; arrived(); },
     async merge() { s.data = await api('/merge', 'POST', {}); toast('已加入你的账号。'); show('me'); },
     async accept() { s.data = await api('/invite/accept', 'POST', {invite: s.invite}); forgetInvite(); toast('已接受邀请。'); show('me'); },
     async logout() { await api('/logout', 'POST', {}); s.data = await api(''); show('login'); },
@@ -111,6 +110,18 @@
     async login({username, password}) {
       s.data = await api('/login', 'POST', {username: username.value, password: password.value});
       remember(s.data.me.username);
+      arrived();
+    },
+    async reset(fields) {
+      s.data = await api('/reset', 'POST', {who: fields.who.value.trim(), old: fields.old.value, new: fields.new.value});
+      remember(s.data.me.username);
+      toast('密码已修改。');
+      arrived();
+    },
+    /** Going on after registering, with an email if they left one. */
+    async done({email}) {
+      if (email.value.trim()) s.data = await api('/email', 'PUT', {email: email.value.trim()});
+      s.fresh = null;
       arrived();
     },
     register: ({username, password}) => join(username.value.trim(), password.value),
