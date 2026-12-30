@@ -7,7 +7,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const {esc, yuan} = window.PDPage;
-  const state = {csrf: '', slug: '', data: null, content: null, view: 'edit', dirty: false, switchArmed: false, uploadSlot: null};
+  const state = {csrf: '', slug: '', data: null, content: null, view: 'edit', dirty: false, drawing: false, switchArmed: false, uploadSlot: null};
 
   // ---- plumbing ------------------------------------------------------------
   async function api(path, {method = 'GET', body, raw, contentType} = {}) {
@@ -158,7 +158,11 @@
   });
   window.addEventListener('beforeunload', event => { if (state.dirty || (state.view === 'ab' && window.PDAb.isDirty())) { event.preventDefault(); event.returnValue = ''; } });
   document.addEventListener('keydown', event => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (state.dirty) $('#saveBtn').click(); }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      document.activeElement?.blur();   // finish the field being typed in, as a click on 保存 does
+      if (state.dirty) $('#saveBtn').click();
+    }
   });
 
   // ---- drawing -------------------------------------------------------------
@@ -188,6 +192,7 @@
     view.for_sale = c.price_cents != null;   // preview: how it looks once active
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (seen !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
+    if (seen !== 'edit' && c.profile.highlights_on === false) view.profile.highlights = [];
     if (seen !== 'buyer' && seen !== 'edit') view.contact = null;   // content buyers and visitors: no WeChat card
     // Videos carry what the server adds for visitors; only the editing view shows unfinished ones.
     for (const post of view.posts) {
@@ -261,7 +266,8 @@
     }
     const ctx = pageContext(), {editing} = ctx;
     const view = viewModel();
-    $('#app').innerHTML = window.PDPage.render(view, ctx);
+    state.drawing = true;   // removing the focused field blurs it: see onFieldBlur
+    try { $('#app').innerHTML = window.PDPage.render(view, ctx); } finally { state.drawing = false; }
     $('#app').classList.toggle('editing', editing);
     $('#hint').hidden = !editing;
     if (editing) decorate();
@@ -373,6 +379,8 @@
       el.textContent = yuan(cents);
       return;
     }
+    // Blurred by a redraw: the content may already be the server's copy, where this position is another item.
+    if (state.drawing) return;
     if (el.dataset.field.startsWith('profile.tags.') && !fieldValue(el)) {
       state.content.profile.tags = state.content.profile.tags.filter(Boolean);
       setDirty(true);
@@ -469,11 +477,14 @@
       const hl = state.content.profile.highlights || (state.content.profile.highlights = []);
       if (hl.length >= 4) { toast('卖点徽章最多 4 个。', true); return; }
       hl.push({icon: 'tag', title: '新卖点', sub: ''});
-      draw();
     }
+    else if (action === 'swap-highlight-icon') {   // the next one, round and round
+      const badge = state.content.profile.highlights[i], names = Object.keys(window.PDPage.badgeIcons);
+      badge.icon = names[(names.indexOf(badge.icon) + 1) % names.length];
+    }
+    else if (action === 'toggle-highlights') state.content.profile.highlights_on = state.content.profile.highlights_on === false;
     else if (action === 'remove-highlight') {
       (state.content.profile.highlights || []).splice(i, 1);
-      draw();
     }
     else if (action === 'remove-image') posts[i].items.splice(Number(target.dataset.j), 1);
     else if (action === 'toggle-preview') {

@@ -128,6 +128,23 @@ class PageModelTests(IsolatedProject):
         with self.assertRaisesRegex(ValueError, "卖点徽章"):
             pages.validate(content, self.collection, media_kinds={})
 
+    def test_switched_off_highlights_are_kept_for_the_admin_and_never_sent_to_visitors(self):
+        content = pages.seed(self.collection)
+        content["profile"].update(highlights=[{"icon": "chat", "title": "语音聊天", "sub": "加微信"}], highlights_on=False)
+        clean = pages.validate(content, self.collection, media_kinds={})
+        self.assertIs(clean["profile"]["highlights_on"], False)
+        self.assertEqual(clean["profile"]["highlights"][0]["title"], "语音聊天")
+        visitor = pages.for_viewer(clean, self.collection, unlocked=False, payer_count=0)
+        self.assertEqual(visitor["profile"]["highlights"], [])
+
+    def test_highlights_saved_before_the_switch_existed_stay_on(self):
+        content = pages.seed(self.collection)
+        content["profile"]["highlights"] = [{"icon": "tag", "title": "闲置出售", "sub": ""}]
+        content["profile"].pop("highlights_on", None)
+        visitor = pages.for_viewer(content, self.collection, unlocked=False, payer_count=0)
+        self.assertEqual(len(visitor["profile"]["highlights"]), 1)
+        self.assertIs(pages.validate(content, self.collection, media_kinds={})["profile"]["highlights_on"], True)
+
     def test_old_page_without_highlights_still_validates(self):
         content = pages.seed(self.collection)
         del content["profile"]["highlights"]
