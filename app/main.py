@@ -405,6 +405,11 @@ def create_app(settings: Settings | None = None):
             stats.add_stay(con, settings.app_mode, payload.collection_id, request.state.sid, payload.seconds)
         return Response(status_code=204)
 
+    def shown_variant(con, page, sid):
+        """The page of her A/B test this browser sees. None outside a test, and while everyone sees page A whatever they were given before."""
+        buttons = bpage.on_offer(bpage.load(con, page, pages.price_cents(con, page)), subscriptions.subscribing(con, page["id"]), lambda creator_id: subscriptions.subscribing(con, creator_id))
+        return None if buttons is None else experiments.assigned(con, settings.app_mode, page["id"], sid)
+
     @application.post("/api/orders")
     async def create_order(payload: OrderRequest, request: Request):
         """Demo: the click that creates the order also pays it.
@@ -423,9 +428,7 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             content = pages.load(con, page)
             price = content["price_cents"]
-            variant = experiments.assigned(con, settings.app_mode, page["id"], sid)
-            if bpage.on_offer(bpage.load(con, page, price), subscriptions.subscribing(con, page["id"]), lambda creator_id: subscriptions.subscribing(con, creator_id)) is None:
-                variant = None   # everyone sees page A now, whatever they were given before
+            variant = shown_variant(con, page, sid)
             button = None
             if payload.offer_id is not None:
                 # Amount, level and unlocked collection come from the saved button, never the browser.
@@ -754,7 +757,7 @@ def create_app(settings: Settings | None = None):
 
     chat_desk = companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
     account_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_csrf=check_csrf, chat=chat_desk, html=STATIC / "account.html")
-    subscription_web.register(application, settings=settings, db=db, catalog=catalog, gateway=gateway, limit=limit, check_csrf=check_csrf, settle_if_paid=settle_if_paid)
+    subscription_web.register(application, settings=settings, db=db, catalog=catalog, gateway=gateway, limit=limit, check_csrf=check_csrf, settle_if_paid=settle_if_paid, shown_variant=shown_variant)
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
                        check_origin=check_origin, chat_site=chat_site)

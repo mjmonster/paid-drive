@@ -322,7 +322,7 @@
     const tab = state.data.site.mode === 'demo' ? null : window.open('', '_blank');   // claim the tab inside the click
     setBusy(true, button, '正在创建订单…');
     try {
-      const order = await PLANS.buy(button.dataset.id, ask, tab);
+      const order = await PLANS.buy(button.dataset.id, state.slug, ask, tab);
       setBusy(false, button);
       if (order.status === 'paid') { await subscribed(order); return; }
       state.subscription = order;

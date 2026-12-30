@@ -2,7 +2,7 @@
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import account_words, creators, model_usage, subscriptions
+from . import account_words, chat_terms, creators, model_usage, subscriptions
 from .access import audit
 
 
@@ -42,7 +42,7 @@ def register(application, *, base, settings, db, current_admin):
 
     def overview(con) -> dict:
         switched = subscriptions.switched(con)
-        return {"plans": subscriptions.plans(con), "templates": subscriptions.TEMPLATES, "features": subscriptions.FEATURES, "accounts_open": account_words.is_open(con), "cost": model_usage.report(con),
+        return {"plans": subscriptions.plans(con), "templates": subscriptions.TEMPLATES, "features": subscriptions.FEATURES, "accounts_open": account_words.is_open(con), "cost": model_usage.report(con), "outdated": chat_terms.behind(con),
                 "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"], "subscribing": c["id"] in switched, "offers": len(subscriptions.on_sale(con, c["id"]))} for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]}
 
     def change(request, event, reference, work, refused=(404, "没有找到，可能已经变了，请刷新。")):

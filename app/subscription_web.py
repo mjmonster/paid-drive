@@ -10,9 +10,10 @@ BASE = "/api/subscriptions"
 class Choice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     plan_id: str = Field(max_length=64)
+    slug: str | None = Field(default=None, max_length=100)   # the page it is bought on, for the statistics
 
 
-def register(application, *, settings, db, catalog, gateway, limit, check_csrf, settle_if_paid):
+def register(application, *, settings, db, catalog, gateway, limit, check_csrf, settle_if_paid, shown_variant):
     mode = settings.app_mode
 
     def user_of(request) -> str:
@@ -51,7 +52,10 @@ def register(application, *, settings, db, catalog, gateway, limit, check_csrf, 
             if "companion" in plan["features"] and person and person["underage"]:
                 raise HTTPException(409, "AI 聊天只对成年人开放，不能购买包含它的套餐。")
             before = subscriptions.waiting(con, mode, user_id, plan)
-            order = before or subscriptions.place(con, mode, user_id, plan)
+            page = catalog.for_slug(payload.slug) if payload.slug else None
+            if page and plan["creator_id"] not in (None, page["id"]):
+                page = None   # not a plan of that page
+            order = before or subscriptions.place(con, mode, user_id, plan, page and page["id"], shown_variant(con, page, request.state.sid) if page else None)
             order_clients.remember(con, mode, order["reference"], request)
         if mode != "live":
             subscriptions.settle(db, order["id"], "demo-" + order["id"])

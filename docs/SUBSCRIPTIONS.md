@@ -28,6 +28,17 @@ One switch per uploader in 「订阅」, off as it starts (`subscribing`). It ne
 - Used in this order: today's, free trial ones, bought ones. Bought ones never expire, also after the subscription.
 - 「换一个」 costs one. Messages a rule answered cost none.
 
+## Where they are counted
+
+- **「订单」** lists them with the others (`subscription`), by the page they were bought on (`bought_on`), with the account that has them. Orders of one account belong together on every phone.
+- **「数据」** counts them as sales of that page, with 「其中订阅」 beside the revenue, and so does its A/B test. A plan for all uploaders is a sale of the page that sold it.
+- **The number of people who unlocked**, on her page, includes subscribers whose plan opens her posts, also after it is over. One person counts once.
+- **The AI chat's funnel:** a tap on the subscribe button is 「点了解锁或订阅」, a plan with the chat is 「解锁或订阅了」. Its revenue stays unlocking and packs.
+
+## Texts
+
+The templates in `app/chat_terms.py` and `app/account_words.py` describe one-time fees, subscriptions and accounts. No lawyer has confirmed them. What fans agreed to never changes by itself: the portal's form opens with the new paragraphs filled in (`draft`), saving makes a new version, and fans agree again. `behind` lists what the saved texts still get wrong; the portal shows it in 「用户」, 「订阅」 and 「AI 分身」.
+
 ## What the AI costs
 
 「订阅」 → 「AI 成本」 shows it, from the tokens the provider reports and the rates entered there. DeepSeek charges double at peak hours (weekdays 9-12 and 14-18 in Beijing), which is not included. A message is about two calls: the reply, and what is learnt from it. This repository is public, so the owner's cost estimates are not written down here.

@@ -14,11 +14,21 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from .access import now
 
-PAYING = """每位UP主的 AI 分身需要分别解锁。解锁费一次付清，包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款或使用中遇到问题，请联系客服。"""
+PAYING = """AI 聊天有两种付费方式，以付款页面写明的为准。
+解锁：每位UP主的 AI 分身分别解锁，费用一次付清，包含付款页面写明的回复条数。
+订阅：付一次使用一段时间，期间每天有固定条数的回复。条数每天按北京时间 0 点重新计算，当天没用完的不累计。不会自动续费，到期后停止，需要再次购买。提前续费，时间加在原来的后面；换成另一种套餐会马上开始，原来的套餐照常到期，不折算差价。
+回复用完后可以购买回复套餐，单独购买的回复在订阅到期后仍然可以使用。这些费用都不包含微信。付款或使用中遇到问题，请联系客服。"""
+# Until 2026-12-30, before subscriptions. The form offers the new one (`draft`); fans keep what they agreed to until it is saved.
+FEE_PAYING = """每位UP主的 AI 分身需要分别解锁。解锁费一次付清，包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款或使用中遇到问题，请联系客服。"""
 # Until 2026-12-27. Still true to what a fan agreed to, so it stays for them until the admin saves the new one.
 NO_REFUND_PAYING = "每位UP主的 AI 分身需要分别解锁。解锁费一次付清，解锁后一直有效，并包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"
 # Before the unlock fee. Not true any more, so an agreement that still says it has to be confirmed again.
 OLD_PAYING = "每位用户有一定条数的免费回复，用完后可以购买回复套餐。套餐一次付清，不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款后不退款。"
+
+ACCOUNTS = """六、账号和订单号
+登录账号后，换手机也能继续使用，请保管好密码。没有登录时，换手机或清除浏览器后，需要凭订单号或你留下的邮箱联系客服。"""
+NO_ACCOUNTS = """六、保存好订单号
+本站没有账号。换手机或清除浏览器后，需要凭订单号或你留下的邮箱联系客服。"""
 
 AGREEMENT = f"""一、这是什么
 AI 分身是由人工智能扮演的聊天角色，不是UP主本人，本人看不到你们的聊天。
@@ -35,8 +45,7 @@ AI 分身是由人工智能扮演的聊天角色，不是UP主本人，本人看
 五、付费
 {PAYING}
 
-六、保存好订单号
-本站没有账号。换手机或清除浏览器后，需要凭订单号或你留下的邮箱联系客服。
+{ACCOUNTS}
 
 七、服务变化
 AI 分身可能调整、暂停或停止，我们会在页面上说明。
@@ -51,8 +60,12 @@ KEPT = "下单时，我们会保存 IP 地址（用来推算所在城市）、�
 OLD_USE = "邮箱只用来帮你找回订单。"
 TOPICS_USE = OLD_USE + "我们会用 AI 统计聊天的话题类别，用来改进 AI 分身。统计结果只有类别和次数，不包含聊天原文。"
 _ADDED = ((OLD_KEPT, KEPT), (OLD_USE, TOPICS_USE))   # each new sentence contains the older one
+_KEPT_FIRST = "你的评分，使用次数，以及购买记录。"
+ACCOUNT_KEPT = "登录账号后，这些内容会和账号关联。我们用 Cookie 记住你的浏览器和登录状态。"
+OLD_KEEP_ORDER = "请截图保存，或复制订单号。本站没有账号，换手机或清除浏览器后，需要凭订单号或你留的邮箱联系客服找回。"
+KEEP_ORDER = "请截图保存，或复制订单号。没有登录账号时，换手机或清除浏览器后，需要凭订单号或你留的邮箱联系客服找回。"
 PRIVACY = """一、我们保存什么
-你和 AI 分身的聊天内容，AI 从聊天里记下的事（例如爱好、宠物），你的评分，使用次数，以及购买记录。""" + KEPT + """
+你和 AI 分身的聊天内容，AI 从聊天里记下的事（例如爱好、宠物），""" + _KEPT_FIRST + ACCOUNT_KEPT + KEPT + """
 
 二、用来做什么
 让聊天能接着上次继续、统计有多少人使用、处理付款，在你联系客服时找到订单，以及核对异常付款。""" + TOPICS_USE + """
@@ -98,7 +111,7 @@ class ChatTerms(BaseModel):
     pay_once: _words(40) = "一次付清"
     pay_help: _words(120) = "付款遇到问题，可以随时联系客服。"
     pay_after: _words(120) = "将在新页面打开支付宝，付款完成后自动到账。"
-    keep_order: _words(300) = "请截图保存，或复制订单号。本站没有账号，换手机或清除浏览器后，需要凭订单号或你留的邮箱联系客服找回。"
+    keep_order: _words(300) = KEEP_ORDER
     pack_fine: _words(80) = "付一次，不会自动续费 · 有问题请联系客服"
     none_left: _words(200) = "回复用完了。\n之前的聊天还在，可以复制或清空。"
     day_ended: _words(200) = "今天的回复用完了，明天会有新的。"
@@ -137,7 +150,7 @@ def load(con) -> dict:
     saved = json.loads(row["content_json"]) if row else {}
     terms = {name: saved.get(name, usual) for name, usual in ChatTerms().model_dump().items()}   # a field since removed is dropped
     # Until 2026-12-30 the button only said 18, because consent was a page of its own.
-    return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING), "enter": terms["enter"] if "同意" in terms["enter"] else AGREE}
+    return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING), "keep_order": terms["keep_order"].replace(OLD_KEEP_ORDER, KEEP_ORDER), "enter": terms["enter"] if "同意" in terms["enter"] else AGREE}
 
 
 def _up_to_date(privacy) -> str:
@@ -149,13 +162,26 @@ def _up_to_date(privacy) -> str:
 
 
 def draft(con) -> dict:
-    """What the admin's form opens with: as saved, with a paragraph the owner has since withdrawn replaced."""
+    """What the admin's form opens with: as saved, with the paragraphs that are no longer right replaced. Fans get none
+    of it before the admin has read and saved it."""
     terms = load(con)
-    return {**terms, "agreement": terms["agreement"].replace(NO_REFUND_PAYING, PAYING), "privacy": _up_to_date(terms["privacy"])}
+    agreement, privacy = terms["agreement"], _up_to_date(terms["privacy"])
+    for old, new in ((NO_REFUND_PAYING, PAYING), (FEE_PAYING, PAYING), (NO_ACCOUNTS, ACCOUNTS)):
+        agreement = agreement.replace(old, new)
+    if ACCOUNT_KEPT not in privacy:
+        privacy = privacy.replace(_KEPT_FIRST, _KEPT_FIRST + ACCOUNT_KEPT)
+    return {**terms, "agreement": agreement, "privacy": privacy}
 
 
-def outdated(con) -> bool:
-    return draft(con)["agreement"] != load(con)["agreement"]
+def behind(con) -> list:
+    """What the saved words say, or leave out, that is wrong once there are accounts and subscriptions. For the admin."""
+    terms = load(con)
+    return [what for wrong, what in ((("没有账号" in terms["agreement"]), "服务协议还写着「没有账号」"), ("没有账号" in terms["keep_order"], "「提醒保存订单号」还写着「没有账号」"),
+                                     ("订阅" not in terms["agreement"], "服务协议没有写订阅怎么收费"), ("账号" not in terms["privacy"], "隐私政策没有写账号")) if wrong]
+
+
+def refuses_refunds(con) -> bool:
+    return NO_REFUND_PAYING in load(con)["agreement"]
 
 
 def update_saved(con):

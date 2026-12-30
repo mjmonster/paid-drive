@@ -178,6 +178,49 @@ class ChatTermsTests(LookHarness):
         self.save_persona()
         self.assertIn("terms", [i["id"] for i in self.companion()["ready"] if not i["done"]])
 
+    def before_subscriptions(self):
+        """What the live site has saved: the agreement and policy of 2026-12-27, with a line of the owner's own."""
+        self.finish_setup()
+        agreement = "我自己的开头。\n" + chat_terms.AGREEMENT.replace(chat_terms.PAYING, chat_terms.FEE_PAYING).replace(chat_terms.ACCOUNTS, chat_terms.NO_ACCOUNTS)
+        privacy = chat_terms.PRIVACY.replace(chat_terms.ACCOUNT_KEPT, "")
+        self.execute("UPDATE chat_terms SET content_json=json_set(content_json,'$.agreement',?,'$.privacy',?,'$.keep_order',?)", (agreement, privacy, chat_terms.OLD_KEEP_ORDER))
+        return agreement, privacy
+
+    def test_the_new_words_wait_in_the_form_and_change_nothing_before_they_are_saved(self):
+        agreement, privacy = self.before_subscriptions()
+        version = self.version()
+        self.start_app(self.settings)
+        self.csrf = self.login()
+        self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
+        shown = lambda: self.call("POST", "/api/companion/enter?slug=alpha-collection").json()["terms"]
+        self.assertEqual((shown()["agreement"], shown()["privacy"], self.version()), (agreement, privacy, version))
+        offered = self.terms()
+        self.assertTrue(offered["agreement"].startswith("我自己的开头。"))
+        self.assertIn("不会自动续费，到期后停止", offered["agreement"])
+        self.assertNotIn("没有账号。", offered["agreement"])
+        self.assertIn("和账号关联", offered["privacy"])
+        self.assertIn("订阅", " ".join(self.companion()["advice"]))
+        self.assertEqual(self.call("PUT", "/api/companion/terms", offered).status_code, 200)
+        self.assertGreater(self.version(), version)          # fans agree to the new one
+        self.assertNotIn("开放账号或改为订阅之前", " ".join(self.companion()["advice"]))
+
+    def test_a_reminder_that_nobody_agrees_to_is_put_right_by_itself(self):
+        self.before_subscriptions()
+        version = self.version()
+        self.assertNotIn("本站没有账号", self.terms()["keep_order"])
+        self.assertEqual(self.version(), version)
+        self.save(keep_order="我自己写的提醒，本站没有账号")
+        self.assertIn("我自己写的提醒", self.terms()["keep_order"])
+        self.assertIn("提醒保存订单号", " ".join(self.companion()["advice"]))
+
+    def test_an_agreement_in_the_owners_own_words_is_only_pointed_out(self):
+        self.finish_setup()
+        self.save(agreement="自己写的协议，本站没有账号")
+        self.assertEqual(self.terms()["agreement"], "自己写的协议，本站没有账号")
+        advice = " ".join(self.companion()["advice"])
+        for words in ("没有账号", "订阅"):
+            self.assertIn(words, advice)
+
     def test_a_phrase_is_found_wherever_a_fan_can_read_it(self):
         self.save_persona("beta-collection")
         self.save()

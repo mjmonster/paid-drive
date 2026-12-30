@@ -24,10 +24,10 @@ window.PDSubscribe = (() => {
   const parked = () => store(s => s.getItem(KEY)), unpark = () => store(s => s.removeItem(KEY));
 
   /** `ask(path, body)` posts and answers JSON. `tab` was opened inside the click, or is null. The order, paid or not. */
-  async function buy(planId, ask, tab) {
+  async function buy(planId, slug, ask, tab) {
     let order;
     try {
-      order = await ask('/api/subscriptions', {plan_id: planId});
+      order = await ask('/api/subscriptions', {plan_id: planId, slug});
       if (order.status !== 'paid') { store(s => s.setItem(KEY, order.id)); cashier(order, tab); } else tab?.close();
     } catch (error) { tab?.close(); throw error; }
     return order;

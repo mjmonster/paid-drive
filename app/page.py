@@ -114,7 +114,7 @@ def seed(collection) -> dict:
         "peers": dict(PEERS_DEFAULT),
         "subscribe": dict(SUBSCRIBE_DEFAULT),
         "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
-                  "desc": "付款后可反复查看和下载，无需注册。", "line": "", "price_note": "一次付清",
+                  "desc": "付款后可反复查看和下载。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
                   "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
         "feed": {"title": "最新动态", "note": "", "lock_button": "解锁查看"},
@@ -389,10 +389,13 @@ def media_kinds(con, collection_id) -> dict:
 
 
 def payer_count(con, collection_id, mode) -> int:
-    # Distinct buyers: someone who bought content and later WeChat counts once.
-    return con.execute("SELECT COUNT(DISTINCT o.session_id) FROM purchases p JOIN orders o ON o.id=p.order_id "
-                       "WHERE p.collection_id=? AND o.mode=? AND o.status='paid' AND p.revoked_at IS NULL",
-                       (collection_id, mode)).fetchone()[0]
+    # Distinct people: someone who bought content and later WeChat, or subscribed as well, counts once. A subscription
+    # counts on every page whose posts it opens, and like a purchase it still counts when it is over.
+    return con.execute("SELECT COUNT(*) FROM (SELECT COALESCE(up.user_id,o.user_id,o.session_id) FROM purchases p JOIN orders o ON o.id=p.order_id LEFT JOIN user_purchases up ON up.purchase_id=p.id "
+                       "WHERE p.collection_id=? AND o.mode=? AND o.status='paid' AND p.revoked_at IS NULL "
+                       "UNION SELECT s.user_id FROM subscriptions s WHERE (s.creator_id IS NULL OR s.creator_id=?) AND s.mode=? AND s.status='paid' AND s.revoked_at IS NULL "
+                       "AND EXISTS (SELECT 1 FROM json_each(s.features_json) WHERE value='posts'))",
+                       (collection_id, mode, collection_id, mode)).fetchone()[0]
 
 
 IMAGE_SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),

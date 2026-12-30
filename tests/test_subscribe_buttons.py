@@ -54,7 +54,7 @@ class HerPageTests(SwitchHarness):
         got = self.page("await b.click('action', {action: 'choose-plan', id: data.plan}); const first = sheet(); await waits.at(-1)(); await b.settle(); return {first, tab: opened[0].location.href, sent: b.calls.find(c => c.key === 'POST /api/subscriptions').body, last: sheet(), parked: b.store.get('paiddrive.pendingSubscription') ?? null};",
                         self.subscriber(), plan=plan, confirmed=True)
         self.assertIn("等待付款", got["first"])
-        self.assertEqual((got["tab"], got["sent"], got["parked"]), (self.ORDER["pay_url"], {"plan_id": plan}, None))
+        self.assertEqual((got["tab"], got["sent"], got["parked"]), (self.ORDER["pay_url"], {"plan_id": plan, "slug": "alpha-collection"}, None))
         self.assertIn("订阅成功", got["last"])
         self.assertIn("&lt;会员&gt;", got["last"])
 
