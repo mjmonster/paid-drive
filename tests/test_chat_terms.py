@@ -53,7 +53,7 @@ class ChatTermsTests(LookHarness):
     def test_every_word_about_paying_age_and_safety_can_be_changed_and_reaches_the_chat(self):
         words = {"pack_fine": "单次付款", "pay_scope": "仅限{名字}", "pay_once": "付一次", "pay_help": "七天内可申请退款", "pay_after": "去支付宝付款", "keep_order": "请保存订单号",
                  "none_left": "没有了", "clear_warning": "清空就没了", "underage": "未成年人不能使用", "rest": "休息一下", "crisis_title": "你还好吗", "crisis_text": "请联系家人", "crisis_fine": "随时可以拨打",
-                 "label": "人工智能，不是本人", "choose_label": "全部是 AI", "memory_note": "可以删除", "consent": "继续即同意"}
+                 "label": "人工智能，不是本人", "choose_label": "全部是 AI", "memory_note": "可以删除", "read_first": "先看看", "notice_link": "AI 须知"}
         self.assertEqual(self.save(**words).status_code, 200)
         self.finish_setup()
         self.call("PUT", "/api/companion/stage?slug=alpha-collection", {"stage": "preview"})
@@ -66,6 +66,13 @@ class ChatTermsTests(LookHarness):
                 refused = self.save(**{name: "本人在线"})
                 self.assertEqual(refused.status_code, 422)
                 self.assertIn("AI", refused.json()["detail"])
+
+    def test_the_button_says_that_it_agrees_and_the_link_to_the_notice_says_ai(self):
+        for name, text, needed in (("enter", "我已满 18 周岁，进入聊天", "同意"), ("notice_link", "更多说明", "AI")):
+            with self.subTest(name=name):
+                refused = self.save(**{name: text})
+                self.assertEqual(refused.status_code, 422)
+                self.assertIn(needed, refused.json()["detail"])
 
     def version(self):
         return self.rows("SELECT updated_at FROM chat_terms")[0]["updated_at"]
@@ -148,6 +155,22 @@ class ChatTermsTests(LookHarness):
         self.start_app(self.settings)
         self.csrf = self.login()
         self.assertEqual(version(), after)   # once, not at every start
+
+    def test_a_new_release_makes_a_saved_button_that_only_said_18_say_that_it_agrees(self):
+        self.finish_setup()
+        self.save(leave="我不到 18 岁")
+        self.execute("UPDATE chat_terms SET content_json=json_set(content_json,'$.enter','我已满 18 周岁，进入聊天','$.consent','点按钮表示同意')")
+        before = self.version()
+        for _ in range(2):   # once, not at every start
+            self.start_app(self.settings)
+            self.csrf = self.login()
+            terms = self.terms()
+            self.assertEqual((terms["enter"], terms["leave"]), ("同意协议且年满 18 周岁", "我不到 18 岁"))
+            self.assertNotIn("consent", terms)
+        self.assertGreater(self.version(), before)   # fans agree to what the button now says
+        kept = self.rows("SELECT content_json FROM chat_terms_versions ORDER BY version DESC")
+        self.assertIn("同意协议且年满 18 周岁", kept[0]["content_json"])
+        self.assertEqual(self.save().status_code, 200)
 
     def test_a_new_release_confirms_nothing_the_admin_never_confirmed(self):
         self.start_app(self.settings)

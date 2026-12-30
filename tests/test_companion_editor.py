@@ -86,6 +86,13 @@ class EditorTests(LookHarness):
         self.assertEqual(result["toasts"], [["第一条必须写明对方是 AI。", True]])
         self.assertIn("和你聊天的是她", result["html"])
 
+    def test_the_ai_notice_is_shown_as_the_page_behind_its_link(self):
+        shown = self.editor("E.show('texts'); return {form: root.innerHTML, phone: b.find('#lkScreen').innerHTML};", part="texts")
+        self.assertNotIn("texts.button", shown["form"])
+        self.assertIn("18+", shown["form"])
+        self.assertIn("她看不到你们的聊天", shown["phone"])
+        self.assertNotIn("先不聊了", shown["phone"])
+
     def test_the_usual_settings_come_back_for_the_open_part_only(self):
         look = self.editor("""
           await input('box.title', '改了'); await input('background.dim', '60', 'range');

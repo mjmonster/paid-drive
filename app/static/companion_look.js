@@ -112,11 +112,15 @@ window.PDLook = (() => {
   const conditions = ({kind, replies, price_cents}, name, words) => `<p>${kind === 'unlock' ? `含 ${replies} 条回复。` : ''}${esc(words.pay_scope.replaceAll('{名字}', name))}</p>
       <div class="ap-price"><b><small>¥</small>${yuan(price_cents)}</b><span>${esc(words.pay_once)}<br><strong>${esc(words.pay_help)}</strong></span></div>`;
 
-  /** The 18+ notice in front of the chat, and what someone under 18 sees instead of it. */
+  /** What the AI notice says, one point per line. A line about free messages is left out where there are none. */
+  const points = ({lines}, free) => `<ul class="ap-lines">${lines.filter(line => free || !line.includes('{免费条数}')).map(line => `<li>${words(line, free)}</li>`).join('')}</ul>`;
+  /** The one notice in front of the chat: 18+, with the AI notice and the agreements behind links above the
+   * button that agrees to all of it. And what someone under 18 sees instead of it. */
   const mark = '<p class="ac-18" aria-hidden="true">18<i>+</i></p>';
   const question = t => `<div class="ac-card">${mark}<h2>${esc(t.title)}</h2><p>${esc(t.text)}</p>
+    <div class="ac-read"><span>${esc(t.read_first)}</span><p>${[['notice', t.notice_link], ['agreement', '服务协议'], ['privacy', '隐私政策']].map(([what, name]) => `<button type="button" data-do="${what}">《${esc(name)}》</button>`).join('')}</p></div>
     <button class="ac-main" type="button" data-do="adult">${esc(t.enter)}</button><button class="ac-line" type="button" data-do="minor">${esc(t.leave)}</button></div>`;
   const farewell = t => `<div class="ac-card">${mark}<h2>${esc(t.farewell)}</h2><button class="ac-line" type="button" data-do="minor">返回主页</button></div>`;
 
-  return {offer, conditions, aim, card, chooser, detail, price, question, farewell, icon, picture, paint, box, place, face, words, style};
+  return {points, offer, conditions, aim, card, chooser, detail, price, question, farewell, icon, picture, paint, box, place, face, words, style};
 })();

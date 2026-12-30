@@ -19,7 +19,8 @@ GRADIENTS = {"night": ("夜蓝", "#1b1d26", "#3a4260"), "dusk": ("暮粉", "#7a4
 FREE = "{免费条数}"   # replaced by the number of free messages before unlocking, where the admin allows any
 # Usual texts that are not used any more: free replies, and no refunds. Saved as they stood, they are read as today's.
 RETIRED = {f"先免费聊 {FREE} 条，之后可以购买回复。": "聊天需要先解锁。付款遇到问题，可以联系客服。", "聊天需要先解锁。解锁费和回复套餐付款后不退款。": "聊天需要先解锁。付款遇到问题，可以联系客服。", f"先免费聊 {FREE} 条": "和她的 AI 分身聊聊天",
-           "免费体验已经用完。想继续聊的话，可以购买回复：": "回复用完了。想继续和她聊，可以买回复：", "单独收费，可试聊": "单独收费，和微信分开"}
+           "免费体验已经用完。想继续聊的话，可以购买回复：": "回复用完了。想继续和她聊，可以买回复：", "单独收费，可试聊": "单独收费，和微信分开",
+           "开始之前": "AI 聊天说明"}   # a page of its own until 2026-12-30, now behind a link in the 18+ notice
 
 NAME = "{名字}"            # replaced by her name
 
@@ -47,14 +48,13 @@ class Background(Part):
 
 
 class Texts(Part):
-    title: words(20) = "开始之前"
+    title: words(20) = "AI 聊天说明"
     lines: Annotated[list[words(200)], Field(min_length=5, max_length=5)] = [
         "和你聊天的是 AI，不是她本人，她看不到你们的聊天。",
         "她的回复由 AI 生成，仅供娱乐，可能不准确，不能代替医生、律师等专业意见。",
         "请文明聊天，遵守法律法规。不要聊色情、赌博、毒品、暴力、诈骗等违法内容，违规会停止服务。",
         "聊天需要先解锁。付款遇到问题，可以联系客服。",
         "聊天会保存，并发给 AI 模型服务商处理。你可以随时复制或清空。"]
-    button: words(16) = "同意并开始"
     placeholder: words(20) = "说点什么…"
     about: words(500) = f"她是 AI，不是{NAME}本人。\n回复由人工智能生成，可能不准确。\n她会记得你说过的一些事，你可以随时在菜单里查看或删除。"
     ended: words(80) = "回复用完了。想继续和她聊，可以买回复："
@@ -106,7 +106,7 @@ def clean(look: Look, page, media_ids) -> dict:
         raise ValueError("第三条必须提醒遵守法律。")
     if not re.search(r"AI|人工智能", texts.about, re.I):
         raise ValueError("「关于 AI 分身」必须写明她是 AI。")
-    check_words([texts.title, texts.about, *texts.lines, texts.button, texts.placeholder, texts.ended, box.title, box.text, box.paid_text], page)
+    check_words([texts.title, texts.about, *texts.lines, texts.placeholder, texts.ended, box.title, box.text, box.paid_text], page)
     return look.model_dump()
 
 
@@ -114,9 +114,9 @@ def load(con, creator_id) -> dict:
     """As saved; anything added since then, or never set, has its usual value."""
     row = con.execute("SELECT look_json FROM personas WHERE creator_id=?", (creator_id,)).fetchone()
     saved = json.loads(row["look_json"]) if row else {}
-    look = {part: {**usual, **saved.get(part, {})} for part, usual in Look().model_dump().items()}
+    look = {part: {name: saved.get(part, {}).get(name, value) for name, value in usual.items()} for part, usual in Look().model_dump().items()}
     today = lambda text: RETIRED.get(text, text)
-    look["texts"].update(ended=today(look["texts"]["ended"]), lines=[today(line) for line in look["texts"]["lines"]])
+    look["texts"].update(title=today(look["texts"]["title"]), ended=today(look["texts"]["ended"]), lines=[today(line) for line in look["texts"]["lines"]])
     look["box"].update(text=today(look["box"]["text"]), paid_text=today(look["box"]["paid_text"]))
     return look
 

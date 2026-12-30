@@ -22,10 +22,10 @@ def _hers(con, creator_id, page):
     look, intro = looks.load(con, creator_id), intros.load(con, creator_id, page)
     texts, box = look["texts"], look["box"]
     yield "开场白", "talk", "opening", companion.opening(persona, page)
-    yield "聊天文字：开始之前的标题", "texts", "texts.title", texts["title"]
+    yield "聊天文字：AI 聊天说明的标题", "texts", "texts.title", texts["title"]
     for n, line in enumerate(texts["lines"]):
         yield f"聊天文字：第{'一二三四五'[n]}条", "texts", f"texts.lines.{n}", line
-    for name, label in (("button", "按钮"), ("placeholder", "输入框里的提示"), ("ended", "回复用完时"), ("about", "关于 AI 分身")):
+    for name, label in (("placeholder", "输入框里的提示"), ("ended", "回复用完时"), ("about", "关于 AI 分身")):
         yield f"聊天文字：{label}", "texts", "texts." + name, texts[name]
     for name, label in (("title", "标题"), ("text", "说明"), ("paid_text", "已付款的人看到的说明")):
         yield f"主页小方框：{label}", "box", "box." + name, box[name]

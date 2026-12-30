@@ -50,6 +50,13 @@ class FunnelTests(ChooseHarness):
         self.assertEqual([steps[k] for k in ("seen", "opened", "viewed", "agreed", "unlocked")], [1] * 5)
         self.assertEqual(self.report()["chooser"]["saw"], 0)
 
+    def test_the_notice_comes_before_her_page_and_days_from_before_that_add_up_too(self):
+        self.did(self.alpha, "seen", "opened", "viewed")   # until 2026-12-30 consent was asked for only after 「解锁」
+        steps = self.report()["steps"]
+        self.assertEqual([s["id"] for s in steps][:5], ["seen", "opened", "agreed", "viewed", "unlocked"])
+        self.assertIn("18+", steps[2]["label"])
+        self.assertEqual([s["people"] for s in steps][:5], [1, 1, 1, 1, 0])
+
     def test_income_is_split_into_fees_and_packs(self):
         self.unlock(self.alpha, "a")
         self.call("POST", f"/api/companion/fans/{self.alpha}/orders", {"id": "b" * 32, "replies": 100, "price_cents": 1000})

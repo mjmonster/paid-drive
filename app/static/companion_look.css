@@ -91,6 +91,9 @@
 .ac-18 i{font-style:normal;font-size:28px;color:#c2410c}
 .ac-card h2{font-size:20px;line-height:30px;text-wrap:balance;overflow-wrap:anywhere}
 .ac-card h2+p{margin-bottom:10px;font-size:14.5px;line-height:23px;color:#3d434d;white-space:pre-line;overflow-wrap:anywhere}
+.ac-read{margin-bottom:2px;font-size:13px;line-height:20px;color:var(--sub-deep)}
+.ac-read p{display:flex;flex-wrap:wrap;justify-content:center}
+.ac-read button{min-height:44px;padding:0;font-size:13px;color:#a8380a;text-decoration:underline;text-underline-offset:3px}
 .ac-line{width:100%;min-height:48px;border:1.5px solid #9aa0aa;border-radius:14px;padding:0 14px;background:#fff;color:#14161a;font-size:15.5px;line-height:22px;font-weight:600;cursor:pointer}
 .ap-sheet .ap-paper{white-space:pre-line;overflow-wrap:anywhere}
 .ap-fine button{font:inherit;color:#a8380a;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 2px}
