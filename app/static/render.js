@@ -59,7 +59,7 @@ window.PDPage = (() => {
     // The editor shows the before-payment button; its after-payment label sits in the side-button card.
     const unlockBtn = ctx.wechat && !ctx.editing
       ? `<button class="btn btn-green" type="button" data-action="contact">${check}${esc(p.paid_label || '联系方式')}</button>`
-      : !sells(v, ctx) ? '' : `<${btn(ctx)} class="btn btn-green" type="button" data-action="purchase" data-tier="wechat">${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
+      : !buyWechat(v, ctx) ? '' : `<${btn(ctx)} class="btn btn-green" type="button" ${buyWechat(v, ctx)}>${lock}${text('span', '', 'profile.unlock_label', p.unlock_label, {placeholder: '按钮文字'})}</${btn(ctx)}>`;
     const icon = side.icon ? `<img class="btn-icon" src="${esc(sized(ctx.mediaUrl(side.icon), 'thumb'))}" alt="" decoding="async">` : image;
     const sideBtn = show(ctx, side.label)
       ? `<${btn(ctx)} class="btn btn-dark" type="button" data-action="side-image">${icon}${text('span', '', 'profile.side_button.label', side.label, {placeholder: '按钮文字'})}</${btn(ctx)}>` : '';
@@ -81,7 +81,7 @@ window.PDPage = (() => {
   function highlights(v, ctx) {
     const items = v.profile.highlights || [], on = v.profile.highlights_on !== false;
     if (!items.length && !ctx.editing) return '';
-    const action = ctx.editing ? '' : ctx.wechat ? 'data-action="contact"' : sells(v, ctx) ? 'data-action="purchase" data-tier="wechat"' : '';
+    const action = ctx.editing ? '' : ctx.wechat ? 'data-action="contact"' : buyWechat(v, ctx);
     // The editor draws every badge, blank ones too: data-field positions must match the saved list.
     const tag = action ? 'button' : 'div';
     const badges = items.map((h, i) => `<${tag} class="hl" ${action && `type="button" ${action}`}>
@@ -120,6 +120,9 @@ window.PDPage = (() => {
   const subscribing = (v, ctx) => !ctx.editing && Boolean(v.subscribe?.on);
   const sellsPosts = (v, ctx) => sells(v, ctx) && (!subscribing(v, ctx) || v.subscribe.plans.length > 0);
   const buyPosts = (v, ctx) => subscribing(v, ctx) ? 'data-action="subscribe"' : `data-action="purchase" data-tier="${contentTier(v)}"`;
+  // The way to her WeChat: by itself, in the plans that include it, or, sold nowhere, none.
+  const buyWechat = (v, ctx) => !sells(v, ctx) ? '' : !subscribing(v, ctx) || v.subscribe.wechat_alone ? 'data-action="purchase" data-tier="wechat"'
+    : v.subscribe.plans.some(p => p.features.includes('wechat')) ? 'data-action="subscribe"' : '';
   const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
   const salePrice = v => v.content_price_cents || v.price_cents;
   // Editor: the price shown is the one edited (level 1 may be cleared = not offered).
@@ -140,7 +143,7 @@ window.PDPage = (() => {
   function subscribeWords(v) {
     const line = (name, label) => `<p class="fine">${label}：${text('span', 'inline-edit', 'subscribe.' + name, v.subscribe[name], {placeholder: label})}</p>`;
     return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">订阅的文字（${v.subscribe.on ? '正在使用' : '还没有启用'}）</span>
-      <p class="fine">在「订阅」里打开后，上面的价格卡、上锁动态和 AI 聊天都换成这些文字。头像旁的绿色按钮只卖微信，请检查它和「付款弹窗」的文字。</p>
+      <p class="fine">在「订阅」里打开后，上面的价格卡、上锁动态和 AI 聊天都换成这些文字。头像旁的绿色按钮只卖微信，请检查它和「付款弹窗」的文字；在「订阅」里关闭单独卖微信后，它改为打开包含微信的套餐。</p>
       ${line('eyebrow', '价格卡小标签')}${line('title', '价格卡标题')}${line('text', '价格卡说明')}${line('button', '价格卡按钮')}${line('lock_button', '上锁动态按钮')}
       ${line('sheet_title', '套餐弹窗标题')}${line('sheet_text', '套餐弹窗说明')}${line('done', '付款成功标题')}${line('chat_text', 'AI 聊天说明')}${line('chat_button', 'AI 聊天按钮')}
     </div></section>`;

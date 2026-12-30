@@ -17,6 +17,7 @@ window.PDSubscribe = (() => {
   const list = ({plans, mine}, attribute) => `${mine.length ? `<p class="sub-mine">${mine.map(sub => `已订阅「${esc(sub.name)}」，到 ${day(sub.expires_at)}`).join('<br>')}</p>` : ''}
     <div class="sub-plans">${plans.map(plan => `<article class="sub-plan">${plan.badge ? `<em>${esc(plan.badge)}</em>` : ''}
       <h4>${esc(plan.name)}</h4><p class="sub-price"><b><i>¥</i>${esc(yuan(plan.price_cents))}</b>${plan.original_cents ? `<s>¥${esc(yuan(plan.original_cents))}</s>` : ''}<span>${plan.days} 天 · ${plan.creator_id ? '只限她' : '全部UP主'}</span></p>
+      <p class="sub-has">包含：${plan.includes.map(esc).join(' · ')}</p>
       ${plan.note ? `<p>${esc(plan.note)}</p>` : ''}${effect(plan, mine) ? `<p class="sub-effect">${effect(plan, mine)}</p>` : ''}
       <button class="btn btn-primary btn-block" type="button" ${attribute}="choose-plan" data-id="${esc(plan.id)}">${esc(plan.button)}</button></article>`).join('')}</div>`;
 

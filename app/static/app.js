@@ -347,7 +347,7 @@
     if (state.thanked === order.id) return;
     Object.assign(state, {thanked: order.id, subscription: null});
     await loadCollection({quiet: true});
-    openModal('success', shell({title: state.data.page.subscribe.done, lead: `${order.name}，到 ${PLANS.day(order.expires_at)}`, body: `${receipt('订单号', order.reference)}
+    openModal('success', shell({title: state.data.page.subscribe.done, lead: `${order.name}，到 ${PLANS.day(order.expires_at)}`, body: `${wechat() ? contactBlock() : ''}${receipt('订单号', order.reference)}
       <p class="fine">${esc(state.data.account.kept)}</p><div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="close">开始看</button></div>`}));
   }
   async function checkSubscription(id = state.subscription?.id, quiet = false) {

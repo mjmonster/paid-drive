@@ -19,7 +19,7 @@ from .payments import new_reference
 
 DAY = 86400
 # What a plan can open. A new feature of the site is one line here, and then a tick box on every plan.
-FEATURES = {"posts": "付费动态", "companion": "AI 聊天"}
+FEATURES = {"posts": "付费动态", "companion": "AI 聊天", "wechat": "微信"}
 
 
 def _words(longest, shortest=0):
@@ -52,15 +52,22 @@ class Plan(BaseModel):
 
 
 # What the admin's form starts from: never an empty page. The prices are only a start.
-TEMPLATES = [Plan(name="内容会员", creator_id=None, days=30, price_cents=1990, features=["posts"], note="看全部付费动态").model_dump(),
-             Plan(name="内容 + AI 会员", creator_id=None, days=30, price_cents=2990, features=["posts", "companion"], daily_replies=50, badge="推荐", note="看全部付费动态，每天和 AI 聊 50 条").model_dump()]
+TEMPLATES = [Plan(name="内容会员", creator_id=None, days=30, price_cents=1990, features=["posts"], ).model_dump(),
+             Plan(name="内容 + AI 会员", creator_id=None, days=30, price_cents=2990, features=["posts", "companion"], daily_replies=50, badge="推荐").model_dump(),
+             Plan(name="微信会员", creator_id=None, days=30, price_cents=1990, features=["wechat"]).model_dump()]
 
 
 # ---- plans --------------------------------------------------------------------------
 
+def _includes(features, daily_replies) -> list:
+    """In words, for the customer. The agreements leave it to the payment page to say, so it always does."""
+    return [FEATURES[name] + (f"，每天 {daily_replies} 条" if name == "companion" else "") for name in features if name in FEATURES]
+
+
 def _plan(row) -> dict:
     return {**{key: row[key] for key in ("id", "name", "creator_id", "days", "price_cents", "original_cents", "daily_replies", "badge", "note", "button")},
-            "features": json.loads(row["features_json"]), "on_sale": bool(row["on_sale"])}
+            "features": json.loads(row["features_json"]), "on_sale": bool(row["on_sale"]),
+            "includes": _includes(json.loads(row["features_json"]), row["daily_replies"])}
 
 
 def plans(con) -> list:
@@ -98,8 +105,19 @@ def switch_page(con, creator_id, on) -> bool:
     return con.execute("UPDATE creators SET subscribing=? WHERE id=?", (on, creator_id)).rowcount > 0
 
 
-def switched(con) -> set:
-    return {r["id"] for r in con.execute("SELECT id FROM creators WHERE subscribing=1")}
+def wechat_alone(con, creator_id) -> bool:
+    """While her page sells by subscription: whether her WeChat is also sold by itself, beside the plans that may include it."""
+    row = con.execute("SELECT wechat_alone FROM creators WHERE id=?", (creator_id,)).fetchone()
+    return bool(row and row["wechat_alone"])
+
+
+def switch_wechat(con, creator_id, on) -> bool:
+    return con.execute("UPDATE creators SET wechat_alone=? WHERE id=?", (on, creator_id)).rowcount > 0
+
+
+def switches(con) -> dict:
+    """{uploader: (sells by subscription, WeChat by itself)}, as the admin set them."""
+    return {r["id"]: (bool(r["subscribing"]), bool(r["wechat_alone"])) for r in con.execute("SELECT id,subscribing,wechat_alone FROM creators")}
 
 
 def brief(sub) -> dict:
@@ -110,8 +128,8 @@ def brief(sub) -> dict:
 def offered(con, mode, user_id, creator_id) -> dict:
     """What her page shows about subscriptions, beside its words (app/page.py)."""
     if not subscribing(con, creator_id):
-        return {"on": False, "plans": [], "mine": []}
-    return {"on": True, "plans": on_sale(con, creator_id), "mine": [brief(s) for s in of_user(con, mode, user_id) if s["creator_id"] in (None, creator_id)] if user_id else []}
+        return {"on": False, "wechat_alone": True, "plans": [], "mine": []}
+    return {"on": True, "wechat_alone": wechat_alone(con, creator_id), "plans": on_sale(con, creator_id), "mine": [brief(s) for s in of_user(con, mode, user_id) if s["creator_id"] in (None, creator_id)] if user_id else []}
 
 
 _COLUMNS = ("name", "creator_id", "days", "price_cents", "original_cents", "features_json", "daily_replies", "badge", "note", "button")

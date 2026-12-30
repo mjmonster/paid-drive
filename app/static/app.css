@@ -341,3 +341,4 @@ dialog#modal.lightbox{align-items:center}
 .sub-plan .sub-price{display:flex;align-items:baseline;gap:8px;color:var(--sub)}
 .sub-price b{font-size:24px;line-height:1.2;color:var(--ink)}.sub-price i{font-size:13px;font-style:normal}
 .sub-plan .sub-effect{color:var(--warm);font-size:12.5px}
+.sub-plan .sub-has{color:var(--ink);font-weight:500}

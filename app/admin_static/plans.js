@@ -26,9 +26,10 @@ window.PDPlans = (() => {
 
   function pagesList() {
     el('plPages').innerHTML = `<h2 class="stats-title">改为订阅的主页</h2>
-      <p class="stats-note">打开后，这个主页的付费动态只能订阅，绿色按钮只卖微信（不含动态）；有包含 AI 聊天的套餐时，她的 AI 聊天也改为订阅。以前买过的人不受影响。关闭就恢复原来的卖法。按钮文字在「编辑」页的「订阅的文字」里改。</p>
-      <table class="stats-table"><thead><tr>${['主页', '在售套餐', '卖法', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${s.data.creators.map(c => `<tr><th scope="row"><a href="/c/${encodeURIComponent(c.slug)}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></th>
+      <p class="stats-note">打开后，这个主页的付费动态只能订阅，绿色按钮只卖微信（不含动态），可以用「单独卖微信」关掉，关掉后微信只能随套餐得到；有包含 AI 聊天的套餐时，她的 AI 聊天也改为订阅。以前买过的人不受影响。关闭就恢复原来的卖法。按钮文字在「编辑」页的「订阅的文字」里改。</p>
+      <table class="stats-table"><thead><tr>${['主页', '在售套餐', '卖法', '单独卖微信', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${s.data.creators.map(c => `<tr><th scope="row"><a href="/c/${encodeURIComponent(c.slug)}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></th>
         <td>${c.offers || (c.subscribing ? '<span class="us-warn">没有，顾客买不到动态</span>' : 0)}</td><td><span class="cr-status${c.subscribing ? ' active' : ''}">${c.subscribing ? '订阅' : '一次付清'}</span></td>
+        <td class="cr-tools">${!c.subscribing ? '—' : `<span class="cr-status${c.wechat_alone ? ' active' : ''}">${c.wechat_alone ? '开' : '关'}</span> ${c.wechat_alone ? tool('wechat-off', '关闭', c.id) : tool('wechat-on', '打开', c.id, 'go')}`}</td>
         <td class="cr-tools">${c.subscribing ? tool('once', '恢复一次付清', c.id) : tool('subscribe', '改为订阅', c.id, 'go')}</td></tr>`).join('')}</tbody></table>`;
   }
 
@@ -57,7 +58,7 @@ window.PDPlans = (() => {
       ${number('时长（天）', 'days', p.days, 'min="1" max="3660" step="1"')}
       ${number('价格（元）', 'price', money(p.price_cents), 'min="0.01" step="0.01"')}
       ${number('原价（元）', 'original', money(p.original_cents), 'min="0.01" step="0.01"', '可留空。会划掉，显示在价格旁边')}
-      <fieldset><legend>包含</legend>${Object.entries(s.data.features).map(([name, label]) => `<label class="acct-tick"><input type="checkbox" name="feature:${esc(name)}"${p.features.includes(name) ? ' checked' : ''}><span>${esc(label)}</span></label>`).join('')}</fieldset>
+      <fieldset><legend>包含</legend><p class="stats-note">勾选「微信」时，订阅期间能看到联系方式，到期后不再显示，但已经加上的好友不会自动删除。适用「全部UP主」的套餐会打开所有UP主的微信。</p>${Object.entries(s.data.features).map(([name, label]) => `<label class="acct-tick"><input type="checkbox" name="feature:${esc(name)}"${p.features.includes(name) ? ' checked' : ''}><span>${esc(label)}</span></label>`).join('')}</fieldset>
       ${number('AI 聊天每天的回复条数', 'daily_replies', p.daily_replies, 'min="0" max="1000" step="1"', '北京时间每天 0 点重新计算，用不完不累计。「全部UP主」的套餐，所有UP主共用这个条数')}
       ${text('角标', 'badge', p.badge, 12, '可留空，例如：推荐')}${text('说明', 'note', p.note, 120, '可留空')}${text('按钮文字', 'button', p.button, 16)}
       <p class="lk-save"><button class="btn btn-primary" type="submit">保存</button><button class="btn btn-ghost" type="button" data-pl="close" data-id="">取消</button></p></form>`;
@@ -102,10 +103,16 @@ window.PDPlans = (() => {
   }
   const revoke = async (id, on) => { await changed(`/api/subscriptions/orders/${encodeURIComponent(id)}/revoked`, 'PUT', {on}, on ? '已停止。' : '已恢复。'); s.found = await search(); };
   const page = (id, on) => changed('/api/subscriptions/pages/' + encodeURIComponent(id), 'PUT', {on}, on ? '已改为订阅，主页马上生效。' : '已恢复一次付清。');
-  const ARMED = {subscribe: '这个主页会马上改为订阅。再点一次确认。', once: '这个主页会马上恢复一次付清。再点一次确认。', delete: '删除后不能恢复。再点一次确认。', revoke: '这位用户会立刻失去这个套餐的权限。再点一次确认。'};
+  const wechat = (id, on) => changed(`/api/subscriptions/pages/${encodeURIComponent(id)}/wechat`, 'PUT', {on}, on ? '已打开，绿色按钮单独卖微信。' : '已关闭，微信只能随套餐得到。');
+  const ARMED = {'wechat-off': '关闭后，微信只能随套餐得到；没有包含微信的套餐时，绿色按钮不显示。再点一次确认。', subscribe: '这个主页会马上改为订阅。再点一次确认。', once: '这个主页会马上恢复一次付清。再点一次确认。', delete: '删除后不能恢复。再点一次确认。', revoke: '这位用户会立刻失去这个套餐的权限。再点一次确认。'};
   const DO = {
+    'wechat-on': id => wechat(id, true), 'wechat-off': id => wechat(id, false),
     subscribe: id => page(id, true), once: id => page(id, false),
-    new: id => start('', s.data.templates[Number(id)]), edit: id => start(id, find(id)), copy: id => start('', find(id)), close: () => { s.editing = null; edit(); },
+    new(id) {   // one with WeChat starts with one uploader: for all, it would open everyone's
+      const template = s.data.templates[Number(id)];
+      start('', template.features.includes('wechat') ? {...template, creator_id: s.data.creators[0]?.id ?? null} : template);
+    },
+    edit: id => start(id, find(id)), copy: id => start('', find(id)), close: () => { s.editing = null; edit(); },
     up: id => move(id, -1), down: id => move(id, 1),
     on: id => changed(path(id) + '/sale', 'PUT', {on: true}, '已上架。'), off: id => changed(path(id) + '/sale', 'PUT', {on: false}, '已下架。已经订阅的人不受影响。'),
     delete: id => changed(path(id), 'DELETE', undefined, '已删除。'), revoke: id => revoke(id, true), restore: id => revoke(id, false),

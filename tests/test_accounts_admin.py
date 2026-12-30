@@ -150,7 +150,7 @@ class WordsTests(AdminHarness):
 
     def test_the_account_agreement_says_how_the_site_sells_and_what_it_keeps(self):
         text = self.phone().state()["agreement"]["text"]
-        for words in ("不会自动续费", "到期后停止", "不折算差价", "微信不包含在订阅里", "IP 地址", "Cookie", "联系客服"):
+        for words in ("不会自动续费", "到期后停止", "不折算差价", "以付款页面写明的为准", "IP 地址", "Cookie", "联系客服"):
             self.assertIn(words, text)
 
     def test_pages_that_promise_no_registration_are_pointed_out(self):

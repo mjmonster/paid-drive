@@ -114,7 +114,7 @@ class PhonePageTests(unittest.TestCase):
                 self.assertEqual("明天会有新的" in packs, left == 0)
 
     SUBSCRIBE = {"chat_text": "每天<都>能聊", "chat_button": "订阅后聊天", "sheet_title": "选套餐", "sheet_text": "不自动续费", "done": "订阅成功", "mine": [],
-                 "plans": [{"id": "p1", "name": "AI 会员", "creator_id": None, "days": 30, "price_cents": 2990, "original_cents": None, "features": ["posts", "companion"], "daily_replies": 50, "badge": "", "note": "", "button": "订阅"}]}
+                 "plans": [{"id": "p1", "name": "AI 会员", "creator_id": None, "days": 30, "price_cents": 2990, "original_cents": None, "features": ["posts", "companion"], "daily_replies": 50, "includes": ["付费动态", "AI 聊天，每天 50 条"], "badge": "", "note": "", "button": "订阅"}]}
 
     def test_with_subscriptions_her_introduction_offers_the_plans_and_no_fee(self):
         got = self.page("""const ORDERED = {id: 's1', reference: '77', status: 'pending', name: 'AI 会员', amount_cents: 2990, expires_at: 1800000000, pay_url: 'https://pay.example/x'};

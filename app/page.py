@@ -329,7 +329,7 @@ def _still_present(entry, present, videos) -> bool:
 
 
 def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bool | None = None,
-               peers=(), for_sale: bool = True, videos=MappingProxyType({}), subscribe=MappingProxyType({"on": False, "plans": [], "mine": []})) -> dict:
+               peers=(), for_sale: bool = True, videos=MappingProxyType({}), subscribe=MappingProxyType({"on": False, "wechat_alone": True, "plans": [], "mine": []})) -> dict:
     """What a browser may see: paid text and paid image ids once unlocked (either level);
     the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``).
     ``videos`` is {id: {seconds, cover}} of the converted ones; each says whether this browser may play it.
@@ -390,11 +390,11 @@ def media_kinds(con, collection_id) -> dict:
 
 def payer_count(con, collection_id, mode) -> int:
     # Distinct people: someone who bought content and later WeChat, or subscribed as well, counts once. A subscription
-    # counts on every page whose posts it opens, and like a purchase it still counts when it is over.
+    # counts on every page whose posts or WeChat it opens, and like a purchase it still counts when it is over.
     return con.execute("SELECT COUNT(*) FROM (SELECT COALESCE(up.user_id,o.user_id,o.session_id) FROM purchases p JOIN orders o ON o.id=p.order_id LEFT JOIN user_purchases up ON up.purchase_id=p.id "
                        "WHERE p.collection_id=? AND o.mode=? AND o.status='paid' AND p.revoked_at IS NULL "
                        "UNION SELECT s.user_id FROM subscriptions s WHERE (s.creator_id IS NULL OR s.creator_id=?) AND s.mode=? AND s.status='paid' AND s.revoked_at IS NULL "
-                       "AND EXISTS (SELECT 1 FROM json_each(s.features_json) WHERE value='posts'))",
+                       "AND EXISTS (SELECT 1 FROM json_each(s.features_json) WHERE value IN ('posts','wechat')))",
                        (collection_id, mode, collection_id, mode)).fetchone()[0]
 
 

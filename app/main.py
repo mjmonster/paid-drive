@@ -328,7 +328,9 @@ def create_app(settings: Settings | None = None):
         everything = mine(request, current["id"])
         held = everything.of(current["version"]) if selected_order else everything
         purchase, opened = held.purchase, held.posts
-        if not (purchase or opened or selected_order or creators.visible(current["status"], settings.app_mode)):
+        # Bought, or by a subscription, which may be for her WeChat alone.
+        has_something = bool(purchase or opened or held.wechat)
+        if not (has_something or selected_order or creators.visible(current["status"], settings.app_mode)):
             raise HTTPException(404, "未找到这个合集。")   # draft or removed; buyers and payment returns still get in
         collection = catalog.get(current["id"], held.version) if opened else current
         with db.connection() as con:
@@ -345,7 +347,7 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
-            level = everything.level if purchase or opened else None
+            level = everything.level if has_something else None
             peers = creators.row(con, settings.app_mode, current["id"])
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
@@ -355,10 +357,10 @@ def create_app(settings: Settings | None = None):
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
-        if for_sale and not opened and not purchase and not selected_order:
+        if for_sale and not has_something and not selected_order:
             with db.transaction() as con:
                 b_page = bpage.load(con, current, content["price_cents"])
-                buttons = bpage.on_offer(b_page, subscribe["on"], lambda creator_id: subscriptions.subscribing(con, creator_id))
+                buttons = bpage.on_offer(b_page, subscribe["on"], lambda creator_id: subscriptions.subscribing(con, creator_id), lambda creator_id: subscriptions.wechat_alone(con, creator_id))
                 variant = "a" if buttons is None else experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
                 if variant == "b":
                     on_sale = {c["id"] for c in catalog.all_current() if c["status"] == "active"}
@@ -407,7 +409,7 @@ def create_app(settings: Settings | None = None):
 
     def shown_variant(con, page, sid):
         """The page of her A/B test this browser sees. None outside a test, and while everyone sees page A whatever they were given before."""
-        buttons = bpage.on_offer(bpage.load(con, page, pages.price_cents(con, page)), subscriptions.subscribing(con, page["id"]), lambda creator_id: subscriptions.subscribing(con, creator_id))
+        buttons = bpage.on_offer(bpage.load(con, page, pages.price_cents(con, page)), subscriptions.subscribing(con, page["id"]), lambda creator_id: subscriptions.subscribing(con, creator_id), lambda creator_id: subscriptions.wechat_alone(con, creator_id))
         return None if buttons is None else experiments.assigned(con, settings.app_mode, page["id"], sid)
 
     @application.post("/api/orders")
@@ -452,6 +454,8 @@ def create_app(settings: Settings | None = None):
             if tier == "plans" or subscriptions.subscribing(con, collection["id"]):
                 if tier != "wechat" or not subscriptions.subscribing(con, page["id"]):
                     raise HTTPException(409, "现在改为订阅了，请刷新页面。")
+                if not subscriptions.wechat_alone(con, collection["id"]):
+                    raise HTTPException(409, "微信现在不单独出售了，请刷新页面。")
                 tier = "contact"   # posts come with a subscription, so this is WeChat alone
         email = normalize_email(payload.email)   # kept for customer service even when the site sends no mail
         with db.connection() as con:
