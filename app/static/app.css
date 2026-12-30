@@ -71,7 +71,7 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 
 /* sell-point badges under the tags */
 .highlights{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 2px}
-.hl{position:relative;display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 13px;box-shadow:0 1px 3px rgba(180,140,110,.08)}
+.hl{position:relative;display:flex;width:100%;text-align:left;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 13px;box-shadow:0 1px 3px rgba(180,140,110,.08)}
 .hl-icon{width:26px;height:26px;flex:0 0 auto;border-radius:8px;background:#fff4ed;display:grid;place-items:center;color:var(--brand)}
 .hl-icon svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .hl-text{min-width:0}
@@ -82,6 +82,7 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 .hl[data-action]{cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .1s}
 .hl[data-action]:hover{border-color:var(--brand);box-shadow:0 2px 8px rgba(180,140,110,.16)}
 .hl[data-action]:active{transform:scale(.98)}
+.hl[data-action]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
 /* other creators: avatar + name chips linking to their own /c/<slug> page */
 .peers-card{background:var(--card);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:13px 14px 14px}

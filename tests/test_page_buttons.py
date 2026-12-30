@@ -2,7 +2,8 @@
 renderer (app/static/render.js) under Node on what /api/bootstrap returns.
 
 With level 1 on, the big price card and the locked posts sell the
-posts only; the small green button at the top is the one place that sells WeChat.
+posts only; WeChat is sold at the top: by the small green button and, when the admin
+adds them, the sell-point badges.
 Skipped where Node is not installed (the renderer is browser JavaScript).
 """
 import json
@@ -86,6 +87,26 @@ class PurchaseButtonTests(TierHarness):
         page = self.render()["page"]
         self.assertIn("data-pinned", page)
         self.assertNotIn("最新动态", page)
+
+    def badges(self):
+        """The sell-point badges as drawn: [(element, action, tier)]."""
+        found = re.findall(r'<(\w+)[^>]*class="hl"([^>]*)>', self.render()["hero"])
+        attribute = lambda attributes, name: (re.findall(rf'data-{name}="(\w+)"', attributes) or [None])[0]
+        return [(element, attribute(rest, "action"), attribute(rest, "tier")) for element, rest in found]
+
+    def test_badges_are_real_buttons_that_sell_wechat_until_it_is_bought(self):
+        content = self.admin_page()["content"]
+        content["profile"]["highlights"] = [{"icon": "chat", "title": "语音聊天", "sub": ""}]
+        self.assertEqual(self.save(content, self.csrf).status_code, 200)
+        self.assertEqual(self.badges(), [("button", "purchase", "wechat")])
+        self.order("content")
+        self.assertEqual(self.badges(), [("button", "purchase", "wechat")])
+        self.buyer = self.other_client()
+        self.order("wechat")
+        self.assertEqual(self.badges(), [("button", "contact", None)])
+        self.buyer = self.other_client()
+        self.client.patch(ADMIN + "/api/creators/alpha", json={"status": "draft"}, headers={"X-CSRF-Token": self.csrf, **ORIGIN})
+        self.assertEqual(self.badges(), [("div", None, None)])
 
     def test_content_buyers_are_offered_wechat_only_at_the_top(self):
         self.order("content")

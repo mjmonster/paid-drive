@@ -115,6 +115,97 @@ class EditorScriptTests(CreatorHarness):
         order = self.open(self.PICTURES + "await b.click('edit', {edit: 'down', i: '0'}); return (await saved()).map(p => p.id);")
         self.assertEqual(order, ["p-3", "p-paid-1", "p-free"])
 
+    # The first badge's title has the caret. As in Chrome, redrawing the page blurs the focused
+    # field first, and a redraw started from inside that blur makes the outer one throw.
+    BADGE_TITLE = """
+      const app = b.find('#app'), field = b.find('#badge-title'), fields = [field];
+      field.dataset = {field: 'profile.highlights.0.title', kind: 'plain'};
+      field.blur = () => {
+        if (document.activeElement !== field) return;
+        document.activeElement = null;
+        for (const fn of field.listeners.blur) fn({currentTarget: field});
+      };
+      app.querySelectorAll = s => s === '[data-field]' ? fields.splice(0) : [];
+      let draws = 0;
+      Object.defineProperty(app, 'innerHTML', {get: () => '', set() {
+        const mine = ++draws;
+        field.blur();
+        if (draws !== mine) throw new Error('moved in a blur event handler');
+      }});
+      b.find('#saveBtn').click = () => b.fire(b.find('#saveBtn'), 'click');
+      const emptyTitle = async () => {
+        document.activeElement = field;
+        field.innerText = '';
+        await b.fire(field, 'input', {currentTarget: field});
+      };
+      const sent = () => b.calls.filter(c => c.key.startsWith('PUT')).map(c => c.body.content.profile.highlights.map(h => h.title));
+    """
+
+    def empty_first_badge(self, script):
+        badges = [{"icon": "tag", "title": t, "sub": f"{t} sub"} for t in "ABC"]
+        self.edit("alpha-collection", lambda c: c["profile"].update(highlights=badges))
+        page = self.admin_page()
+        saved = json.loads(json.dumps(page["content"]))
+        del saved["profile"]["highlights"][0]
+        opened = self.OPEN.replace("await b.load", self.BADGE_TITLE + "await b.load").replace("{content: data.page.content}", "{content: data.saved}")
+        return run(opened + script, page=page, saved=saved, creators=[])
+
+    def test_saving_with_the_keyboard_removes_only_the_badge_whose_title_was_emptied(self):
+        result = self.empty_first_badge("""
+          await emptyTitle();
+          await b.fire(document, 'keydown', {metaKey: true, key: 's'});
+          await b.settle();
+          const toast = b.find('#toast').textContent;
+          await b.fire(b.find('#saveBtn'), 'click');
+          return {sent: sent(), toast};
+        """)
+        self.assertEqual(result, {"sent": [["B", "C"], ["B", "C"]], "toast": "已保存，公开页已更新。"})
+
+    def test_a_save_finishing_while_a_title_is_empty_keeps_the_other_badges(self):
+        result = self.empty_first_badge("""
+          await emptyTitle();
+          await b.fire(b.find('#saveBtn'), 'click');
+          const toast = b.find('#toast').textContent;
+          await b.fire(b.find('#saveBtn'), 'click');
+          return {last: sent().at(-1), toast};
+        """)
+        self.assertEqual(result, {"last": ["B", "C"], "toast": "已保存，公开页已更新。"})
+
+    def badges(self, script):
+        self.edit("alpha-collection", lambda c: c["profile"].update(
+            highlights=[{"icon": "tag", "title": "闲置出售", "sub": "小裙子"}, {"icon": "tag", "title": "语音聊天", "sub": "加微信"}]))
+        return self.open("""
+          const page = () => b.find('#app').innerHTML;
+          const profile = async () => { await b.fire(b.find('#saveBtn'), 'click'); return b.calls.findLast(c => c.key.startsWith('PUT')).body.content.profile; };
+        """ + script)
+
+    def test_the_badges_can_be_switched_off_and_their_text_is_kept(self):
+        result = self.badges("""
+          const checked = () => page().match(/data-edit="toggle-highlights"[^>]*aria-checked="(\\w+)"/)?.[1];
+          const before = checked();
+          await b.click('edit', {edit: 'toggle-highlights'});
+          const after = checked(), editable = page().includes('profile.highlights.1.sub');
+          await b.click('view', {view: 'visitor'});
+          const visitor = page().includes('语音聊天');
+          const saved = await profile();
+          return {before, after, editable, visitor, on: saved.highlights_on, titles: saved.highlights.map(h => h.title)};
+        """)
+        self.assertEqual(result, {"before": "true", "after": "false", "editable": True, "visitor": False,
+                                  "on": False, "titles": ["闲置出售", "语音聊天"]})
+
+    def test_a_badges_icon_is_changed_by_clicking_it(self):
+        result = self.badges("""
+          const icon = () => page().match(/data-edit="swap-highlight-icon" data-i="1"[^>]*>(<svg.*?<\\/svg>)/)?.[1];
+          const before = icon();
+          await b.click('edit', {edit: 'swap-highlight-icon', i: '1'});
+          const changed = Boolean(before) && icon() !== before;
+          await b.click('edit', {edit: 'swap-highlight-icon', i: '1'});
+          const back = icon() === before;
+          await b.click('edit', {edit: 'swap-highlight-icon', i: '1'});
+          return {changed, back, saved: (await profile()).highlights.map(h => h.icon)};
+        """)
+        self.assertEqual(result, {"changed": True, "back": True, "saved": ["tag", "chat"]})
+
     def test_the_editor_sends_pictures_up_to_5_mb(self):
         result = self.pictures("""
           await upload({edit: 'add-images', i: '1'}, 5 * 1024 * 1024);

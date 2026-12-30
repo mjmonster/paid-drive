@@ -105,7 +105,7 @@ def seed(collection) -> dict:
         "cover": {"kicker": name, "status": "持续更新", "title": escape(collection["title"]),
                   "subtitle": collection.get("subtitle") or "", "image": None},
         "profile": {"name": name, "handle": "原创图片合集", "bio": escape(collection.get("description") or ""),
-                    "tags": [], "avatar": None, "highlights": [],
+                    "tags": [], "avatar": None, "highlights": [], "highlights_on": True,
                     "side_button": {"label": "", "icon": None, "image": None},
                     "unlock_label": "解锁", "paid_label": "联系方式"},
         "peers": dict(PEERS_DEFAULT),
@@ -270,6 +270,7 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                     "tags": [t for t in (_plain(t, 20, "标签") for t in tags) if t],
                     "avatar": _media(profile.get("avatar"), media_kinds, "public", "头像"),
                     "highlights": _highlights(profile.get("highlights")),
+                    "highlights_on": profile.get("highlights_on") is not False,   # pages saved before the switch: on
                     "side_button": {"label": _plain(side.get("label"), 12, "头像旁按钮"),
                                     "icon": _media(side.get("icon"), media_kinds, "public", "头像旁按钮图标"),
                                     "image": _media(side.get("image"), media_kinds, "public", "头像旁按钮弹窗")},
@@ -340,6 +341,8 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
             del post["hidden_text"]
     if not wechat:
         view["contact"] = None
+    if view["profile"].get("highlights_on") is False:
+        view["profile"]["highlights"] = []
     view["peers"] = {**_peers(view.get("peers", PEERS_DEFAULT)), "items": list(peers)}
     view["for_sale"] = for_sale
     view["payer_count"] = payer_count if view["offer"]["show_count"] else None
