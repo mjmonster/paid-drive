@@ -467,7 +467,7 @@ ADDED_COLUMNS = (
     ("orders", "ab_page", "TEXT"),
     ("orders", "variant", "TEXT"),
     ("orders", "offer_id", "TEXT"),
-    # Price level bought: 'content' (paid posts) or 'wechat' (posts + contact card); NULL = before levels = 'wechat'.
+    # Price level bought: 'content' (paid posts), 'wechat' (posts + contact card) or 'contact' (the card alone); NULL = before levels = 'wechat'.
     ("orders", "tier", "TEXT"),
     # How often the admin replaced a video's cover: part of its address, because covers are cached for a year.
     ("videos", "cover", "INTEGER NOT NULL DEFAULT 0"),
@@ -504,6 +504,8 @@ ADDED_COLUMNS = (
     # The account an order was placed with. NULL = none: it belongs to the browser.
     ("orders", "user_id", "TEXT"),
     ("companion_visitors", "user_id", "TEXT"),
+    # Her page sells by subscription (app/subscriptions.py `subscribing`), and WeChat by itself.
+    ("creators", "subscribing", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

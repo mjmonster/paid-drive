@@ -55,6 +55,7 @@
   const wechat = () => state.data?.access.level === 'wechat';
   const owns = tier => tier === 'content' ? unlocked() : wechat();
   const tierPrice = tier => tier === 'content' ? state.data.page.content_price_cents : state.data.page.price_cents;
+  const bought = () => unlocked() || wechat();   // WeChat may have been bought by itself
   function receiptReference() { return state.data?.access?.order_reference || state.latestOrder?.reference || ''; }
   function pendingOrder() { return state.latestOrder?.status === 'pending' ? state.latestOrder : null; }
   function itemsById() { return new Map((state.data?.collection.items || []).map(item => [item.id, item])); }
@@ -160,6 +161,7 @@
   function resumeBuying() {
     let wanted = null;
     try { wanted = JSON.parse(sessionStorage.getItem('pd-buy')); sessionStorage.removeItem('pd-buy'); } catch { /* nothing to resume */ }
+    if (wanted?.slug === state.slug && wanted.tier === 'plans') { if (!mustLogIn() && !unlocked()) showPlans(); return; }
     if (wanted?.slug === state.slug && !mustLogIn() && !owns(wanted.tier) && state.data.page.for_sale) showCheckout(wanted.tier);
   }
 
@@ -308,6 +310,53 @@
       </form>`}));
   }
 
+  // ---- subscriptions (subscribe.js) ------------------------------------------
+  const PLANS = window.PDSubscribe, ask = (path, body) => request(path, {method: 'POST', body});
+  function showPlans() {
+    const t = state.data.page.subscribe;
+    openModal('plans', shell({title: t.sheet_title, lead: t.sheet_text, body: PLANS.list(t, 'data-action')}));
+  }
+  /** The prices are shown to everyone; paying needs an account. */
+  async function choosePlan(button) {
+    if (mustLogIn()) { goLogIn('plans'); return; }
+    const tab = state.data.site.mode === 'demo' ? null : window.open('', '_blank');   // claim the tab inside the click
+    setBusy(true, button, '正在创建订单…');
+    try {
+      const order = await PLANS.buy(button.dataset.id, ask, tab);
+      setBusy(false, button);
+      if (order.status === 'paid') { await subscribed(order); return; }
+      state.subscription = order;
+      showSubscriptionPending();
+      awaitSubscription(order);
+    } catch (error) { setBusy(false, button); if (error.status === 401) goLogIn('plans'); else formMessage(error.message, true); }
+  }
+  async function awaitSubscription(order) {
+    const paid = await PLANS.wait(order.id, ask, () => state.subscription?.id === order.id);
+    if (paid) await subscribed(paid);
+  }
+  function showSubscriptionPending() {
+    openModal('pending', shell({title: '正在等待付款确认', lead: '在新打开的页面完成付款后，本页会自动更新，无需重复支付。', body: `
+      ${receipt('订单号', state.subscription.reference)}
+      <div class="stack"><button class="btn btn-primary btn-block" data-action="check-subscription" type="button">我已完成付款，刷新状态</button>
+      <button class="btn btn-ghost btn-block" data-action="reopen-subscription" type="button">重新打开付款页面</button>
+      <button class="text-button" data-action="support" type="button">${esc(supportLabel())}</button></div>`}));
+  }
+  /** Said once, by whichever of the button, the waiting and the return to this page hears of it first. */
+  async function subscribed(order) {
+    PLANS.unpark();
+    if (state.thanked === order.id) return;
+    Object.assign(state, {thanked: order.id, subscription: null});
+    await loadCollection({quiet: true});
+    openModal('success', shell({title: state.data.page.subscribe.done, lead: `${order.name}，到 ${PLANS.day(order.expires_at)}`, body: `${receipt('订单号', order.reference)}
+      <p class="fine">${esc(state.data.account.kept)}</p><div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="close">开始看</button></div>`}));
+  }
+  async function checkSubscription(id = state.subscription?.id, quiet = false) {
+    if (!id) return;
+    const order = await PLANS.check(id, ask);
+    if (order.status === 'paid') await subscribed(order);
+    else if (!quiet) showToast('付款尚未确认，请稍后再次查询。');
+  }
+
   function showPending() {
     const order = pendingOrder();
     if (!order) { showCheckout(); return; }
@@ -332,12 +381,12 @@
     const download = safeLocalUrl(state.data.collection.download_url);
     openModal('success', `<div class="modal-panel"><button class="modal-x" type="button" data-action="close" aria-label="关闭">✕</button>
       <div class="done-ico">${icons.check}</div>
-      <h3 class="done-t" id="modalTitle" tabindex="-1">${site.mode === 'demo' ? '演示解锁完成' : '付款成功，已解锁'}${wechat() ? '' : '（内容）'}</h3>
-      <p class="done-s">${esc(page.contact?.subtitle || '全部内容已解锁，可反复查看和下载。')}</p>
+      <h3 class="done-t" id="modalTitle" tabindex="-1">${site.mode === 'demo' ? '演示解锁完成' : '付款成功，已解锁'}${!wechat() ? '（内容）' : unlocked() ? '' : '（微信）'}</h3>
+      <p class="done-s">${esc(page.contact?.subtitle || (unlocked() ? '全部内容已解锁，可反复查看和下载。' : '微信已解锁。'))}</p>
       ${contactBlock()}
-      ${receipt('请保存订单号', a.order_reference)}
+      ${receipt('请保存订单号', state.latestOrder?.reference || a.order_reference)}
       <p class="fine">${state.data.account?.name ? esc(state.data.account.kept) : `当前浏览器会记住访问权限。换设备时，请${esc(supportLabel())}并提供订单号。`}</p>
-      <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="close">查看全部内容</button>
+      <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="close">${unlocked() ? '查看全部内容' : '好的'}</button>
       ${download ? `<a class="btn btn-ghost btn-block" href="${esc(download)}" download>${icons.download}下载整套 ZIP</a>` : ''}</div></div>`);
   }
 
@@ -372,7 +421,7 @@
       unparkOrder();
       if (location.pathname.startsWith('/c/')) history.replaceState(null, '', '/c/' + encodeURIComponent(state.slug));
       await loadCollection({quiet: true});
-      if (unlocked()) { if (!state.busy) showSuccess(); return true; }
+      if (bought()) { if (!state.busy) showSuccess(); return true; }
     } else if (!silent) showToast('付款尚未确认，请稍后再次查询。');
     return false;
   }
@@ -390,6 +439,7 @@
     state.pollTimer = setTimeout(tick, 3000);
   }
   async function recheckParked() {
+    if (PLANS.parked() && state.data && !state.busy) await checkSubscription(PLANS.parked(), true).catch(error => { if (error.status === 404 || error.status === 401) PLANS.unpark(); });
     const id = parkedOrder();
     if (!id || !state.data || state.busy) return;
     try { await refreshPayment({silent: true, orderId: id}); }
@@ -563,6 +613,10 @@
       else showCheckout(tier);
     }
     else if (action === 'buy-offer') { event.preventDefault(); track('pay_tap'); if (mustLogIn()) goLogIn(); else await buyOffer(button); }
+    else if (action === 'subscribe') { event.preventDefault(); track('pay_tap'); showPlans(); }
+    else if (action === 'choose-plan') await choosePlan(button);
+    else if (action === 'check-subscription') { try { await checkSubscription(); } catch (error) { showToast(error.message, true); } }
+    else if (action === 'reopen-subscription') { try { PLANS.cashier(state.subscription, window.open('', '_blank')); } catch (error) { showToast(error.message, true); } }
     else if (action === 'contact') scrollToContact();
     else if (action === 'scroll-feed') {
       $('#app :is([data-pinned], [data-posts])')?.closest('.section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -571,7 +625,7 @@
     else if (action === 'side-image') showSideImage();
     else if (action === 'close-chat-box') { state.boxClosed = true; $('#chatBox')?.remove(); }
     else if (action === 'pending') showPending();
-    else if (action === 'copy-order') await copyText(receiptReference(), '订单号已复制');
+    else if (action === 'copy-order') await copyText(button.closest('.receipt-row')?.querySelector('.order-reference')?.textContent || receiptReference(), '订单号已复制');
     else if (action === 'copy-contact') await copyText(state.data.page.contact?.wechat_id, '已复制微信号');
     else if (action === 'lightbox') showLightbox(button);
     else if (action === 'video-link') { try { await showVideoLink(button); } catch (error) { showToast(error.message, true); } }
@@ -661,7 +715,7 @@
       else if (location.pathname === '/payment/return') {
         history.replaceState(null, '', '/c/' + encodeURIComponent(state.slug));
         if (pendingOrder()) { showPending(); startPolling(); }
-        else if (unlocked()) showSuccess();
+        else if (bought()) showSuccess();
       }
       else resumeBuying();
     } catch (error) {

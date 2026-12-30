@@ -16,7 +16,7 @@
         headers: {'Content-Type': 'application/json', 'X-CSRF-Token': s.data?.csrf_token || ''}, body: body && JSON.stringify(body)});
     } catch { throw new Error('网络连接暂时不可用，请检查网络后重试。'); }
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '请检查填写的内容后重试。');
+    if (!response.ok) throw Object.assign(new Error(typeof result.detail === 'string' ? result.detail : '请检查填写的内容后重试。'), {status: response.status});
     return result;
   }
   function toast(text) {
@@ -49,13 +49,13 @@
     login: () => `${invitation()}${card(w('login_title'), `<form data-form="login">
       ${input('用户名', 'username', 'text', 'username', `maxlength="20" value="${esc(remembered())}"`)}${input('密码', 'password', 'password', 'current-password', 'maxlength="64"')}
       ${submit('login_button')}</form><p class="fine center">${w('forgot')}</p>${canRegister() ? button('to-register', 'to_register') : ''}`)}`,
-    register: () => `${invitation()}${card(w('register_title'), `<p>${w('register_text')}</p><form data-form="register">
-      ${button('quick', 'quick_button', 'btn btn-ghost btn-block')}
+    register: () => `${invitation()}${card(w('register_title'), `<p>${w('register_text')}</p>
+      <details class="acct-terms"><summary>${w('agree')}${w('agreement_name')}</summary><p>${esc(s.data.agreement.text)}</p></details>
+      ${button('quick', 'quick_button', 'btn btn-primary btn-block')}<p class="fine center">自动生成用户名和密码，注册后可以复制。也可以自己填：</p>
+      <form data-form="register">
       ${input('用户名', 'username', 'text', 'username', 'minlength="2" maxlength="20"')}<p class="fine">2 到 20 个字，可以用中文、字母、数字和 _。</p>
       ${input('密码（至少 8 位）', 'password', 'password', 'new-password', 'minlength="8" maxlength="64"')}
-      <label class="acct-tick"><input type="checkbox" name="agree" required><span>${w('agree')}${w('agreement_name')}</span></label>
-      <details class="acct-terms"><summary>查看${w('agreement_name')}</summary><p>${esc(s.data.agreement.text)}</p></details>
-      ${submit('register_button')}</form>${button('to-login', 'to_login')}`)}`,
+      ${error}<button class="btn btn-ghost btn-block" type="submit">${w('register_button')}</button></form>${button('to-login', 'to_login')}`)}`,
     done: () => card(w('done_title'), `<p>${w('done_text')}</p><dl class="acct-new"><dt>用户名</dt><dd>${esc(s.fresh.username)}</dd><dt>密码</dt><dd>${esc(s.fresh.password)}</dd></dl>
       ${button('copy', 'copy_button', 'btn btn-ghost btn-block')}${button('done', 'done_button', 'btn btn-primary btn-block')}`),
     me: () => {
@@ -66,7 +66,7 @@
         ${loose ? card(w('merge_button'), `<p>${w('merge_text')}</p>${button('merge', 'merge_button', 'btn btn-primary btn-block')}`) : ''}
         ${me.pages.length ? card(w('pages_title'), rows(me.pages.map(p => link(p, '', '')))) : ''}
         ${me.subscriptions.length ? card(w('subscriptions_title'), rows(me.subscriptions.map(term))) : ''}
-        ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', p.level === 'wechat' ? '内容 + 微信' : '内容'))) : `<p>${w('nothing')}</p>`)}
+        ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', {wechat: '内容 + 微信', contact: '微信'}[p.level] || '内容'))) : `<p>${w('nothing')}</p>`)}
         ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => link(c, '/chat', `还剩 ${c.left} 条`)))) : ''}
         ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email"><label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(me.email || '')}"></label><button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}
         ${card(w('password_title'), `<p>${w('password_text')}</p><form data-form="password">${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}<button class="btn btn-ghost btn-block" type="submit">${w('password_button')}</button></form>`)}
@@ -94,11 +94,9 @@
   const pick = (letters, n) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => letters[v % letters.length]).join('');
   const DO = {
     'to-login': () => show('login'), 'to-register': () => show('register'),
-    quick() {
-      const {username, password} = document.querySelector('#account form').elements, letters = 'abcdefghjkmnpqrstuvwxyz23456789';
-      username.value = '用户_' + pick(letters, 6);
-      password.value = pick(letters, 12);
-      password.type = 'text';   // nobody can remember what they never saw
+    async quick() {
+      const letters = 'abcdefghjkmnpqrstuvwxyz23456789', made = () => join('用户_' + pick(letters, 6), pick(letters, 12));
+      try { await made(); } catch (problem) { if (problem.status !== 409) throw problem; await made(); }   // the name was taken
     },
     async copy() {
       const text = `用户名：${s.fresh.username}\n密码：${s.fresh.password}`;
@@ -115,18 +113,19 @@
       remember(s.data.me.username);
       arrived();
     },
-    async register({username, password, agree}) {
-      if (!agree.checked) { complain('请先阅读并勾选协议。'); return; }
-      const fresh = {username: username.value.trim(), password: password.value};
-      s.data = await api('/register', 'POST', {...fresh, agreement: s.data.agreement.id, ...(s.page ? {invite: s.invite} : {})});
-      s.fresh = fresh;
-      remember(fresh.username);
-      forgetInvite();
-      show('done');
-    },
+    register: ({username, password}) => join(username.value.trim(), password.value),
     async email({email}) { s.data = await api('/email', 'PUT', {email: email.value}); toast(s.data.me.email ? '邮箱已保存。' : '邮箱已删除。'); show('me'); },
     async password(fields) { await api('/password', 'PUT', {old: fields.old.value, new: fields.new.value}); toast('密码已修改。'); show('me'); },
   };
+  /** The button that led here says that it agrees to the agreement, whose id goes along. */
+  async function join(username, password) {
+    const fresh = {username, password};
+    s.data = await api('/register', 'POST', {...fresh, agreement: s.data.agreement.id, ...(s.page ? {invite: s.invite} : {})});
+    s.fresh = fresh;
+    remember(fresh.username);
+    forgetInvite();
+    show('done');
+  }
   function forgetInvite() {
     if (!s.invite) return;
     Object.assign(s, {invite: '', page: null});

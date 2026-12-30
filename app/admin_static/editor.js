@@ -189,6 +189,7 @@
     const c = state.content;
     const view = structuredClone(c);
     view.peers.items = state.data.peers;
+    view.subscribe = {...view.subscribe, ...state.data.subscribe, mine: []};
     view.for_sale = c.price_cents != null;   // preview: how it looks once active
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (seen !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));

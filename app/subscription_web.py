@@ -35,8 +35,7 @@ def register(application, *, settings, db, catalog, gateway, limit, check_csrf, 
         with db.connection() as con:
             sold = account_words.is_open(con) and creators.visible(collection["status"], mode)
             return {"plans": subscriptions.on_sale(con, collection["id"]) if sold else [],
-                    "mine": [{key: s[key] for key in ("name", "creator_id", "features", "daily_replies", "starts_at", "expires_at")}
-                             for s in (subscriptions.of_user(con, mode, request.state.user) if request.state.user else []) if s["creator_id"] in (None, collection["id"])]}
+                    "mine": [subscriptions.brief(s) for s in (subscriptions.of_user(con, mode, request.state.user) if request.state.user else []) if s["creator_id"] in (None, collection["id"])]}
 
     @application.post(BASE, include_in_schema=False)
     async def subscribe(payload: Choice, request: Request):

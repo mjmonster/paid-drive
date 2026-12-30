@@ -349,18 +349,20 @@ def create_app(settings: Settings | None = None):
             peers = creators.row(con, settings.app_mode, current["id"])
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
+            subscribe = subscriptions.offered(con, settings.app_mode, request.state.user, current["id"])
             user, words = request.state.user and accounts.get(con, request.state.user), account_words.load(con)
             account = {"name": user["username"] if user else None, "open": account_words.is_open(con), "required": account_words.login_required(con, request.state.user), **{key: words[key] for key in ("entry", "mine", "save_prompt", "kept")}}
         for_sale = creators.for_sale(current, content)
         # A/B test: buyers and payment returns always get page A (their unlocked content).
         variant, b_view = "a", None
-        if for_sale and not opened and not selected_order:
+        if for_sale and not opened and not purchase and not selected_order:
             with db.transaction() as con:
-                variant = experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
+                b_page = bpage.load(con, current, content["price_cents"])
+                buttons = bpage.on_offer(b_page, subscribe["on"], lambda creator_id: subscriptions.subscribing(con, creator_id))
+                variant = "a" if buttons is None else experiments.assign(con, settings.app_mode, current["id"], request.state.sid)
                 if variant == "b":
-                    b_view = bpage.load(con, current, content["price_cents"])
                     on_sale = {c["id"] for c in catalog.all_current() if c["status"] == "active"}
-                    b_view["offers"] = [o for o in b_view["offers"] if o["unlock"] in on_sale]
+                    b_view = {**b_page, "offers": [o for o in buttons if o["unlock"] in on_sale]}
         public = {k: collection[k] for k in ("id", "slug", "version", "title", "subtitle", "description", "creator", "currency", "preview_count")}
         public["price_cents"] = content["price_cents"]
         public.update({"total_count": len(items), "items": items, "size_bytes": sum(i["size_bytes"] for i in collection["items"]),
@@ -377,7 +379,7 @@ def create_app(settings: Settings | None = None):
                        "level": level},
             "latest_order": public_order(latest) if latest else None,
             "page": pages.for_viewer(content, collection, unlocked=opened, payer_count=payers, wechat=level == "wechat",
-                                     peers=peers, for_sale=for_sale, videos=ready_videos),
+                                     peers=peers, for_sale=for_sale, videos=ready_videos, subscribe=subscribe),
             "account": account, "variant": variant, "bpage": b_view, "companion": None if variant == "b" else chat,
         }
 
@@ -422,6 +424,8 @@ def create_app(settings: Settings | None = None):
             content = pages.load(con, page)
             price = content["price_cents"]
             variant = experiments.assigned(con, settings.app_mode, page["id"], sid)
+            if bpage.on_offer(bpage.load(con, page, price), subscriptions.subscribing(con, page["id"]), lambda creator_id: subscriptions.subscribing(con, creator_id)) is None:
+                variant = None   # everyone sees page A now, whatever they were given before
             button = None
             if payload.offer_id is not None:
                 # Amount, level and unlocked collection come from the saved button, never the browser.
@@ -441,6 +445,11 @@ def create_app(settings: Settings | None = None):
                 price = content.get("content_price_cents")
                 if not price:
                     raise HTTPException(422, "这个价格选项暂未开放，请刷新页面。")
+        with db.connection() as con:
+            if tier == "plans" or subscriptions.subscribing(con, collection["id"]):
+                if tier != "wechat" or not subscriptions.subscribing(con, page["id"]):
+                    raise HTTPException(409, "现在改为订阅了，请刷新页面。")
+                tier = "contact"   # posts come with a subscription, so this is WeChat alone
         email = normalize_email(payload.email)   # kept for customer service even when the site sends no mail
         with db.connection() as con:
             # Refuse only what this browser already has: a content buyer may still buy WeChat (full price).

@@ -81,13 +81,14 @@ def validate(content, collection_ids, media_kinds) -> dict:
         label = _plain(offer.get("label"), 40, f"第 {number} 个按钮文字")
         if not label:
             raise ValueError(f"请填写第 {number} 个按钮文字。")
-        amount = offer.get("amount_cents")
-        if not isinstance(amount, int) or isinstance(amount, bool) or not 0 < amount <= MAX_PRICE_CENTS:
+        # Price level: "content" (paid posts only), "wechat" (posts + contact card, the default), or "plans": no price
+        # of its own, it opens the subscriptions.
+        tier = offer.get("tier") if offer.get("tier") in ("content", "plans") else "wechat"
+        amount = None if tier == "plans" else offer.get("amount_cents")
+        if tier != "plans" and (not isinstance(amount, int) or isinstance(amount, bool) or not 0 < amount <= MAX_PRICE_CENTS):
             raise ValueError(f"第 {number} 个按钮的金额不正确。")
         if offer.get("unlock") not in collection_ids:
             raise ValueError(f"第 {number} 个按钮解锁的合集不存在。")
-        # Price level: "content" (paid posts only) or "wechat" (posts + contact card, the default).
-        tier = "content" if offer.get("tier") == "content" else "wechat"
         entry = {"id": _fresh_id(offer.get("id"), "o", seen), "label": label, "amount_cents": amount,
                  "unlock": offer["unlock"], "tier": tier}
         seen.add(entry["id"])
@@ -107,6 +108,17 @@ def store(con, collection_id, content):
     con.execute("INSERT INTO b_pages(collection_id,content_json,updated_at) VALUES(?,?,?) "
                 "ON CONFLICT(collection_id) DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
                 (collection_id, json.dumps(content, ensure_ascii=False), now()))
+
+
+def on_offer(content, by_subscription, subscribing) -> list | None:
+    """The buttons that sell what this page sells now; None when the page as a whole says something else, and everyone
+    should get page A. ``by_subscription``: how this page sells; ``subscribing(id)``: how another one does."""
+    buttons = content["offers"]
+    shown = [o for o in buttons if (by_subscription if o.get("tier") == "plans" else
+                                    not subscribing(o["unlock"]) or by_subscription and o.get("tier", "wechat") == "wechat")]
+    if by_subscription and not any(o.get("tier") == "plans" for o in shown) or buttons and not shown:
+        return None
+    return shown
 
 
 def offer(content, offer_id):

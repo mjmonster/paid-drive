@@ -87,15 +87,15 @@
         <table class="ab-offers"><thead><tr><th>按钮文字</th><th>金额（元）</th><th>付款后解锁</th><th>包含</th><th></th></tr></thead><tbody>
         ${c.offers.map((o, i) => `<tr>
           <td><input data-o="label" data-i="${i}" maxlength="40" value="${esc(o.label)}"></td>
-          <td><input data-o="amount" data-i="${i}" inputmode="decimal" size="7" value="${o.amount_cents == null ? '' : esc(yuan(o.amount_cents))}"></td>
+          <td><input data-o="amount" data-i="${i}" inputmode="decimal" size="7" ${o.tier === 'plans' ? 'disabled placeholder="按套餐"' : ''} value="${o.amount_cents == null ? '' : esc(yuan(o.amount_cents))}"></td>
           <td><select data-o="unlock" data-i="${i}">${collections.map(col => `<option value="${esc(col.id)}" ${col.id === o.unlock ? 'selected' : ''}>${esc(col.title)}</option>`).join('')}</select></td>
-          <td><select data-o="tier" data-i="${i}"><option value="wechat" ${o.tier !== 'content' ? 'selected' : ''}>内容 + 微信</option><option value="content" ${o.tier === 'content' ? 'selected' : ''}>只解锁内容</option></select></td>
+          <td><select data-o="tier" data-i="${i}">${[['wechat', '内容 + 微信'], ['content', '只解锁内容'], ['plans', '打开订阅套餐']].map(([value, label]) => `<option value="${value}" ${(o.tier || 'wechat') === value ? 'selected' : ''}>${label}</option>`).join('')}</select></td>
           <td class="ab-row-tools"><button type="button" data-ab="offer-up" data-i="${i}" aria-label="上移">↑</button><button type="button" data-ab="offer-down" data-i="${i}" aria-label="下移">↓</button><button type="button" data-ab="offer-delete" data-i="${i}" aria-label="删除">✕</button></td>
         </tr>`).join('')}
         </tbody></table>
         <button type="button" data-ab="add-offer">+ 添加按钮</button>
         <label>按钮区宽度 <input type="number" min="10" max="100" data-buttons="w" value="${c.buttons.w}">%</label>
-        <p class="ab-muted">按钮按上面的顺序从上往下排，在左边拖动整组按钮可以移动位置。买家付款后直接看到所选合集的已解锁内容。</p>
+        <p class="ab-muted">按钮按上面的顺序从上往下排，在左边拖动整组按钮可以移动位置。买家付款后直接看到所选合集的已解锁内容。主页改为订阅后，至少要有一个「打开订阅套餐」按钮，B 页面才会显示；那时「内容 + 微信」只含微信，「只解锁内容」不显示。</p>
       </fieldset>
       <fieldset><legend>底部客服链接</legend>
         <input data-field="support_label" maxlength="40" value="${esc(c.support_label)}">
@@ -163,6 +163,7 @@
       const offer = s.content.offers[Number(el.dataset.i)];
       if (el.dataset.o === 'amount') offer.amount_cents = toCents(el.value);
       else offer[el.dataset.o] = el.value;
+      if (el.dataset.o === 'tier') drawPanel();   // a subscribe button has no price of its own
     } else if (el.dataset.buttons) s.content.buttons.w = Number(el.value);
     else if (el.dataset.field) s.content[el.dataset.field] = el.value;
     else return;

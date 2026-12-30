@@ -6,7 +6,7 @@ from . import subscriptions
 from .access import HELD
 
 # What each price level sells. A level this version does not know opens nothing.
-SELLS = {"content": frozenset({"posts"}), "wechat": frozenset({"posts", "wechat"})}
+SELLS = {"content": frozenset({"posts"}), "wechat": frozenset({"posts", "wechat"}), "contact": frozenset({"wechat"})}
 
 
 @dataclass(frozen=True)

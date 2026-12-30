@@ -18,6 +18,7 @@ class PhonePageTests(unittest.TestCase):
         fan: {id: 'f1', greetings: 1, underage: data.underage || 0}, left: data.left ?? 2, unlocked: data.unlocked ?? true, unlock: {replies: 20, price_cents: data.fee ?? 990}, trial_rounds: data.trial ?? 0, paid: 0, packs: data.packs || [{replies: 100, price_cents: 990}],
         messages: [{id: 1, role: 'assistant', content: '来啦', created_at: 1000}], memories: [{id: 5, kind: 'fact', text: '养了<猫>'}], simulated: !data.live, agreed: data.agreed ?? (data.fans ? !data.newcomer : null), order: data.order || null, support: {title: '联系客服', text: '请提供订单号。', qr: data.qr || null}};
       if (data.withPage) shown.page = {support: {}};
+      if (data.subscribe) shown.subscribe = data.subscribe;
       const ORDER = {id: 'o1', reference: '2026', status: 'pending', replies: 100, amount_cents: 990, pay_url: 'https://pay.example/submit.php?x=1'};
       const CARD = (slug, more = {}) => ({slug, name: '小' + slug, picture: 'p-' + slug, y: 30, line: '来<聊>', tags: ['慢热'], unlocked: false, left: 0, unlock: {replies: 20, price_cents: 990}, ...more});
       if (data.many) data.cards = [CARD('alpha', {unlocked: true, left: 12}), CARD('beta')];
@@ -45,7 +46,7 @@ class PhonePageTests(unittest.TestCase):
       let drawn = null;
       await b.load(data.files.render, data.assets + '/companion_look.js');
       if (data.withPage) window.PDPage.render = (view, ctx) => { drawn = ctx; return ''; };
-      await b.load(data.assets + '/companion_chat.js');
+      await b.load(data.assets + '/subscribe.js', data.assets + '/companion_chat.js');
       const act = (name, more = {}) => b.click('do', {do: name, ...more});
       const agree = async () => { await act('enter'); await act('talk'); };   // someone who has consented before
       const consent = () => act('adult');
@@ -111,6 +112,21 @@ class PhonePageTests(unittest.TestCase):
                 text, packs = self.page("shown.today = {limit: 50, left: data.today}; await agree(); return [el('left').textContent, el('packs').innerHTML];", today=today, left=left, unlocked=True)
                 self.assertEqual(text, count)
                 self.assertEqual("明天会有新的" in packs, left == 0)
+
+    SUBSCRIBE = {"chat_text": "每天<都>能聊", "chat_button": "订阅后聊天", "sheet_title": "选套餐", "sheet_text": "不自动续费", "done": "订阅成功", "mine": [],
+                 "plans": [{"id": "p1", "name": "AI 会员", "creator_id": None, "days": 30, "price_cents": 2990, "original_cents": None, "features": ["posts", "companion"], "daily_replies": 50, "badge": "", "note": "", "button": "订阅"}]}
+
+    def test_with_subscriptions_her_introduction_offers_the_plans_and_no_fee(self):
+        got = self.page("""const ORDERED = {id: 's1', reference: '77', status: 'pending', name: 'AI 会员', amount_cents: 2990, expires_at: 1800000000, pay_url: 'https://pay.example/x'};
+          b.serve({...replies, 'POST /api/subscriptions': ORDERED, 'POST /api/subscriptions/s1/refresh': {...ORDERED, status: 'paid'}});
+          await agree(); const intro = el('detail').innerHTML; await act('plans'); const list = el('sheet').innerHTML; await act('choose-plan', {id: 'p1'}); await b.settle(); return {intro, list, last: el('sheet').innerHTML, tab: opened[0].location.href};""",
+                        fans=True, live=True, agreed=True, unlocked=False, left=0, subscribe=self.SUBSCRIBE)
+        self.assertIn("每天&lt;都&gt;能聊", got["intro"])
+        self.assertIn('data-do="plans"', got["intro"])
+        self.assertNotIn("9.9", got["intro"])
+        self.assertIn("29.90", got["list"])
+        self.assertEqual(got["tab"], "https://pay.example/x")
+        self.assertIn("订阅成功", got["last"])
 
     def test_pictures_on_her_page_are_asked_for_in_one_size(self):
         self.assertEqual(self.page("return window.PDPage.sized(drawn.mediaUrl('m1'), 'avatar');", withPage=True), "/studio/api/page-media/m1?size=avatar")

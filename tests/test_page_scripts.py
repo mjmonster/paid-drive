@@ -19,7 +19,7 @@ def run(script, **data):
               "(async () => {%s})().then(r => process.stdout.write(JSON.stringify(r), () => process.exit(0)), e => {console.error(e); process.exit(1);})"
               % (json.dumps(str(ROOT / "tests/browser_stub.js")), script))
     files = {name: str(ROOT / "app" / path) for name, path in (
-        ("render", "static/render.js"), ("app", "static/app.js"), ("creators", "admin_static/creators.js"),
+        ("render", "static/render.js"), ("app", "static/app.js"), ("subscribe", "static/subscribe.js"), ("creators", "admin_static/creators.js"),
         ("settlements", "admin_static/settlements.js"), ("orders", "admin_static/orders.js"), ("stats", "admin_static/stats.js"),
         ("editor", "admin_static/editor.js"))}
     out = subprocess.run([NODE, "-e", source], input=json.dumps({"files": files, "base": ADMIN, **data}),
@@ -381,7 +381,7 @@ class StatsScriptTests(CreatorHarness):
           Object.assign(location, {pathname: data.path, search: data.search, host: 'shop.example'});
           document.referrer = data.referrer;
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.app);
           return b.calls.find(c => c.key === 'POST /api/stats/event').body;
         """, page=self.visit("beta-collection").json(), search=search, referrer=referrer, path=path)
 
@@ -409,7 +409,7 @@ class StayScriptTests(CreatorHarness):
           const show = async state => { document.visibilityState = state; await b.fire(document, 'visibilitychange'); };
           location.pathname = '/c/beta-collection';
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, 'POST /api/stats/stay': {}});
-          await b.load(data.files.render, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.app);
         """ + script + """
           await b.settle();
           return b.calls.filter(c => c.key === 'POST /api/stats/stay').map(c => c.body);
@@ -444,7 +444,7 @@ class ScrollCueTests(CreatorHarness):
           b.find('#scrollCue').rect = {left: 370, right: 416, top: 856, bottom: 914};
           b.find('#app ' + data.button).rect = {left: 30, right: 400, top: data.top, bottom: data.top + 44};
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.app);
           return b.find('#scrollCue').classList.contains('is-on');
         """, page=self.visit("beta-collection").json(), top=pay_top, button=button)
 
@@ -466,7 +466,7 @@ class ParkedOrderTests(CreatorHarness):
           location.pathname = '/c/beta-collection';
           b.store.set('paiddrive.pendingOrder', 'o1');
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/orders/o1/refresh': data.order, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.app);
           await b.fire(document, 'visibilitychange');
           await b.click('action', {action: 'purchase', tier: 'wechat'});
           return {modal: b.find('#modalContent').innerHTML, bootstraps: b.calls.filter(c => c.key === 'GET /api/bootstrap').length};
@@ -498,7 +498,7 @@ class CheckoutEmailTests(CreatorHarness):
           window.open = () => ({close() {}, location: {}});
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {},
             'POST /api/orders': {id: 'o1', reference: 'R1', status: 'pending', collection_slug: 'alpha-collection', pay_url: 'https://pay/1'}});
-          await b.load(data.files.render, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.app);
           await b.click('action', {action: 'purchase', tier: 'wechat'});
           const shown = b.find('#modalContent').innerHTML;
           const form = {dataset: {form: 'checkout', tier: 'wechat'}, elements: {email: {value: data.email}}, reportValidity: () => true, querySelector: () => b.find("#payButton")};

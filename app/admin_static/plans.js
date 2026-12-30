@@ -20,8 +20,16 @@ window.PDPlans = (() => {
       if (!ctx.active()) return;
       Object.assign(s, {data, found});
     } catch (error) { if (ctx.active()) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
-    root.innerHTML = '<div class="stats us"><section id="plList"></section><section id="plEdit"></section><section id="plPeople"></section><section id="plCost"></section></div>';
-    list(); edit(); people(); cost();
+    root.innerHTML = '<div class="stats us"><section id="plList"></section><section id="plPages"></section><section id="plEdit"></section><section id="plPeople"></section><section id="plCost"></section></div>';
+    list(); pagesList(); edit(); people(); cost();
+  }
+
+  function pagesList() {
+    el('plPages').innerHTML = `<h2 class="stats-title">改为订阅的主页</h2>
+      <p class="stats-note">打开后，这个主页的付费动态只能订阅，绿色按钮只卖微信（不含动态）；有包含 AI 聊天的套餐时，她的 AI 聊天也改为订阅。以前买过的人不受影响。关闭就恢复原来的卖法。按钮文字在「编辑」页的「订阅的文字」里改。</p>
+      <table class="stats-table"><thead><tr>${['主页', '在售套餐', '卖法', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${s.data.creators.map(c => `<tr><th scope="row"><a href="/c/${encodeURIComponent(c.slug)}" target="_blank" rel="noopener">${esc(c.name)} ↗</a></th>
+        <td>${c.offers || (c.subscribing ? '<span class="us-warn">没有，顾客买不到动态</span>' : 0)}</td><td><span class="cr-status${c.subscribing ? ' active' : ''}">${c.subscribing ? '订阅' : '一次付清'}</span></td>
+        <td class="cr-tools">${c.subscribing ? tool('once', '恢复一次付清', c.id) : tool('subscribe', '改为订阅', c.id, 'go')}</td></tr>`).join('')}</tbody></table>`;
   }
 
   function list() {
@@ -29,7 +37,6 @@ window.PDPlans = (() => {
     const full = p => p.daily_replies && each ? `<br><small>每天用满约 ¥${(each * p.daily_replies * p.days).toFixed(2)} 成本</small>` : '';
     el('plList').innerHTML = `<h2 class="stats-title">套餐</h2>
       ${on ? '' : '<p class="us-warn">账号还没有开放，所以现在不能订阅。请先在「用户」里开放账号。</p>'}
-      <p class="stats-note">主页上的订阅按钮还没有上线，现在上架的套餐，顾客暂时看不到。</p>
       ${plans.length ? `<table class="stats-table"><thead><tr>${['套餐', '适用', '价格', '时长', '包含', '状态', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${plans.map((p, i) =>
         `<tr><th scope="row">${esc(p.name)}</th><td>${esc(whose(p.creator_id))}</td><td>${yuan(p.price_cents)}${p.original_cents ? ` <s>${yuan(p.original_cents)}</s>` : ''}</td><td>${p.days} 天</td><td>${esc(has(p))}${full(p)}</td>
         <td><span class="cr-status${p.on_sale ? ' active' : ''}">${p.on_sale ? '已上架' : '未上架'}</span></td>
@@ -93,8 +100,10 @@ window.PDPlans = (() => {
     return changed('/api/subscriptions/plans/order', 'PUT', {ids}, '顺序已更新。');
   }
   const revoke = async (id, on) => { await changed(`/api/subscriptions/orders/${encodeURIComponent(id)}/revoked`, 'PUT', {on}, on ? '已停止。' : '已恢复。'); s.found = await search(); };
-  const ARMED = {delete: '删除后不能恢复。再点一次确认。', revoke: '这位用户会立刻失去这个套餐的权限。再点一次确认。'};
+  const page = (id, on) => changed('/api/subscriptions/pages/' + encodeURIComponent(id), 'PUT', {on}, on ? '已改为订阅，主页马上生效。' : '已恢复一次付清。');
+  const ARMED = {subscribe: '这个主页会马上改为订阅。再点一次确认。', once: '这个主页会马上恢复一次付清。再点一次确认。', delete: '删除后不能恢复。再点一次确认。', revoke: '这位用户会立刻失去这个套餐的权限。再点一次确认。'};
   const DO = {
+    subscribe: id => page(id, true), once: id => page(id, false),
     new: id => start('', s.data.templates[Number(id)]), edit: id => start(id, find(id)), copy: id => start('', find(id)), close: () => { s.editing = null; edit(); },
     up: id => move(id, -1), down: id => move(id, 1),
     on: id => changed(path(id) + '/sale', 'PUT', {on: true}, '已上架。'), off: id => changed(path(id) + '/sale', 'PUT', {on: false}, '已下架。已经订阅的人不受影响。'),
@@ -108,7 +117,7 @@ window.PDPlans = (() => {
     s.armed = '';
     if (ARMED[pl] && !sure) { s.armed = pl + id; s.ctx.toast(ARMED[pl], true); }
     else try { await DO[pl](id); } catch (error) { s.ctx.toast(error.message, true); }
-    if (s.ctx.active()) { list(); people(); }
+    if (s.ctx.active()) { list(); pagesList(); people(); }
   });
   document.addEventListener('submit', async event => {
     const [form, finding, rates] = ['#plForm', '#plFind', '#plRates'].map(name => event.target.closest(name));
@@ -122,7 +131,7 @@ window.PDPlans = (() => {
         edit();
       } else if (finding) { s.q = finding.elements.q.value.trim(); s.found = await search(); }
       else { await changed('/api/subscriptions/rates', 'PUT', Object.fromEntries(['hit', 'miss', 'output'].map(name => [name, Number(rates.elements[name].value)])), '价格已保存。'); cost(); }
-      if (s.ctx.active()) { list(); people(); }
+      if (s.ctx.active()) { list(); pagesList(); people(); }
     } catch (error) { s.ctx.toast(error.message, true); }
   });
   return {open};

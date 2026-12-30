@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing import Annotated
 
-from . import stats
+from . import account_words, stats
 from .access import audit, now, trade_taken
 from .payments import new_reference
 
@@ -80,6 +80,38 @@ def on_sale(con, creator_id) -> list:
 def _known_creator(con, plan):
     if plan.creator_id and not con.execute("SELECT 1 FROM creators WHERE id=?", (plan.creator_id,)).fetchone():
         raise ValueError("未找到这位UP主。")
+
+
+# ---- pages that sell by subscription -----------------------------------------------------
+
+def subscribing(con, creator_id) -> bool:
+    """Whether her posts are sold by subscription now, and WeChat by itself. While accounts are closed nobody could
+    subscribe, so her page then sells as it did before. Plans taken off sale do not bring the old sale back."""
+    row = con.execute("SELECT subscribing FROM creators WHERE id=?", (creator_id,)).fetchone()
+    return bool(row and row["subscribing"]) and account_words.is_open(con)
+
+
+def switch_page(con, creator_id, on) -> bool:
+    """ValueError when there would be no way to get her posts."""
+    if on and not any("posts" in plan["features"] for plan in on_sale(con, creator_id)):
+        raise ValueError("请先上架一个适用于她、包含付费动态的套餐。")
+    return con.execute("UPDATE creators SET subscribing=? WHERE id=?", (on, creator_id)).rowcount > 0
+
+
+def switched(con) -> set:
+    return {r["id"] for r in con.execute("SELECT id FROM creators WHERE subscribing=1")}
+
+
+def brief(sub) -> dict:
+    """What a page tells someone about a subscription of theirs."""
+    return {key: sub[key] for key in ("plan_id", "name", "creator_id", "features", "daily_replies", "starts_at", "expires_at")}
+
+
+def offered(con, mode, user_id, creator_id) -> dict:
+    """What her page shows about subscriptions, beside its words (app/page.py)."""
+    if not subscribing(con, creator_id):
+        return {"on": False, "plans": [], "mine": []}
+    return {"on": True, "plans": on_sale(con, creator_id), "mine": [brief(s) for s in of_user(con, mode, user_id) if s["creator_id"] in (None, creator_id)] if user_id else []}
 
 
 _COLUMNS = ("name", "creator_id", "days", "price_cents", "original_cents", "features_json", "daily_replies", "badge", "note", "button")

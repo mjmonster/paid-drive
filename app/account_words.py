@@ -40,10 +40,10 @@ class AccountWords(BaseModel):
     back: _words(12) = "返回主页"
     register_title: _words(20) = "注册账号"
     register_text: _words(120) = "不需要手机号。注册后，换手机登录也能看到已购内容。"
-    quick_button: _words(16) = "一键生成账号"
-    register_button: _words(12) = "注册"
+    quick_button: _words(16) = "同意协议，一键注册"
+    register_button: _words(16) = "同意协议并注册"
     to_login: _words(24) = "已有账号？去登录"
-    agree: _words(24) = "我已阅读并同意"
+    agree: _words(40) = "注册前请阅读"
     agreement_name: _words(20) = "《账号协议》"
     agreement: _words(10000) = AGREEMENT
     login_title: _words(20) = "登录"
@@ -77,9 +77,9 @@ class AccountWords(BaseModel):
 _LABELS = {   # name: (group; label; rows of the field, 0 = one line; help)
     "entry": ("主页上的按钮", "页脚按钮（未登录）", 0, ""), "mine": ("主页上的按钮", "页脚按钮（已登录）", 0, "也是账号页的标题"), "save_prompt": ("主页上的按钮", "买家卡片里的按钮", 0, "只给已购买、还没登录的人看"),
     "kept": ("主页上的按钮", "登录后付款成功的说明", 0, ""), "back": ("我的账号", "返回按钮", 0, ""),
-    "register_title": ("注册", "标题", 0, ""), "register_text": ("注册", "说明", 2, ""), "quick_button": ("注册", "自动生成账号的按钮", 0, ""), "register_button": ("注册", "注册按钮", 0, ""), "to_login": ("注册", "去登录的按钮", 0, ""),
+    "register_title": ("注册", "标题", 0, ""), "register_text": ("注册", "说明", 2, ""), "quick_button": ("注册", "自动生成账号并注册的按钮", 0, "必须写明「同意」"), "register_button": ("注册", "注册按钮", 0, "必须写明「同意」"), "to_login": ("注册", "去登录的按钮", 0, ""),
     "done_title": ("注册", "成功后的标题", 0, ""), "done_text": ("注册", "成功后的说明", 2, ""), "copy_button": ("注册", "复制按钮", 0, ""), "done_button": ("注册", "继续按钮", 0, ""),
-    "agree": ("协议", "勾选框的文字", 0, "后面接协议名称"), "agreement_name": ("协议", "协议名称", 0, ""), "agreement": ("协议", "协议全文", 14, "每个版本都会留底"),
+    "agree": ("协议", "按钮上方的一句话", 0, "后面接协议名称，点开看全文"), "agreement_name": ("协议", "协议名称", 0, ""), "agreement": ("协议", "协议全文", 14, "每个版本都会留底"),
     "login_title": ("登录", "标题", 0, ""), "login_button": ("登录", "登录按钮", 0, ""), "to_register": ("登录", "去注册的按钮", 0, ""), "forgot": ("登录", "忘记密码的提示", 2, ""),
     "purchases_title": ("我的账号", "已购内容的标题", 0, ""), "subscriptions_title": ("我的账号", "订阅的标题", 0, ""), "chats_title": ("我的账号", "聊天的标题", 0, ""), "nothing": ("我的账号", "什么都没有时", 0, ""),
     "merge_text": ("我的账号", "登录前购买的内容：说明", 2, ""), "merge_button": ("我的账号", "登录前购买的内容：按钮", 0, ""),
@@ -102,6 +102,9 @@ def load(con) -> dict:
 
 
 def store(con, words: AccountWords):
+    """Pressing the button is the consent (owner, 2026-12-30: no tick box), so the button has to say so."""
+    if not all("同意" in button for button in (words.register_button, words.quick_button)):
+        raise ValueError("两个注册按钮都要写明「同意」，因为点按钮就表示同意协议。")
     con.execute("INSERT INTO account_settings(id,content_json,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
                 (json.dumps(words.model_dump(), ensure_ascii=False), now()))
 

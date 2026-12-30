@@ -164,6 +164,12 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
                 "order": shown_order(pack_orders.waiting(con, fan_id, app_mode)), "simulated": app_mode != "live", "agreed": desk.agreed(con, caller),
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
+    def by_subscription(con, collection, caller) -> dict | None:
+        """The plans that open her chat, with her page's words for them. None while the chat is sold by itself."""
+        found = subscriptions.offered(con, app_mode, desk.account(caller), collection["id"]) if desk.for_fans else {"plans": []}
+        plans = [plan for plan in found["plans"] if "companion" in plan["features"]]
+        return {**pages.load(con, collection)["subscribe"], "plans": plans, "mine": found["mine"]} if plans else None
+
     def page_of(con, fan):
         return pages.load(con, catalog.get(fan["creator_id"]))
 
@@ -217,7 +223,8 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
         with db.connection() as con:
             shown = choosers.load(con)
             return {"chooser": {key: shown[key] for key in ("on", "title", "text")},
-                    "cards": choosers.cards(con, site.roster(con), collection["id"], lambda creator_id: desk.known(con, creator_id, caller), desk.for_fans, lambda creator_id: subscriptions.chat_pass(con, app_mode, desk.account(caller), creator_id))}
+                    "cards": choosers.cards(con, site.roster(con), collection["id"], lambda creator_id: desk.known(con, creator_id, caller), desk.for_fans, lambda creator_id: subscriptions.chat_pass(con, app_mode, desk.account(caller), creator_id),
+                                           lambda creator_id: (by_subscription(con, catalog.get(creator_id), caller) or {}).get("chat_button"))}
 
     @application.post(base + "/enter", include_in_schema=False)
     def enter(request: Request, response: Response, slug: str | None = None):
@@ -233,7 +240,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
             return {"name": rules.name_of(page), "avatar": page["profile"].get("avatar"), "cover": page["cover"].get("image"),
                     "look": looks.load(con, collection["id"]), "gradients": looks.gradients(), "terms": chat_terms.load(con), "support": site.support(page, desk.media),
                     "slug": collection["slug"], "intro": intros.load(con, collection["id"], page), "terms_version": chat_terms.confirmed(con),
-                    **desk.extras(con, collection, page), **fan_state(con, fan["id"] if fan else desk.meet(con, collection["id"], caller), caller)}
+                    "subscribe": by_subscription(con, collection, caller), **desk.extras(con, collection, page), **fan_state(con, fan["id"] if fan else desk.meet(con, collection["id"], caller), caller)}
 
     @application.get(base + "/fans/{fan_id}", include_in_schema=False)
     def get_fan(fan_id: str, request: Request):
@@ -269,6 +276,8 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
             open_to_them = fan["unlocked"] or chat.pass_of(con, app_mode, fan).subscribed
             if unlocking and open_to_them and not pack_orders.get(con, payload.id):
                 raise HTTPException(409, "已经解锁过了，请刷新页面。")
+            if unlocking and by_subscription(con, catalog.get(fan["creator_id"]), caller) and not pack_orders.get(con, payload.id):
+                raise HTTPException(409, "现在改为订阅了，请刷新页面。")
             if not unlocking and not open_to_them:
                 raise HTTPException(409, "请先解锁，再购买回复。")
             if pack not in ([companion.unlocking(tuning)] if unlocking else tuning["packs"]):

@@ -8,12 +8,12 @@ import re
 
 from . import bpage, creators, ip_region, order_clients, sources, stats
 
-FEATURES = ("content", "wechat", "unlock", "pack")   # paid posts / posts + WeChat / open her AI chat / more AI replies
+FEATURES = ("content", "wechat", "contact", "unlock", "pack")   # paid posts / posts + WeChat / WeChat alone / open her AI chat / more AI replies
 PAGE_SIZE = 50
 OTHERS = 50   # of the same customer
 
 _ALL = """(
-SELECT o.reference,o.mode,o.collection_id creator_id,CASE WHEN o.tier='content' THEN 'content' ELSE 'wechat' END feature,NULL replies,
+SELECT o.reference,o.mode,o.collection_id creator_id,CASE WHEN o.tier IN ('content','contact') THEN o.tier ELSE 'wechat' END feature,NULL replies,
        o.amount_cents,o.status,o.created_at,o.paid_at,o.provider_trade_no trade_no,o.payment_method method,
        COALESCE(p.verified_email,o.email) email,o.email email_typed,p.verified_email IS NOT NULL email_verified,p.revoked_at,
        o.session_id,NULL fan_id,NULL visitor,NULL tester,o.ab_page,o.variant,o.offer_id,o.rowid placed
