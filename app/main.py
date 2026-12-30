@@ -19,8 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
 from . import admin_web, auth, bpage, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats
-from .access import (access_level, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
-                     now, order_payload, session_purchase, token_hash, video_link_valid)
+from .access import (SELLS, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
+                     now, order_payload, session_purchase, token_hash, unlocked, video_link_valid)
 from .catalog import Catalog
 from .chat_model import ChatModel
 from .companion_settings import ModelSettings
@@ -238,10 +238,9 @@ def create_app(settings: Settings | None = None):
     chat_site = companion_talks.Site(db=db, catalog=catalog, model=companion_model, app_mode=settings.app_mode, gateway=gateway,
                                      settle_if_paid=settle_if_paid, limit=limit, support_qr=settings.support_qr_path is not None)
 
-    def my_purchase(sid, **filters):
+    def mine(request, collection_id):
         with db.connection() as con:
-            row = session_purchase(con, sid, mode=settings.app_mode, **filters)
-        return row
+            return unlocked(con, request.state.sid, collection_id, settings.app_mode)
 
     @application.middleware("http")
     async def browser_session(request, call_next):
@@ -315,7 +314,8 @@ def create_app(settings: Settings | None = None):
             current = catalog.for_slug(slug)
         if not current:
             raise HTTPException(404, "未找到这个合集。")
-        purchase = my_purchase(request.state.sid, collection_id=current["id"], version=current["version"] if selected_order else None)
+        held = mine(request, current["id"])
+        purchase = (held.of(current["version"]) if selected_order else held).purchase
         if not (purchase or selected_order or creators.visible(current["status"], settings.app_mode)):
             raise HTTPException(404, "未找到这个合集。")   # draft or removed; buyers and payment returns still get in
         collection = catalog.get(current["id"], purchase["version"]) if purchase else current
@@ -333,7 +333,7 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             content = pages.load(con, current)
             payers = pages.payer_count(con, current["id"], settings.app_mode)
-            level = access_level(con, request.state.sid, current["id"], settings.app_mode) if purchase else None
+            level = held.level if purchase else None
             peers = creators.row(con, settings.app_mode, current["id"])
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
@@ -427,8 +427,7 @@ def create_app(settings: Settings | None = None):
         email = normalize_email(payload.email)   # kept for customer service even when the site sends no mail
         with db.connection() as con:
             # Refuse only what this browser already has: a content buyer may still buy WeChat (full price).
-            owned = access_level(con, sid, collection["id"], settings.app_mode, version=collection["version"])
-            if owned == "wechat" or owned == tier:
+            if SELLS[tier] <= unlocked(con, sid, collection["id"], settings.app_mode).of(collection["version"]).features:
                 raise HTTPException(409, "当前浏览器已购买这个合集，请刷新页面查看。")
             existing = None if settings.app_mode == "demo" else con.execute(
                 "SELECT * FROM orders WHERE session_id=? AND collection_id=? AND version=? AND amount_cents=? AND offer_id IS ? AND tier IS ? AND mode='live' AND status='pending' ORDER BY created_at DESC,rowid DESC LIMIT 1",
@@ -529,7 +528,7 @@ def create_app(settings: Settings | None = None):
         limit("attach:" + request.state.sid, 8, 3600)
         limit("mailbox:" + email, 12, 3600)
         with db.transaction() as con:
-            purchase = session_purchase(con, request.state.sid, purchase_id=payload.purchase_id, mode=settings.app_mode)
+            purchase = session_purchase(con, request.state.sid, payload.purchase_id, settings.app_mode)
             if not purchase:
                 raise HTTPException(403, "请先在已购买的浏览器中打开合集，再添加邮箱。")
             enqueue_link(con, settings, purpose="verify", purchase_id=purchase["id"], email=email, ttl=1800)
@@ -594,7 +593,7 @@ def create_app(settings: Settings | None = None):
         if found is None:
             raise HTTPException(404, "未找到这张图片。")
         index, item = found
-        purchased = my_purchase(request.state.sid, collection_id=collection_id, version=version)
+        purchased = mine(request, collection_id).of(version).posts
         if not purchased and not creators.visible(collection["status"], settings.app_mode):
             raise HTTPException(404, "未找到这张图片。")
         if index >= collection["preview_count"] and not purchased:
@@ -617,7 +616,7 @@ def create_app(settings: Settings | None = None):
 
     @application.get("/files/{collection_id}/{version}/download")
     def download_collection(collection_id: str, version: str, request: Request):
-        if not my_purchase(request.state.sid, collection_id=collection_id, version=version):
+        if not mine(request, collection_id).of(version).posts:
             raise HTTPException(403, "购买合集后即可下载。")
         limit("zip:" + request.state.sid, 15, 3600)
         collection = catalog.get(collection_id, version)
@@ -647,12 +646,12 @@ def create_app(settings: Settings | None = None):
             collection = catalog.get(row["collection_id"])
             with db.connection() as con:
                 content = pages.load(con, collection) if collection else {"posts": [], "contact": {}}
-                level = access_level(con, request.state.sid, row["collection_id"], settings.app_mode)
+                held = unlocked(con, request.state.sid, row["collection_id"], settings.app_mode)
             _, marked = pages.previews(content)
             if media_id == content["contact"].get("qr"):
-                allowed = level == "wechat"            # the WeChat card is level 2 only
+                allowed = held.wechat                  # the WeChat card is level 2 only
             else:
-                allowed = level is not None or media_id in marked   # paid posts, or a preview anyone may see
+                allowed = held.posts or media_id in marked   # paid posts, or a preview anyone may see
             if not allowed:
                 raise HTTPException(403, "购买后即可查看。")
         return send_page_media(media_id, size, public=row["kind"] == "public")
@@ -683,7 +682,7 @@ def create_app(settings: Settings | None = None):
         return video
 
     def video_unlocked(con, video, sid):
-        return video["kind"] == "public" or access_level(con, sid, video["collection_id"], settings.app_mode) is not None
+        return video["kind"] == "public" or unlocked(con, sid, video["collection_id"], settings.app_mode).posts
 
     @application.get("/video/{video_id}")
     def video_file(video_id: str, request: Request, download: bool = False, token: str | None = None):
@@ -725,11 +724,11 @@ def create_app(settings: Settings | None = None):
         check_csrf(request)
         limit("video-link:" + request.state.sid, 60, 3600)
         video = converted_video(video_id)
-        purchase = my_purchase(request.state.sid, collection_id=video["collection_id"])
-        if not purchase:
+        held = mine(request, video["collection_id"])
+        if not held.posts:
             raise HTTPException(403, "购买后即可下载。")
         with db.transaction() as con:
-            token = issue_video_link(con, settings.app_mode, purchase["id"], video_id, VIDEO_LINK_SECONDS)
+            token = issue_video_link(con, settings.app_mode, held.purchase["id"], video_id, VIDEO_LINK_SECONDS)
         return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
 
     companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
