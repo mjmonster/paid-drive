@@ -306,6 +306,10 @@ class PhonePageTests(unittest.TestCase):
         self.assertNotIn('data-do="talk"', html)
         self.assertNotIn("免费", html)
 
+    def test_a_tap_on_unlock_is_reported_once_whether_or_not_anything_is_paid(self):
+        told = self.page("await act('enter'); const before = told(); await act('unlock'); await act('cancel'); await act('unlock'); return [before, told()];", **self.LOCKED)
+        self.assertEqual(told, [["seen", "opened", "agreed", "viewed"], ["seen", "opened", "agreed", "viewed", "wanted"]])
+
     def test_unlocking_leads_straight_to_the_payment(self):
         pay = self.page("await act('enter'); await consent(); await act('unlock'); return [el('age').hidden, sheet()];", newcomer=True, **self.LOCKED)
         self.assertTrue(pay[0])
