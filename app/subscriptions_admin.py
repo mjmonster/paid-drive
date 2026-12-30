@@ -41,9 +41,9 @@ def register(application, *, base, settings, db, current_admin):
     base += "/api/subscriptions"
 
     def overview(con) -> dict:
-        switched = subscriptions.switched(con)
+        switches = subscriptions.switches(con)
         return {"plans": subscriptions.plans(con), "templates": subscriptions.TEMPLATES, "features": subscriptions.FEATURES, "accounts_open": account_words.is_open(con), "cost": model_usage.report(con), "outdated": chat_terms.behind(con),
-                "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"], "subscribing": c["id"] in switched, "offers": len(subscriptions.on_sale(con, c["id"]))} for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]}
+                "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"], "subscribing": switches[c["id"]][0], "wechat_alone": switches[c["id"]][1], "offers": len(subscriptions.on_sale(con, c["id"]))} for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]}
 
     def change(request, event, reference, work, refused=(404, "没有找到，可能已经变了，请刷新。")):
         """One change in one transaction, with who made it. ``work`` answers False when it could not be done."""
@@ -99,6 +99,11 @@ def register(application, *, base, settings, db, current_admin):
                 raise HTTPException(409, str(error)) from None
             audit(con, "page_subscribing" if payload.on else "page_selling_once", f"{creator_id} by {session['username']}")
             return overview(con)
+
+    @application.put(base + "/pages/{creator_id}/wechat", include_in_schema=False)
+    def switch_wechat(creator_id: str, payload: Switch, request: Request):
+        """Her WeChat sold by itself, or only in plans that include it."""
+        return change(request, "wechat_alone" if payload.on else "wechat_in_plans_only", creator_id, lambda con: subscriptions.switch_wechat(con, creator_id, payload.on))
 
     @application.put(base + "/rates", include_in_schema=False)
     def set_rates(payload: model_usage.Rates, request: Request):

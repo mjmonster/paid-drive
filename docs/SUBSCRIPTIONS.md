@@ -5,7 +5,7 @@ Plans are made in the portal's 「订阅」 tab and sold to logged-in customers 
 ## Rules
 
 - A plan is for **one uploader or all of them** (later ones too), for a number of days, at one price. ZPay takes single payments, so nothing renews by itself.
-- **Features** are one line each in `FEATURES`; every line becomes a tick box on every plan. Today: paid posts, AI chat. WeChat is never part of a plan.
+- **Features** are one line each in `FEATURES`; every line becomes a tick box on every plan. Today: paid posts, AI chat, WeChat (owner, 2026-12-30). A plan of all uploaders with WeChat opens every uploader's. The card is shown while the plan lasts.
 - An order keeps the plan **as it was bought**. Changing or withdrawing a plan changes nothing for those who have it.
 - **Renewing** (the same plan, or the same things for the same uploaders) begins when the time left ends. Anything else begins at once, beside it: nothing is credited for an upgrade.
 - What was **bought for good** stays when a subscription ends. A subscriber sees the files on sale now; a buyer keeps the version bought.
@@ -17,7 +17,7 @@ Plans are made in the portal's 「订阅」 tab and sold to logged-in customers 
 One switch per uploader in 「订阅」, off as it starts (`subscribing`). It needs a plan with paid posts on sale, and accounts to be open; while they are closed the page sells as before.
 
 - **Posts:** the price card and every locked post open the list of plans. The prices are shown before the login. One-time sale of posts ends.
-- **WeChat** is a product of its own: level `contact`, the card without posts, at the page's WeChat price. Level `wechat`, bought before, keeps both.
+- **WeChat** is a product of its own: level `contact`, the card without posts, at the page's WeChat price. Level `wechat`, bought before, keeps both. One switch per page (`wechat_alone`, on as it starts) ends this sale: the green button then opens the plans that include WeChat, or is not shown when none does. Who bought it keeps it.
 - **AI chat:** offers the plans that include it. Without such a plan on sale it is unlocked for a fee as before. Who unlocked her before goes on, and can buy replies.
 - **Page B** of an A/B test shows again when it has a 「打开订阅套餐」 button. Until then everyone sees page A, and orders are not counted for B.
 - The words are the page's own, edited in 「编辑」 under 「订阅的文字」.

@@ -17,7 +17,7 @@ from .access import now
 PAYING = """AI 聊天有两种付费方式，以付款页面写明的为准。
 解锁：每位UP主的 AI 分身分别解锁，费用一次付清，包含付款页面写明的回复条数。
 订阅：付一次使用一段时间，期间每天有固定条数的回复。条数每天按北京时间 0 点重新计算，当天没用完的不累计。不会自动续费，到期后停止，需要再次购买。提前续费，时间加在原来的后面；换成另一种套餐会马上开始，原来的套餐照常到期，不折算差价。
-回复用完后可以购买回复套餐，单独购买的回复在订阅到期后仍然可以使用。这些费用都不包含微信。付款或使用中遇到问题，请联系客服。"""
+回复用完后可以购买回复套餐，单独购买的回复在订阅到期后仍然可以使用。解锁费和回复套餐不含微信；订阅是否包含微信，以付款页面写明的为准。付款或使用中遇到问题，请联系客服。"""
 # Until 2026-12-30, before subscriptions. The form offers the new one (`draft`); fans keep what they agreed to until it is saved.
 FEE_PAYING = """每位UP主的 AI 分身需要分别解锁。解锁费一次付清，包含付款页面写明的回复条数。回复用完后可以购买回复套餐。解锁费和套餐都不会自动续费，只用于对应UP主的 AI 聊天，不包含微信和付费动态。付款或使用中遇到问题，请联系客服。"""
 # Until 2026-12-27. Still true to what a fan agreed to, so it stays for them until the admin saves the new one.

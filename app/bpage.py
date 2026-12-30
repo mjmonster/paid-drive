@@ -110,12 +110,13 @@ def store(con, collection_id, content):
                 (collection_id, json.dumps(content, ensure_ascii=False), now()))
 
 
-def on_offer(content, by_subscription, subscribing) -> list | None:
+def on_offer(content, by_subscription, subscribing, wechat_alone) -> list | None:
     """The buttons that sell what this page sells now; None when the page as a whole says something else, and everyone
-    should get page A. ``by_subscription``: how this page sells; ``subscribing(id)``: how another one does."""
+    should get page A. ``by_subscription``: how this page sells; ``subscribing(id)``: how another one does;
+    ``wechat_alone(id)``: whether her WeChat is sold by itself."""
     buttons = content["offers"]
     shown = [o for o in buttons if (by_subscription if o.get("tier") == "plans" else
-                                    not subscribing(o["unlock"]) or by_subscription and o.get("tier", "wechat") == "wechat")]
+                                    not subscribing(o["unlock"]) or by_subscription and o.get("tier", "wechat") == "wechat" and wechat_alone(o["unlock"]))]
     if by_subscription and not any(o.get("tier") == "plans" for o in shown) or buttons and not shown:
         return None
     return shown
