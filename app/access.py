@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -91,33 +92,53 @@ def fulfil_order(db, settings, order_id: str, provider_trade_no: str):
         return dict(con.execute("SELECT * FROM purchases WHERE id=?", (pid,)).fetchone())
 
 
-def session_purchase(con, session_id, collection_id=None, version=None, purchase_id=None, mode=None):
-    query = "SELECT p.*,o.reference FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id JOIN orders o ON o.id=p.order_id WHERE sp.session_id=? AND p.revoked_at IS NULL AND o.status='paid'"
-    args = [session_id]
-    if mode is not None:
-        query += " AND o.mode=?"
-        args.append(mode)
-    for field, value in (("collection_id", collection_id), ("version", version), ("id", purchase_id)):
-        if value is not None:
-            query += f" AND p.{field}=?"
-            args.append(value)
-    query += " ORDER BY p.created_at DESC,p.id DESC LIMIT 1"
-    return con.execute(query, args).fetchone()
+def session_purchase(con, session_id, purchase_id, mode):
+    """One particular purchase, if this browser holds it. What it opens is a question for `unlocked`."""
+    return con.execute("SELECT p.* FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id JOIN orders o ON o.id=p.order_id "
+                       "WHERE sp.session_id=? AND p.id=? AND o.mode=? AND p.revoked_at IS NULL AND o.status='paid'", (session_id, purchase_id, mode)).fetchone()
 
 
-def access_level(con, session_id, collection_id, mode, version=None):
-    """This browser's level for a collection: None, 'content' (paid posts) or 'wechat'
-    (posts + contact card). The highest of its paid, unrevoked purchases; orders from
-    before price levels existed (tier NULL) bought everything, so they count as 'wechat'."""
-    query = ("SELECT COALESCE(o.tier,'wechat') tier FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id "
-             "JOIN orders o ON o.id=p.order_id WHERE sp.session_id=? AND p.collection_id=? AND o.mode=? "
-             "AND p.revoked_at IS NULL AND o.status='paid'")
-    args = [session_id, collection_id, mode]
-    if version is not None:
-        query += " AND p.version=?"
-        args.append(version)
-    tiers = {row["tier"] for row in con.execute(query, args)}
-    return "wechat" if "wechat" in tiers else "content" if tiers else None
+# What each price level sells. A level this version does not know opens nothing.
+SELLS = {"content": frozenset({"posts"}), "wechat": frozenset({"posts", "wechat"})}
+
+
+@dataclass(frozen=True)
+class Unlocked:
+    """What one browser has unlocked of one collection. Every route that guards something sold asks this and nothing else."""
+    purchases: tuple = ()   # paid and not revoked, newest first
+
+    def of(self, version) -> "Unlocked":
+        """Only what was bought with this version: the collection's own files never change under a buyer."""
+        return Unlocked(tuple(p for p in self.purchases if p["version"] == version))
+
+    @property
+    def features(self) -> frozenset:
+        return frozenset().union(*(SELLS.get(p["tier"], frozenset()) for p in self.purchases))
+
+    @property
+    def posts(self) -> bool:
+        return "posts" in self.features
+
+    @property
+    def wechat(self) -> bool:
+        return "wechat" in self.features
+
+    @property
+    def level(self) -> str | None:
+        """The page's word for it."""
+        return "wechat" if self.wechat else "content" if self.posts else None
+
+    @property
+    def purchase(self):
+        return self.purchases[0] if self.purchases else None
+
+
+def unlocked(con, session_id, collection_id, mode) -> Unlocked:
+    """Orders from before price levels existed (tier NULL) bought everything, so they count as 'wechat'."""
+    return Unlocked(tuple(con.execute(
+        "SELECT p.*,o.reference,COALESCE(o.tier,'wechat') tier FROM purchases p JOIN session_purchases sp ON sp.purchase_id=p.id "
+        "JOIN orders o ON o.id=p.order_id WHERE sp.session_id=? AND p.collection_id=? AND o.mode=? "
+        "AND p.revoked_at IS NULL AND o.status='paid' ORDER BY p.created_at DESC,p.id DESC", (session_id, collection_id, mode))))
 
 
 def issue_video_link(con, mode, purchase_id, video_id, ttl):

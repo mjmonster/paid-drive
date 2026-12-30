@@ -99,7 +99,7 @@ All four parts of the build are done (2026-12-25), admin-only. Interview script:
 - The safety rules run in code before and after the model, for every new path, including greetings, openings and retries.
 - `test_customers_have_no_way_to_reach_it` stays green.
 - Never write to `.env`, touch production, or read real customer data. Ask the owner.
-- Chat must never create a `purchases` row: `access_level` treats an unknown tier as paid content.
+- Chat must never create a `purchases` row: `unlocked` (`app/access.py`) reads those as what someone bought.
 
 ## Working here
 - Tests: `/Users/mewtwo/Workspace/PaidDrive/.venv/bin/python -m unittest discover -s tests` (about 35 seconds).

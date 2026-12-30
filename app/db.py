@@ -297,7 +297,7 @@ CREATE TABLE IF NOT EXISTS companion_ratings (
     created_at INTEGER NOT NULL
 );
 -- Message packs added to a fan. Only simulated ones exist: no money, no order, and never a `purchases` row, which
--- access_level would read as paid content.
+-- access.py would read as something bought.
 CREATE TABLE IF NOT EXISTS companion_packs (
     id TEXT PRIMARY KEY,
     fan_id TEXT NOT NULL REFERENCES companion_fans(id) ON DELETE CASCADE,

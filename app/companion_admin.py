@@ -124,7 +124,7 @@ class AdminDesk(talks.Desk):
                 "page": pages.for_viewer(page, collection, unlocked=False, payer_count=pages.payer_count(con, collection["id"], mode), peers=creators.row(con, mode, collection["id"]))}
 
 
-def register(application, *, base, site, current_admin, collection_for, app_url):
+def register(application, *, base, site, current_admin, page_editor, collection_for, app_url):
     db, catalog, model, limit, app_mode = site.db, site.catalog, site.model, site.limit, site.app_mode
     portal, base = base, base + "/api/companion"
     shared = talks.serve(application, base, AdminDesk(site, current_admin, portal), site, collection_for)
@@ -141,15 +141,13 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.get(base, include_in_schema=False)
     def get_companion(request: Request, slug: str | None = None):
-        current_admin(request)
-        collection = collection_for(slug)
+        _, collection = page_editor(request, slug)
         with db.connection() as con:
             return described(con, collection["id"], pages.load(con, collection))
 
     @application.put(base, include_in_schema=False)
     def put_companion(payload: PersonaRequest, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             page = pages.load(con, collection)
             try:
@@ -161,8 +159,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.put(base + "/stage", include_in_schema=False)
     def switch_stage(payload: StageRequest, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             missing = "" if payload.stage == "off" else site.missing_for_fans(con, collection) if payload.stage == "public" else ready.missing(con, collection["id"], model.name)
             if missing:
@@ -173,8 +170,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.put(base + "/tuning", include_in_schema=False)
     def tune(payload: TuningRequest, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             if not companion.tune(con, collection["id"], payload.model_dump()):
                 raise HTTPException(409, "请先保存人设。")
@@ -207,8 +203,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.put(base + "/look", include_in_schema=False)
     def restyle(payload: looks.Look, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             page = pages.load(con, collection)
             try:
@@ -222,8 +217,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.put(base + "/intro", include_in_schema=False)
     def introduce(payload: intros.Intro, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             page = pages.load(con, collection)
             try:
@@ -290,8 +284,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.post(base + "/fans", include_in_schema=False)
     def add_fan(payload: FanRequest, request: Request, slug: str | None = None):
-        current_admin(request, write=True)
-        collection = collection_for(slug)
+        _, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             try:
                 return shared.fan_state(con, fans.add(con, collection["id"], payload.name), {})
@@ -349,8 +342,7 @@ def register(application, *, base, site, current_admin, collection_for, app_url)
 
     @application.get(base + "/ratings", include_in_schema=False)
     def list_ratings(request: Request, slug: str | None = None):
-        current_admin(request)
-        collection = collection_for(slug)
+        _, collection = page_editor(request, slug)
         with db.connection() as con:
             return {"ratings": ratings.listing(con, collection["id"]), "from_fans": ratings.from_fans(con, collection["id"])}
 

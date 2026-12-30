@@ -112,6 +112,11 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             raise HTTPException(404, "未找到这个合集。")
         return collection
 
+    def page_editor(request, slug, write=False):
+        """(session, page) for whoever may work on this page: today the admin, on every page. The one place to
+        ask, so an uploader who may edit only her own needs a rule here and nowhere else."""
+        return current_admin(request, write=write), collection_for(slug)
+
     def choices():
         """Creators to pick from, by the name on their page (removed ones are managed in the 「UP主」 tab)."""
         with db.connection() as con:
@@ -211,8 +216,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     @application.get(base + "/api/page", include_in_schema=False)
     def get_page(request: Request, slug: str | None = None):
-        current_admin(request)
-        collection = collection_for(slug)
+        _, collection = page_editor(request, slug)
         with db.connection() as con:
             content = pages.load(con, collection)
             count = pages.payer_count(con, collection["id"], settings.app_mode)
@@ -347,12 +351,11 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
             return settlement(con, creator_id)
 
-    companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, collection_for=collection_for, app_url=settings.app_url)
+    companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, page_editor=page_editor, collection_for=collection_for, app_url=settings.app_url)
 
     @application.put(base + "/api/page", include_in_schema=False)
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             try:
                 clean = pages.validate(payload.content, collection, pages.media_kinds(con, collection["id"]),
@@ -368,8 +371,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/api/ab", include_in_schema=False)
     def get_ab(request: Request, slug: str | None = None):
         """The page's A/B test settings and its page B (seeded on first open)."""
-        current_admin(request)
-        collection = collection_for(slug)
+        _, collection = page_editor(request, slug)
         with db.connection() as con:
             content = bpage.load(con, collection, pages.price_cents(con, collection))
             experiment = experiments.settings(con, settings.app_mode, collection["id"])
@@ -379,8 +381,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     @application.put(base + "/api/ab", include_in_schema=False)
     def put_ab(payload: AbRequest, request: Request, slug: str | None = None):
-        session = current_admin(request, write=True)
-        collection = collection_for(slug)
+        session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
             try:
                 clean = bpage.validate(payload.content, {c["id"] for c in catalog.all_current(removed=False)},
@@ -397,8 +398,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/api/ab/stats", include_in_schema=False)
     def get_ab_stats(request: Request, slug: str | None = None, days: int = 7):
         """Page A vs page B for this page's test, plus each B price button."""
-        current_admin(request)
-        collection = collection_for(slug)
+        _, collection = page_editor(request, slug)
         with db.connection() as con:
             offers = bpage.load(con, collection, pages.price_cents(con, collection))["offers"]
             report = stats.ab_report(con, settings.app_mode, collection["id"], offers, days)
@@ -407,11 +407,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     @application.post(base + "/api/uploads", include_in_schema=False)
     async def upload(request: Request, slug: str | None = None, kind: str = "public"):
-        current_admin(request, write=True)
+        _, collection = page_editor(request, slug, write=True)
         limit("admin-upload:" + client_ip(request), 120, 3600)
         if kind not in {"public", "private"}:
             raise HTTPException(422, "图片类型不正确。")
-        collection = collection_for(slug)
         data = await request.body()
         if len(data) > pages.MAX_UPLOAD_BYTES:
             raise HTTPException(413, "图片不能超过 5 MB。")
@@ -427,11 +426,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.post(base + "/api/videos", include_in_schema=False)
     async def upload_video(request: Request, slug: str | None = None, kind: str = "public"):
         """Streams to disk (never held in memory), then queues the conversion."""
-        current_admin(request, write=True)
+        _, collection = page_editor(request, slug, write=True)
         limit("admin-video:" + client_ip(request), 60, 3600)
         if kind not in {"public", "private"}:
             raise HTTPException(422, "视频类型不正确。")
-        collection = collection_for(slug)
         announced = request.headers.get("content-length", "")
         try:
             videos.check_room(int(announced) if announced.isdigit() else 0)
@@ -453,8 +451,8 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     @application.get(base + "/api/videos", include_in_schema=False)
     def list_videos(request: Request, slug: str | None = None):
-        current_admin(request)
-        return {"videos": video_states(collection_for(slug)["id"])}
+        _, collection = page_editor(request, slug)
+        return {"videos": video_states(collection["id"])}
 
     @application.post(base + "/api/videos/{video_id}/retry", include_in_schema=False)
     def retry_video(video_id: str, request: Request):
