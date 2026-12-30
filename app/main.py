@@ -152,6 +152,15 @@ def create_app(settings: Settings | None = None):
         con.execute("INSERT INTO sessions(id,csrf_token,expires_at) VALUES(?,?,?)", (sid, csrf, now() + settings.session_days * 86400))
         return raw, sid, csrf
 
+    def renew_session(session):
+        """A visit gives the session its full time again, at most once a day. True when it did."""
+        full = now() + settings.session_days * 86400
+        if session["expires_at"] > full - 86400:
+            return False
+        with db.transaction() as con:
+            # Only from the time that was read: of several requests at once one renews, and a session `redeem` ended stays ended.
+            return con.execute("UPDATE sessions SET expires_at=? WHERE id=? AND expires_at=?", (full, session["id"], session["expires_at"])).rowcount > 0
+
     def limit(bucket, maximum, seconds):
         # Persisted so changing cookies and app restarts do not erase limits.
         bucket = token_hash(bucket)
@@ -273,6 +282,10 @@ def create_app(settings: Settings | None = None):
             response = JSONResponse({"detail": "请求内容过大。"}, status_code=413)
         else:
             response = await call_next(request)
+        # Never with a public answer: a shared cache could keep the cookie and hand this buyer's access to others.
+        if (needs_session and session and not getattr(request.state, "new_cookie", None)
+                and "public" not in response.headers.get("Cache-Control", "") and renew_session(session)):
+            request.state.new_cookie = raw
         if getattr(request.state, "new_cookie", None):
             response.set_cookie(cookie_name, request.state.new_cookie, max_age=settings.session_days * 86400,
                                 secure=settings.app_mode == "live", httponly=True, samesite="lax", path="/")
