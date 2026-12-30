@@ -1,0 +1,154 @@
+/* The account page: register, log in, and what belongs to the account. Every word on a button comes from the portal's
+ * 「用户」 tab. ?next= is where to go back to, #invite= an uploader's invitation. The password is never kept in the
+ * browser: after registering it is shown once, to be copied or saved by the browser's own password manager. */
+(() => {
+  'use strict';
+  const {esc} = window.PDPage;
+  const KNOWN = 'pd-account';   // the last user name used here, so a returning person gets the login first
+  const box = document.querySelector('#account');
+  const s = {data: null, view: '', next: '', invite: '', page: null, fresh: null, busy: false, timer: 0};
+  const w = name => esc(s.data.words[name]);
+
+  async function api(path, method = 'GET', body) {
+    let response;
+    try {
+      response = await fetch('/api/account' + path, {method, credentials: 'same-origin', cache: 'no-store',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': s.data?.csrf_token || ''}, body: body && JSON.stringify(body)});
+    } catch { throw new Error('网络连接暂时不可用，请检查网络后重试。'); }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '请检查填写的内容后重试。');
+    return result;
+  }
+  function toast(text) {
+    const node = document.querySelector('#toast');
+    node.textContent = text; node.hidden = false;
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => { node.hidden = true; }, 2600);
+  }
+  const remembered = () => { try { return localStorage.getItem(KNOWN) || ''; } catch { return ''; } };
+  function remember(name) { try { localStorage.setItem(KNOWN, name); } catch { /* the login then starts empty */ } }
+
+  // ---- drawing ---------------------------------------------------------------------
+  const button = (action, word, cls = 'text-button') => `<button class="${cls}" type="button" data-do="${action}">${w(word)}</button>`;
+  const card = (title, body) => `<section class="contact-card acct-card"><h2>${title}</h2>${body}</section>`;
+  const input = (label, name, type, complete, more = '') => `<label class="acct-field">${label}<input class="text-input" name="${name}" type="${type}" autocomplete="${complete}" autocapitalize="off" spellcheck="false" required ${more}></label>`;
+  const error = '<p class="form-message form-error" id="accountError" role="alert" hidden></p>';
+  const submit = word => `${error}<button class="btn btn-primary btn-block" type="submit">${w(word)}</button>`;
+
+  function invitation() {
+    if (!s.page) return '';
+    return card(w('invite_title'), `<p>${w('invite_text').replace('{名字}', () => esc(s.page.name))}</p>${s.data.me ? button('accept', 'invite_button', 'btn btn-primary btn-block') : ''}`);
+  }
+  const canRegister = () => s.data.open || Boolean(s.page);
+  const VIEWS = {
+    login: () => `${invitation()}${card(w('login_title'), `<form data-form="login">
+      ${input('用户名', 'username', 'text', 'username', `maxlength="20" value="${esc(remembered())}"`)}${input('密码', 'password', 'password', 'current-password', 'maxlength="64"')}
+      ${submit('login_button')}</form><p class="fine center">${w('forgot')}</p>${canRegister() ? button('to-register', 'to_register') : ''}`)}`,
+    register: () => `${invitation()}${card(w('register_title'), `<p>${w('register_text')}</p><form data-form="register">
+      ${button('quick', 'quick_button', 'btn btn-ghost btn-block')}
+      ${input('用户名', 'username', 'text', 'username', 'minlength="2" maxlength="20"')}<p class="fine">2 到 20 个字，可以用中文、字母、数字和 _。</p>
+      ${input('密码（至少 8 位）', 'password', 'password', 'new-password', 'minlength="8" maxlength="64"')}
+      <label class="acct-tick"><input type="checkbox" name="agree" required><span>${w('agree')}${w('agreement_name')}</span></label>
+      <details class="acct-terms"><summary>查看${w('agreement_name')}</summary><p>${esc(s.data.agreement.text)}</p></details>
+      ${submit('register_button')}</form>${button('to-login', 'to_login')}`)}`,
+    done: () => card(w('done_title'), `<p>${w('done_text')}</p><dl class="acct-new"><dt>用户名</dt><dd>${esc(s.fresh.username)}</dd><dt>密码</dt><dd>${esc(s.fresh.password)}</dd></dl>
+      ${button('copy', 'copy_button', 'btn btn-ghost btn-block')}${button('done', 'done_button', 'btn btn-primary btn-block')}`),
+    me: () => {
+      const {me} = s.data, rows = list => `<ul class="acct-list">${list.join('')}</ul>`;
+      const link = (item, path, note) => `<li><a href="/c/${encodeURIComponent(item.slug)}${path}">${esc(item.name)}</a><span>${note}</span></li>`;
+      const loose = me.loose.purchases || me.loose.chats;
+      return `<header class="acct-head"><h1>${w('mine')}</h1><p>${esc(me.username)}</p></header>${invitation()}
+        ${loose ? card(w('merge_button'), `<p>${w('merge_text')}</p>${button('merge', 'merge_button', 'btn btn-primary btn-block')}`) : ''}
+        ${me.pages.length ? card(w('pages_title'), rows(me.pages.map(p => link(p, '', '')))) : ''}
+        ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', p.level === 'wechat' ? '内容 + 微信' : '内容'))) : `<p>${w('nothing')}</p>`)}
+        ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => link(c, '/chat', `还剩 ${c.left} 条`)))) : ''}
+        ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email"><label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(me.email || '')}"></label><button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}
+        ${card(w('password_title'), `<p>${w('password_text')}</p><form data-form="password">${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}<button class="btn btn-ghost btn-block" type="submit">${w('password_button')}</button></form>`)}
+        <p class="fine center">${w('logout_text')}</p>${button('logout', 'logout_button')}`;
+    },
+  };
+  function show(view) {
+    s.view = view;
+    document.title = s.data.words[{login: 'login_title', register: 'register_title', done: 'done_title', me: 'mine'}[view]];
+    box.innerHTML = VIEWS[view]() + (view === 'done' ? '' : `<p class="acct-back"><a class="text-button" href="${esc(s.next || '/')}">${w('back')}</a></p>`);
+    window.scrollTo(0, 0);
+  }
+  function complain(text) {
+    const place = document.querySelector('#accountError');
+    if (place && s.view !== 'me') { place.textContent = text; place.hidden = false; } else toast(text);
+  }
+
+  // ---- what happens --------------------------------------------------------------------
+  /** Logged in: back to where they came from, unless there is something here to decide first. */
+  function arrived() {
+    const {me} = s.data;
+    if (s.next && !s.page && !me.loose.purchases && !me.loose.chats) { location.assign(s.next); return; }
+    show('me');
+  }
+  const pick = (letters, n) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => letters[v % letters.length]).join('');
+  const DO = {
+    'to-login': () => show('login'), 'to-register': () => show('register'),
+    quick() {
+      const {username, password} = document.querySelector('#account form').elements, letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+      username.value = '用户_' + pick(letters, 6);
+      password.value = pick(letters, 12);
+      password.type = 'text';   // nobody can remember what they never saw
+    },
+    async copy() {
+      const text = `用户名：${s.fresh.username}\n密码：${s.fresh.password}`;
+      try { await navigator.clipboard.writeText(text); toast('已复制，请粘贴保存。'); } catch { toast('复制失败，请截图保存。'); }
+    },
+    done() { s.fresh = null; arrived(); },
+    async merge() { s.data = await api('/merge', 'POST', {}); toast('已加入你的账号。'); show('me'); },
+    async accept() { s.data = await api('/invite/accept', 'POST', {invite: s.invite}); forgetInvite(); toast('已接受邀请。'); show('me'); },
+    async logout() { await api('/logout', 'POST', {}); s.data = await api(''); show('login'); },
+  };
+  const SEND = {
+    async login({username, password}) {
+      s.data = await api('/login', 'POST', {username: username.value, password: password.value});
+      remember(s.data.me.username);
+      arrived();
+    },
+    async register({username, password, agree}) {
+      if (!agree.checked) { complain('请先阅读并勾选协议。'); return; }
+      const fresh = {username: username.value.trim(), password: password.value};
+      s.data = await api('/register', 'POST', {...fresh, agreement: s.data.agreement.id, ...(s.page ? {invite: s.invite} : {})});
+      s.fresh = fresh;
+      remember(fresh.username);
+      forgetInvite();
+      show('done');
+    },
+    async email({email}) { s.data = await api('/email', 'PUT', {email: email.value}); toast(s.data.me.email ? '邮箱已保存。' : '邮箱已删除。'); show('me'); },
+    async password(fields) { await api('/password', 'PUT', {old: fields.old.value, new: fields.new.value}); toast('密码已修改。'); show('me'); },
+  };
+  function forgetInvite() {
+    if (!s.invite) return;
+    Object.assign(s, {invite: '', page: null});
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  async function run(work) {
+    if (s.busy) return;
+    s.busy = true;
+    try { await work(); } catch (problem) { complain(problem.message); } finally { s.busy = false; }
+  }
+  document.addEventListener('click', event => {
+    const action = event.target.closest('[data-do]')?.dataset.do;
+    if (Object.hasOwn(DO, action || '')) return run(DO[action]);
+  });
+  document.addEventListener('submit', event => {
+    const form = event.target.closest('form[data-form]');
+    if (!form) return;
+    event.preventDefault();
+    return run(() => SEND[form.dataset.form](form.elements));
+  });
+
+  async function start() {
+    const next = new URLSearchParams(location.search).get('next') || '';
+    s.next = /^\/c\/[A-Za-z0-9_-]+(\/chat)?$/.test(next) ? next : '';   // only an uploader's page or her chat, never another site
+    s.invite = /^#invite=(.+)/.exec(location.hash || '')?.[1] || '';
+    try { s.data = await api(''); } catch (problem) { box.innerHTML = `<p class="fine center">${esc(problem.message)}</p>`; return; }
+    if (s.invite) try { s.page = await api('/invite', 'POST', {invite: s.invite}); } catch (problem) { toast(problem.message); }
+    show(s.data.me ? 'me' : canRegister() && !remembered() ? 'register' : 'login');
+  }
+  start();
+})();

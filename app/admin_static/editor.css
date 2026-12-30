@@ -395,3 +395,13 @@ p.cp-ready{max-width:none;font-size:14px}
 .tm-found li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 14px;font-size:13.5px;line-height:21px}
 .tm-found li+li{border-top:1px solid var(--line)}.tm-found span{flex:1;min-width:200px;color:var(--ink-2)}
 .lk-seen{flex-wrap:wrap;justify-content:center}
+
+/* 「用户」 */
+.us-switch{display:flex;align-items:center;gap:12px}
+.us-warn{margin-top:10px;padding:10px 12px;border-radius:10px;background:#fff7d6;color:#7a5b00;font-size:13px}
+.us-given{flex-basis:100%;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#e7f8ee;font-size:13px;word-break:break-all;user-select:text}
+.us .cr-add select{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:inherit;font-size:13px;background:#fff}
+.us-group{border:1px solid var(--line);border-radius:12px;background:#fff;padding:0 14px;margin-bottom:8px}
+.us-group summary{padding:12px 0;font-size:14px;font-weight:600;cursor:pointer}
+.us-group small{font-weight:400;color:var(--sub)}
+.us-text{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;line-height:1.6}

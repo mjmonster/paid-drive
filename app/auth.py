@@ -40,7 +40,7 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 # Verified against when the username is unknown, so both failures cost the same time.
-_DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
 def create_admin(db, username: str, password: str):
@@ -80,7 +80,7 @@ def ensure_admin(db, username: str, password: str):
 def authenticate(db, username: str, password: str):
     with db.connection() as con:
         row = con.execute("SELECT * FROM admins WHERE username=?", (username,)).fetchone()
-    ok = verify_password(password, row["password_hash"] if row else _DUMMY_HASH)
+    ok = verify_password(password, row["password_hash"] if row else DUMMY_HASH)
     return row if row and ok else None
 
 

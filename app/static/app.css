@@ -302,3 +302,30 @@ dialog#modal.lightbox{align-items:center}
 .video-wait{font-size:13px;color:#5b6370}
 .lightbox-stage video{display:block;max-width:100%;max-height:72vh;border-radius:10px;background:#000}
 .video-link{font-size:12px;word-break:break-all;background:rgba(127,127,127,.12);border-radius:8px;padding:10px;margin:0 0 12px;user-select:all;-webkit-user-select:all}
+
+/* the account page (account.html) */
+.acct{min-height:100vh;padding:28px 16px calc(28px + var(--safe));display:flex;flex-direction:column;gap:14px}
+.acct-head h1{font-size:22px;font-weight:700}
+.acct-head p{font-size:14px;color:var(--ink-2);margin-top:4px;word-break:break-all}
+.acct-card{text-align:left;padding:18px 16px}
+.acct-card h2{font-size:16px;font-weight:700;margin-bottom:8px}
+.acct-card p{font-size:13px;color:var(--ink-2);line-height:1.7}
+.acct-card p.fine{font-size:11.5px;color:var(--sub)}
+.acct-card .form-error{color:#b42318}
+.acct-card .btn-block{margin-top:12px}
+.acct-field{display:block;margin-top:12px;font-size:13px;color:var(--ink-2)}
+.acct-field .text-input{margin-top:6px}
+.acct-tick{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:8px;font-size:13px;color:var(--ink-2)}
+.acct-tick input{width:20px;height:20px;accent-color:var(--brand)}
+.acct-terms summary{min-height:32px;font-size:13px;color:var(--warm);cursor:pointer}
+.acct-terms p{max-height:240px;overflow:auto;white-space:pre-wrap;padding:10px 12px;border-radius:var(--r-sm);background:var(--bg)}
+.acct-list{list-style:none;margin:0;padding:0}
+.acct-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:14px;border-top:1px solid var(--line)}
+.acct-list li:first-child{border-top:0}
+.acct-list a{flex:1;padding:12px 0;font-weight:500}
+.acct-list span{font-size:12px;color:var(--sub)}
+.acct-new{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:12px 0 0;padding:12px 14px;border-radius:var(--r-sm);background:var(--bg);font-size:15px}
+.acct-new dt{color:var(--sub)}
+.acct-new dd{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;user-select:all}
+.acct .text-button{display:block;margin:6px auto 0;min-height:44px}
+.acct-back{text-align:center}

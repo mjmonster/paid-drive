@@ -44,6 +44,12 @@ def record(con, mode: str, collection_id: str, session_id: str, kind: str, times
                     (day_of(timestamp or now()), mode, collection_id, visitor))
 
 
+def moved(con, old_session: str, new_session: str):
+    """The browser got a new session: it stays the same visitor, with the same page of a running test."""
+    for table in ("page_visits", "visitor_sources", "experiment_assignments"):
+        con.execute(f"UPDATE {table} SET visitor=? WHERE visitor=?", (visitor_id(new_session), visitor_id(old_session)))
+
+
 def add_stay(con, mode: str, collection_id: str, session_id: str, seconds: int):
     """Add time to this browser's latest visit to the page, so a stay past midnight belongs to the day it
     began. Without a reported visit there is nothing to add to: time alone never makes a visitor."""

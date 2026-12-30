@@ -48,6 +48,11 @@ def of_visitor(con, visitor) -> list:
     return [r["id"] for r in con.execute("SELECT id FROM companion_fans WHERE visitor=?", (visitor,))]
 
 
+def used_by(con, visitor) -> list:
+    """The uploaders this visitor really has something with: talked to, unlocked or paid for."""
+    return [dict(r) for r in con.execute("SELECT creator_id,paid_left FROM companion_fans WHERE visitor=? AND (unlocked OR rounds OR paid_left) ORDER BY created_at,rowid", (visitor,))]
+
+
 def merge(con, visitor, into):
     """One person, two phones. Whom only this one knew moves over; with an uploader both know, the longer-standing
     chat stays and what was bought is added to it."""
