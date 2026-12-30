@@ -177,7 +177,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
 
     def check_agreed(con, caller):
         if desk.agreed(con, caller) is False:
-            raise HTTPException(409, "请先阅读并同意「开始之前」。")
+            raise HTTPException(409, "请先阅读并同意 18+ 提示和协议。请刷新页面。")
 
     async def talk(request, fan_id, step, said=""):
         """Run one step of a conversation that costs money and may fail."""

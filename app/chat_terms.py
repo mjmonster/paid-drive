@@ -73,6 +73,9 @@ PRIVACY = """一、我们保存什么
 AI 分身不向未满 18 周岁的人提供。发现后会停止服务。"""
 
 
+AGREE = "同意协议且年满 18 周岁"   # pressing it is the consent, so it has to say so
+
+
 def _words(longest):
     return Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=longest)]
 
@@ -81,13 +84,14 @@ class ChatTerms(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: _words(60) = "AI 聊天仅限年满 18 周岁的用户使用"
     text: _words(300) = "聊天服务需要年满 18 周岁。\n本站不发布违法内容和违法信息，聊天时也请遵守法律法规。"
-    enter: _words(20) = "我已满 18 周岁，进入聊天"
+    enter: _words(20) = AGREE
     leave: _words(20) = "我未满 18 周岁，返回"
     farewell: _words(100) = "AI 聊天只对成年人开放。你可以继续浏览主页。"
     agreement: _words(10000) = AGREEMENT
     privacy: _words(10000) = PRIVACY
     # Around the chat. Changing these asks nobody to agree again.
-    consent: _words(40) = "点按钮表示同意"
+    read_first: _words(40) = "进入前请先阅读"
+    notice_link: _words(20) = "AI 聊天说明"
     label: _words(20) = "AI 分身 · 非本人"
     choose_label: _words(40) = "都是 AI 分身，不是本人"
     pay_scope: _words(120) = "只能和{名字}的 AI 分身聊，不含微信和付费动态。"
@@ -108,9 +112,11 @@ class ChatTerms(BaseModel):
 
 AGREED = ("title", "text", "enter", "leave", "farewell", "agreement", "privacy")   # what a fan accepts: a change asks them again
 _LABELS = {   # name: (the page of the form, after what a fan is looking at; label; rows of the field; help)
-    "title": ("18+ 提示", "标题", 2, "必须写明 18 岁"), "text": ("18+ 提示", "说明", 3, ""), "enter": ("18+ 提示", "进入按钮", 0, "必须写明 18 岁"),
+    "title": ("18+ 提示", "标题", 2, "必须写明 18 岁"), "text": ("18+ 提示", "说明", 3, ""), "enter": ("18+ 提示", "进入按钮", 0, "必须写明「同意」和 18 岁，点它就是同意"),
     "leave": ("18+ 提示", "返回按钮", 0, "必须写明 18 岁"), "farewell": ("18+ 提示", "未满 18 岁的人再点聊天时看到", 2, ""),
-    "consent": ("协议", "协议链接前的一句话", 0, "后面自动接《服务协议》和《隐私政策》"), "agreement": ("协议", "服务协议", 16, ""), "privacy": ("协议", "隐私政策", 16, ""),
+    "read_first": ("18+ 提示", "三个链接前的一句话", 0, "后面自动接 AI 说明、服务协议和隐私政策"),
+    "notice_link": ("18+ 提示", "AI 说明的链接名字", 0, "必须写明是 AI。点开后的内容在「聊天文字」里改，每位UP主可以不同"),
+    "agreement": ("协议", "服务协议", 16, ""), "privacy": ("协议", "隐私政策", 16, ""),
     "pay_scope": ("付款窗口", "买到什么", 2, "{名字} 会换成她的名字"),
     "pay_once": ("付款窗口", "价格旁边", 0, ""), "pay_help": ("付款窗口", "价格下面", 2, ""), "pay_after": ("付款窗口", "付款按钮下面", 2, ""),
     "keep_order": ("付款窗口", "提醒保存订单号", 3, "付款时和付款后都会出现"),
@@ -126,8 +132,10 @@ FIELDS = [{"name": name, "group": group, "label": label, "rows": rows, "help": h
 
 def load(con) -> dict:
     row = con.execute("SELECT content_json FROM chat_terms WHERE id=1").fetchone()
-    terms = {**ChatTerms().model_dump(), **(json.loads(row["content_json"]) if row else {})}
-    return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING)}
+    saved = json.loads(row["content_json"]) if row else {}
+    terms = {name: saved.get(name, usual) for name, usual in ChatTerms().model_dump().items()}   # a field since removed is dropped
+    # Until 2026-12-30 the button only said 18, because consent was a page of its own.
+    return {**terms, "agreement": terms["agreement"].replace(OLD_PAYING, PAYING), "enter": terms["enter"] if "同意" in terms["enter"] else AGREE}
 
 
 def _up_to_date(privacy) -> str:
@@ -148,11 +156,14 @@ def outdated(con) -> bool:
     return draft(con)["agreement"] != load(con)["agreement"]
 
 
-def update_privacy(con):
-    """At each start: a saved policy with older sentences gets today's (owner, 2026-12-27). It is a new version, so
-    fans agree again. Every other word stays, and terms nobody has confirmed stay unconfirmed."""
+def update_saved(con):
+    """At each start: a saved policy with older sentences gets today's (owner, 2026-12-27), and a button that does not
+    say that it agrees gets one that does. It is a new version, so fans agree again. Every other word stays, and terms nobody has confirmed stay unconfirmed."""
     terms = load(con)
-    if confirmed(con) is None or _up_to_date(terms["privacy"]) == terms["privacy"]:
+    if confirmed(con) is None:
+        return
+    saved = json.loads(con.execute("SELECT content_json FROM chat_terms WHERE id=1").fetchone()["content_json"])
+    if _up_to_date(terms["privacy"]) == terms["privacy"] and saved.get("enter") == terms["enter"]:
         return
     try:
         store(con, ChatTerms(**{**terms, "privacy": _up_to_date(terms["privacy"])}))
@@ -178,6 +189,10 @@ def store(con, terms: ChatTerms):
         raise ValueError("标题和两个按钮都要写明 18 岁。")
     if not all(re.search(r"AI|人工智能", text, re.I) for text in (terms.label, terms.choose_label)):
         raise ValueError("名字下面和选人页最上面，都必须写明是 AI。")
+    if "同意" not in terms.enter:
+        raise ValueError("进入按钮必须写明「同意」，因为点它就是同意协议。")
+    if not re.search(r"AI|人工智能", terms.notice_link, re.I):   # the notice is behind it, so its name has to say what it is about
+        raise ValueError("AI 说明的链接名字必须写明是 AI。")
     before = con.execute("SELECT content_json,updated_at FROM chat_terms WHERE id=1").fetchone()
     old, new = json.loads(before["content_json"]) if before else {}, terms.model_dump()
     same = all(old.get(name) == new[name] for name in AGREED)

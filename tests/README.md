@@ -39,7 +39,7 @@ python -m unittest discover -s tests -v
 - 订单（`test_orders.py`）：两种订单放在一起；写明UP主、商品、回复条数和剩余；IP 推算地区；同一位顾客的订单归在一起，恢复访问后编号不变；删除顾客资料时 IP 和设备一起删除；只有后台能看。
 - UP主结算（`test_earnings.py`）：每位UP主只计算自己的已付款订单，待付款和演示订单不计入正式数据；B 页面销售归所解锁内容的UP主；打款不能超过待结算，重复提交只记一次，撤销后恢复余额并保留记录；移除后仍可结算；接口需要登录和 CSRF。
 
-- AI 分身的手机页面和外观（`test_companion_page.py`、`test_companion_look.py`、`test_companion_editor.py`）：先看主页和「开始之前」再聊天；随机等待有上下限，安全提示不等待；没有剩余条数时也能看到求助页；同一次购买不会重复；外观按UP主分开保存，必须写明对方是 AI；小方框拖不出页面。布局不在 Node 里测，需要在浏览器里看。
+- AI 分身的手机页面和外观（`test_companion_page.py`、`test_companion_look.py`、`test_companion_editor.py`）：先看主页，同意 18+ 提示后再聊天；随机等待有上下限，安全提示不等待；没有剩余条数时也能看到求助页；同一次购买不会重复；外观按UP主分开保存，必须写明对方是 AI；小方框拖不出页面。布局不在 Node 里测，需要在浏览器里看。
 - 套餐付款和效果数据（`test_companion_payment.py`、`test_companion_stats_page.py`）：支付平台用替身；重复通知只到账一次；伪造、金额不符、同一笔交易重复使用都不到账；套餐不解锁任何内容、不计入UP主结算；刷新页面后继续等待同一笔订单；统计不含聊天内容，后台测试和真实粉丝分开。
 - 解锁（`test_companion_unlock.py`）：付解锁费之前不能聊天；试聊默认关闭；每位UP主分别解锁；价格由服务器决定；重复付款不会丢钱。
 - 选人页和详情页（`test_companion_choose.py`、`test_companion_choose_editor.py`）：只出现已开启的UP主；让人觉得未成年的文字不能保存。

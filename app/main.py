@@ -95,7 +95,7 @@ def create_app(settings: Settings | None = None):
     variants = ImageVariants(settings.database_path.parent / "variants")
     videos = Videos(settings.database_path.parent / "videos", db)
     with db.transaction() as con:
-        chat_terms.update_privacy(con)
+        chat_terms.update_saved(con)
     for collection in catalog.all_current():
         try:
             pages.import_seed(db, collection, settings.content_root)

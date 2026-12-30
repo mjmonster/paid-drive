@@ -18,7 +18,7 @@ def checklist(con, creator_id, model_name) -> list:
         ("unlock", "解锁费", tuning["unlock_cents"] is not None, "tuning"),
         ("packs", "套餐和价格（至少一种）", tuning["packs"], "tuning"),
         ("intro", "详情页", introduced, "intro"),
-        ("texts", "「开始之前」等聊天文字", styled, "texts"),
+        ("texts", "「AI 聊天说明」等聊天文字", styled, "texts"),
         ("terms", "18+ 提示、服务协议和隐私政策", chat_terms.confirmed(con), "terms"))]
 
 

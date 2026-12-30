@@ -985,7 +985,7 @@ class ReadyTests(ChatHarness):
         self.assertEqual(self.missing(), ["unlock", "packs", "intro", "texts", "terms"])
         refused = self.switch()
         self.assertEqual((refused.status_code, self.companion()["stage"]), (409, "off"))
-        for label in ("解锁费", "详情页", "套餐和价格", "开始之前", "18+"):
+        for label in ("解锁费", "详情页", "套餐和价格", "AI 聊天说明", "18+"):
             self.assertIn(label, refused.json()["detail"])
         self.finish_setup()
         self.assertEqual(self.missing(), [])
@@ -1329,8 +1329,8 @@ class CompanionTabTests(CompanionHarness):
         self.assertEqual(result["sent"][1], {**ChatTerms().model_dump(), "pay_help": "七天内可退", "pack_fine": "付一次 · 七天内可退"})
 
     def test_the_phone_shows_the_screen_the_page_is_about(self):
-        shown = self.tab(self.TERMS + "const out = {}; for (const name of ['付款窗口', '回复用完', '安全', '聊天窗口', '协议']) { await page(name); out[name] = phone(); } return out;")
-        for name, text in (("付款窗口", "联系客服"), ("回复用完", "不会自动续费"), ("安全", "我们很担心你"), ("聊天窗口", "非本人"), ("协议", "点按钮表示同意")):
+        shown = self.tab(self.TERMS + "const out = {}; for (const name of ['付款窗口', '回复用完', '安全', '聊天窗口', '协议', '18+ 提示']) { await page(name); out[name] = phone(); } return out;")
+        for name, text in (("付款窗口", "联系客服"), ("回复用完", "不会自动续费"), ("安全", "我们很担心你"), ("聊天窗口", "非本人"), ("协议", "仅限年满 18 周岁的用户"), ("18+ 提示", "《AI 聊天说明》")):
             self.assertIn(text, shown[name])
 
     def test_a_phrase_leads_to_the_page_and_the_field_where_it_is_changed(self):
