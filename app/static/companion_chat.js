@@ -332,7 +332,7 @@
     await busy(async () => { arrived(await placeOrder()); });
   }
   const DO = {
-    enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => agreed(unlock), talk: () => agreed(talk),
+    enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => { tell('wanted'); return agreed(unlock); }, talk: () => agreed(talk),
     quit: home, back: () => s.choosing ? browse() : home(), pay: startPaying, paid, check: () => check(),
     reopen: () => cashier(window.open('', '_blank')),
     plans: () => agreed(plans), 'choose-plan': choosePlan, 'check-plan': () => checkPlan(), 'reopen-plan': () => PLANS.cashier(s.subscription, window.open('', '_blank')),

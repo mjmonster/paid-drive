@@ -53,9 +53,20 @@ class FunnelTests(ChooseHarness):
     def test_the_notice_comes_before_her_page_and_days_from_before_that_add_up_too(self):
         self.did(self.alpha, "seen", "opened", "viewed")   # until 2026-12-30 consent was asked for only after 「解锁」
         steps = self.report()["steps"]
-        self.assertEqual([s["id"] for s in steps][:5], ["seen", "opened", "agreed", "viewed", "unlocked"])
+        self.assertEqual([s["id"] for s in steps][:5], ["seen", "opened", "agreed", "viewed", "wanted"])
         self.assertIn("18+", steps[2]["label"])
         self.assertEqual([s["people"] for s in steps][:5], [1, 1, 1, 1, 0])
+
+    def test_who_tapped_unlock_stands_between_seeing_her_page_and_paying(self):
+        self.did(self.alpha, "seen", "opened", "agreed", "viewed", "wanted", "wanted")
+        steps = self.report()["steps"]
+        self.assertEqual([(s["id"], s["people"]) for s in steps][3:6], [("viewed", 1), ("wanted", 1), ("unlocked", 0)])
+        self.assertEqual(steps[4]["label"], "点了解锁")
+
+    def test_whoever_unlocked_before_taps_were_counted_must_have_tapped(self):
+        self.unlock(self.alpha, "a")
+        steps = self.people()
+        self.assertEqual((steps["wanted"], steps["unlocked"]), (1, 1))
 
     def test_income_is_split_into_fees_and_packs(self):
         self.unlock(self.alpha, "a")
