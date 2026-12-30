@@ -264,13 +264,13 @@ class StatsTests(LivePacks):
     def test_the_funnel_counts_people_at_every_step(self):
         self.tune_packs([PACK], trial_rounds=2)
         self.did("seen", "seen", "opened", "viewed", "agreed")
-        self.assertEqual(self.steps(), {"seen": 1, "opened": 1, "viewed": 1, "agreed": 1, "unlocked": 0, "chatted": 0, "ended": 0, "chose": 0, "paid": 0})
+        self.assertEqual(self.steps(), {"seen": 1, "opened": 1, "viewed": 1, "agreed": 1, "wanted": 0, "unlocked": 0, "chatted": 0, "ended": 0, "chose": 0, "paid": 0})
         self.answer(self.visitor, "一")
         self.assertEqual((self.steps()["chatted"], self.steps()["ended"]), (1, 0))
         self.answer(self.visitor, "二")
         self.did("chose")
         self.notify(self.placed())
-        self.assertEqual(self.steps(), {**dict.fromkeys(self.steps(), 1), "unlocked": 0})
+        self.assertEqual(self.steps(), {**dict.fromkeys(self.steps(), 1), "wanted": 0, "unlocked": 0})
         report = self.report()
         self.assertEqual((report["replies"], report["typical_replies"], report["revenue_cents"]), (2, 2, 1000))
 
