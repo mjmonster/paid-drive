@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing import Annotated
 
-from . import account_words, stats
+from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, stats
 from .access import audit, now, trade_taken
 from .payments import new_reference
 
@@ -164,10 +164,11 @@ def waiting(con, mode, user_id, plan) -> dict | None:
     return _order(row) if row else None
 
 
-def place(con, mode, user_id, plan) -> dict:
+def place(con, mode, user_id, plan, bought_on=None, variant=None) -> dict:
+    """``bought_on``: the uploader whose page or chat it was, for the statistics; ``variant``: that page's A/B test."""
     order_id, reference = uuid.uuid4().hex, new_reference()
-    con.execute("INSERT INTO subscriptions(id,reference,user_id,plan_id,name,creator_id,days,amount_cents,features_json,daily_replies,mode,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (order_id, reference, user_id, plan["id"], plan["name"], plan["creator_id"], plan["days"], plan["price_cents"], json.dumps(plan["features"]), plan["daily_replies"], mode, now()))
+    con.execute("INSERT INTO subscriptions(id,reference,user_id,plan_id,name,creator_id,days,amount_cents,features_json,daily_replies,mode,created_at,bought_on,ab_page,variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (order_id, reference, user_id, plan["id"], plan["name"], plan["creator_id"], plan["days"], plan["price_cents"], json.dumps(plan["features"]), plan["daily_replies"], mode, now(), bought_on or plan["creator_id"], bought_on if variant else None, variant))
     audit(con, "subscription_ordered", reference)
     return get(con, order_id)
 
@@ -199,6 +200,11 @@ def settle(db, order_id, trade_no):
         starts = max(now(), until or 0)
         con.execute("UPDATE subscriptions SET status='paid',paid_at=?,provider_trade_no=?,starts_at=?,expires_at=? WHERE id=?", (now(), trade_no, starts, starts + order["days"] * DAY, order_id))
         audit(con, "subscription_paid", order["reference"])
+        if "companion" in order["features"]:   # in the chat's funnel this is what unlocking her was
+            visitor = visitors.of_user(con, order["user_id"])
+            fan = visitor and fans.met(con, order["bought_on"], visitor["id"])
+            if fan:
+                chat_stats.record(con, order["mode"], fan, "unlocked")
 
 
 def revoke(con, order_id, on) -> bool:

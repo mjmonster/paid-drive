@@ -30,7 +30,7 @@ window.PDUsers = (() => {
       <p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '已开放' : '未开放'}</span><span class="cr-tools">${tool('open', on ? '关闭' : '开放', {}, on ? 'danger' : 'go')}</span></p>
       <p class="stats-note">${on ? '顾客可以注册。购买和 AI 聊天都需要登录。以前买过内容的人不登录也能继续看。关闭后，恢复成不用登录就能购买和聊天，已有的账号仍能登录。'
         : '现在顾客不能注册，购买和 AI 聊天都不用登录。开放后，两者都需要登录。以前买过内容的人不登录也能继续看；用过 AI 聊天的人注册后，聊天和剩余条数会自动带过去。'}</p>
-      ${outdated.length ? `<p class="us-warn">「AI 分身」的「协议和法律文字」里，${outdated.map(name => `「${esc(name)}」`).join('、')}还写着「没有账号」。开放账号后这句话就不对了，请先修改。</p>` : ''}
+      ${outdated.length ? `<p class="us-warn">开放账号前，请先更新 AI 聊天的文字：${outdated.map(esc).join('；')}。请到「AI 分身」的「协议和法律文字」，里面已经填好新的写法，看过再保存。</p>` : ''}
       ${promises.length ? `<p class="us-warn">这些主页上写着「无需注册」，开放账号后请在「编辑」里修改：${promises.map(esc).join('、')}。</p>` : ''}`;
   }
 

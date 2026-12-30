@@ -11,7 +11,7 @@ from . import creators
 from .access import now
 from .stats import CHINA, MAX_DAYS, day_of
 
-STEPS = (("seen", "看到入口"), ("opened", "点开"), ("agreed", "过了 18+ 提示"), ("viewed", "看了详情页"), ("wanted", "点了解锁"), ("unlocked", "解锁了"),
+STEPS = (("seen", "看到入口"), ("opened", "点开"), ("agreed", "过了 18+ 提示"), ("viewed", "看了详情页"), ("wanted", "点了解锁或订阅"), ("unlocked", "解锁或订阅了"),
          ("chatted", "聊了至少一句"), ("ended", "用完回复"), ("chose", "点了套餐"), ("paid", "买了套餐"))
 # Until 2026-12-30 consent was a second page, after 「解锁」. Whoever saw what lies behind the 18+ notice had passed it, so
 # days from before and after can be read side by side.

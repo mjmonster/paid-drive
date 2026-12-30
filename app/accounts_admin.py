@@ -33,12 +33,11 @@ def register(application, *, base, settings, db, catalog, current_admin):
     base += "/api/accounts"
 
     def overview(con) -> dict:
-        terms = chat_terms.load(con)
         listed = [c for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]
         return {"open": wording.is_open(con), "words": wording.load(con), "fields": wording.FIELDS, **uploaders.listing(con),
                 "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"]} for c in listed],
                 # Words that stop being true once there are accounts: in the AI chat, and on uploaders' pages.
-                "outdated": [label for name, label in (("agreement", "服务协议"), ("keep_order", "提醒保存订单号")) if "没有账号" in terms[name]],
+                "outdated": chat_terms.behind(con),
                 "promises": [c["name"] for c in listed if "无需注册" in json.dumps(pages.load(con, catalog.get(c["id"])), ensure_ascii=False)]}
 
     def change(request, event, reference, work):

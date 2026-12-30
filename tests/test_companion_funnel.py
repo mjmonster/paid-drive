@@ -61,7 +61,7 @@ class FunnelTests(ChooseHarness):
         self.did(self.alpha, "seen", "opened", "agreed", "viewed", "wanted", "wanted")
         steps = self.report()["steps"]
         self.assertEqual([(s["id"], s["people"]) for s in steps][3:6], [("viewed", 1), ("wanted", 1), ("unlocked", 0)])
-        self.assertEqual(steps[4]["label"], "点了解锁")
+        self.assertEqual(steps[4]["label"], "点了解锁或订阅")
 
     def test_whoever_unlocked_before_taps_were_counted_must_have_tapped(self):
         self.unlock(self.alpha, "a")

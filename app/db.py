@@ -506,6 +506,10 @@ ADDED_COLUMNS = (
     ("companion_visitors", "user_id", "TEXT"),
     # Her page sells by subscription (app/subscriptions.py `subscribing`), and WeChat by itself.
     ("creators", "subscribing", "INTEGER NOT NULL DEFAULT 0"),
+    # The uploader's page it was bought on, also for a plan of all uploaders, and that page's A/B test, as in orders.
+    ("subscriptions", "bought_on", "TEXT"),
+    ("subscriptions", "ab_page", "TEXT"),
+    ("subscriptions", "variant", "TEXT"),
 )
 
 

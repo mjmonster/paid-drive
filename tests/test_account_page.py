@@ -141,9 +141,12 @@ class UsersTabTests(AdminHarness):
 
     def test_opening_accounts_says_what_it_does_and_needs_a_second_tap(self):
         self.open_registration(False)
+        from app import chat_terms
+        with self.app.state.db.transaction() as con:
+            chat_terms.store(con, chat_terms.ChatTerms(agreement=chat_terms.AGREEMENT.replace(chat_terms.ACCOUNTS, chat_terms.NO_ACCOUNTS)))
         got = self.tab("await b.click('us', {us: 'open'}); const once = calls.filter(c => c[0] === 'PUT').length; await b.click('us', {us: 'open'}); return {once, puts: calls.filter(c => c[0] === 'PUT'), shown: b.find('#usAccess').innerHTML};")
         self.assertEqual((got["once"], got["puts"]), (0, [["PUT", "/api/accounts/open", {"on": True}]]))
-        self.assertIn("服务协议", got["shown"])   # the chat texts that are no longer true
+        self.assertIn("没有账号", got["shown"])   # the chat texts that are no longer true
 
     def test_a_reset_password_takes_two_taps_and_is_shown(self):
         got = self.tab("const id = data.found.users[0].id; data.replies['POST /api/accounts/users/' + id + '/password'] = {username: '小明', password: 'abcd2345xy'};"

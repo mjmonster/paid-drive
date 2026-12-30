@@ -37,6 +37,7 @@ window.PDPlans = (() => {
     const full = p => p.daily_replies && each ? `<br><small>每天用满约 ¥${(each * p.daily_replies * p.days).toFixed(2)} 成本</small>` : '';
     el('plList').innerHTML = `<h2 class="stats-title">套餐</h2>
       ${on ? '' : '<p class="us-warn">账号还没有开放，所以现在不能订阅。请先在「用户」里开放账号。</p>'}
+      ${s.data.outdated.length ? `<p class="us-warn">改为订阅前，请先更新 AI 聊天的文字：${s.data.outdated.map(esc).join('；')}。请到「AI 分身」的「协议和法律文字」，里面已经填好新的写法，看过再保存。</p>` : ''}
       ${plans.length ? `<table class="stats-table"><thead><tr>${['套餐', '适用', '价格', '时长', '包含', '状态', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${plans.map((p, i) =>
         `<tr><th scope="row">${esc(p.name)}</th><td>${esc(whose(p.creator_id))}</td><td>${yuan(p.price_cents)}${p.original_cents ? ` <s>${yuan(p.original_cents)}</s>` : ''}</td><td>${p.days} 天</td><td>${esc(has(p))}${full(p)}</td>
         <td><span class="cr-status${p.on_sale ? ' active' : ''}">${p.on_sale ? '已上架' : '未上架'}</span></td>
@@ -75,7 +76,7 @@ window.PDPlans = (() => {
       <form class="cr-add" id="plFind"><input name="q" type="search" maxlength="100" autocomplete="off" value="${esc(s.q)}" aria-label="查找订阅" placeholder="用户名、订单号或支付单号"><button class="btn btn-primary" type="submit">查找</button></form>
       ${orders.length ? `<table class="stats-table"><thead><tr>${['用户', '套餐', '金额', '状态', '到期', '订单号', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${orders.map(o =>
         `<tr><th scope="row">${esc(o.username)}</th><td>${esc(o.name)}<br><small>${esc(whose(o.creator_id))} · ${o.days} 天</small></td><td>${yuan(o.amount_cents)}</td><td><span class="cr-status${state(o) === '有效' ? ' active' : ''}">${state(o)}</span></td>
-        <td>${o.expires_at ? when(o.expires_at) : '—'}</td><td>${esc(o.reference)}</td><td class="cr-tools">${o.status !== 'paid' ? '' : o.revoked ? tool('restore', '恢复', o.id) : tool('revoke', '停止', o.id, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的订单。</p>'}
+        <td>${o.expires_at ? when(o.expires_at) : '—'}</td><td><button type="button" class="od-link" data-open-order="${esc(o.reference)}">${esc(o.reference)}</button></td><td class="cr-tools">${o.status !== 'paid' ? '' : o.revoked ? tool('restore', '恢复', o.id) : tool('revoke', '停止', o.id, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的订单。</p>'}
       ${orders.length < total ? `<button class="btn btn-ghost" type="button" data-pl="more" data-id="">再显示一些（还有 ${total - orders.length} 笔）</button>` : ''}
       <p class="stats-note">「停止」只是立刻收回权限，退款由客服在站外处理。</p>`;
   }

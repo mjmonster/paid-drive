@@ -45,7 +45,7 @@ window.PDCompanionStats = (() => {
       <div class="stat-tiles">${tile('点开率', percent(at.opened, at.seen), '看到入口的人里，点开的比例')}${tile('聊天人数', count(at.chatted), '至少收到过一条回复的人')}
         ${tile('人均回复', count(typical_replies), '每人收到的回复数，取中位数')}${tile('回头率', percent(returned, at.chatted), '聊过的人里，隔天又来聊的比例')}
         ${tile('解锁率', share(at.unlocked, at.viewed), '看过详情页的人里，解锁的比例')}${tile('续买率', share(at.paid, at.unlocked), '解锁的人里，又买了套餐的比例')}${trial.tried ? tile('试聊后解锁', percent(trial.unlocked, trial.tried), `${count(trial.tried)} 人试聊过，${count(trial.unlocked)} 人解锁了同一位UP主`) : ''}
-        ${tile('收入', `¥${yuan(revenue_cents)}<small>解锁 ¥${yuan(unlock_cents)} · 套餐 ¥${yuan(revenue_cents - unlock_cents)}</small>`, '只算已确认的付款，不计入UP主结算')}</div>
+        ${tile('收入', `¥${yuan(revenue_cents)}<small>解锁 ¥${yuan(unlock_cents)} · 套餐 ¥${yuan(revenue_cents - unlock_cents)}</small>`, '只算已确认的付款，不计入UP主结算，也不含订阅。订阅的收入在「数据」里')}</div>
       <h2 class="stats-title">从看到到付款</h2><p class="cs-verdict">${esc(verdict(steps))}</p>
       <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col"><span class="sr-only">占比图</span></th><th scope="col">人数</th><th scope="col">占看到的人</th><th scope="col">占上一步</th></tr></thead><tbody>${steps.map(step).join('')}</tbody></table>
       <h2 class="stats-title">聊什么</h2>${about(topics)}

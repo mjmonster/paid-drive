@@ -142,12 +142,21 @@ class WordsTests(AdminHarness):
         self.assertFalse(self.ok(self.call("GET"))["open"])
 
     def test_chat_texts_that_say_there_are_no_accounts_are_pointed_out(self):
-        self.assertEqual(self.ok(self.call("GET"))["outdated"], ["服务协议", "提醒保存订单号"])
+        self.assertEqual(self.ok(self.call("GET"))["outdated"], [])    # as they start today
+        from app import chat_terms
+        with self.app.state.db.transaction() as con:
+            chat_terms.store(con, chat_terms.ChatTerms(agreement=chat_terms.AGREEMENT.replace(chat_terms.ACCOUNTS, chat_terms.NO_ACCOUNTS)))
+        self.assertEqual(len(self.ok(self.call("GET"))["outdated"]), 1)
+
+    def test_the_account_agreement_says_how_the_site_sells_and_what_it_keeps(self):
+        text = self.phone().state()["agreement"]["text"]
+        for words in ("不会自动续费", "到期后停止", "不折算差价", "微信不包含在订阅里", "IP 地址", "Cookie", "联系客服"):
+            self.assertIn(words, text)
 
     def test_pages_that_promise_no_registration_are_pointed_out(self):
-        self.assertEqual(len(self.ok(self.call("GET"))["promises"]), 2)
+        self.assertEqual(self.ok(self.call("GET"))["promises"], [])    # new pages do not say it any more
         content = self.admin_page()["content"]
-        content["offer"]["desc"] = "付款后可反复查看。"
+        content["offer"]["desc"] = "付款后可反复查看和下载，无需注册。"
         self.assertEqual(self.save(content, self.csrf).status_code, 200)
         self.assertEqual(len(self.ok(self.call("GET"))["promises"]), 1)
 

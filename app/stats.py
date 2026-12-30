@@ -76,8 +76,19 @@ def _stay(stays) -> dict:
             "quick_leave": round(sum(s < QUICK_LEAVE_SECONDS for s in seconds) / len(seconds), 4)}
 
 
+# Every sale: what was bought for good, and subscriptions on the page they were bought on. A subscription has no browser
+# session of its own, but the browser it was ordered with (app/order_clients.py), under the same number as its visits.
+_SALES = """(SELECT mode,collection_id,session_id,NULL browser,created_at,paid_at,status,amount_cents,ab_page,variant,offer_id,0 subscription FROM orders
+UNION ALL SELECT s.mode,s.bought_on,NULL,COALESCE(c.browser,'account:'||s.user_id),s.created_at,s.paid_at,s.status,s.amount_cents,s.ab_page,s.variant,NULL,1
+FROM subscriptions s LEFT JOIN order_clients c ON c.reference=s.reference)"""
+
+
+def _buyer(sale) -> str:
+    return sale["browser"] or visitor_id(sale["session_id"])
+
+
 def _cell(**found):
-    return {**dict.fromkeys(("views", "visitors", "new_visitors", "tapped", "orders", "paid", "buyers", "converted", "revenue_cents"), 0), **found}
+    return {**dict.fromkeys(("views", "visitors", "new_visitors", "tapped", "orders", "paid", "buyers", "converted", "revenue_cents", "subscription_cents"), 0), **found}
 
 
 def _rated(cell):
@@ -125,19 +136,20 @@ def report(con, mode: str, days: int, collection_id: str | None = None, timestam
         channel(r["source"]).update(visitors=r["visitors"], tapped=r["tapped"], new_visitors=r["new_visitors"])
 
     buyers, spent = {}, {}   # browser -> the days it paid on, and how much
-    for r in con.execute("SELECT session_id,created_at,paid_at,status,amount_cents FROM orders "
+    for r in con.execute(f"SELECT * FROM {_SALES} "
                          f"WHERE mode=? AND (created_at>=? OR paid_at>=?){scope}", (mode, start, start, *only)):
         created, paid = table.get(day_of(r["created_at"])), table.get(day_of(r["paid_at"])) if r["paid_at"] else None
         if created:
             for cell in (created, totals):
                 cell["orders"] += 1
         if r["status"] == "paid" and paid:
-            visitor = visitor_id(r["session_id"])
+            visitor, subscribed = _buyer(r), r["amount_cents"] * r["subscription"]
             buyers.setdefault(visitor, set()).add(day_of(r["paid_at"]))
-            spent.setdefault(visitor, []).append(r["amount_cents"])
+            spent.setdefault(visitor, []).append((r["amount_cents"], subscribed))
             for cell in (paid, totals):
                 cell["paid"] += 1
                 cell["revenue_cents"] += r["amount_cents"]
+                cell["subscription_cents"] += subscribed
     names = json.dumps(list(buyers))
     came_from = {r["visitor"]: r["source"] for r in con.execute(
         "SELECT visitor,source FROM visitor_sources WHERE mode=? AND visitor IN (SELECT value FROM json_each(?))", (mode, names))}
@@ -151,7 +163,8 @@ def report(con, mode: str, days: int, collection_id: str | None = None, timestam
         cell["buyers"] += 1
         cell["converted"] += visitor in visited
         cell["paid"] += len(spent[visitor])
-        cell["revenue_cents"] += sum(spent[visitor])
+        cell["revenue_cents"] += sum(amount for amount, _ in spent[visitor])
+        cell["subscription_cents"] += sum(subscribed for _, subscribed in spent[visitor])
         for d in paid_days:
             table[d]["buyers"] += 1
             table[d]["converted"] += d in visited.get(visitor, ())
@@ -214,7 +227,7 @@ def ab_report(con, mode: str, collection_id: str, offers, days: int, timestamp: 
 
     names = {o["id"]: o["label"] for o in offers}
     by_offer, buyers = {}, {"a": set(), "b": set()}
-    for row in con.execute("SELECT session_id,variant,offer_id,status,amount_cents,created_at FROM orders "
+    for row in con.execute(f"SELECT * FROM {_SALES} "
                            "WHERE mode=? AND ab_page=? AND created_at>=? ORDER BY created_at",
                            (mode, collection_id, start)):
         side, cells = row["variant"], (variants[row["variant"]], daily[day_of(row["created_at"])][row["variant"]])
@@ -224,7 +237,7 @@ def ab_report(con, mode: str, collection_id: str, offers, days: int, timestamp: 
             by_offer.setdefault(row["offer_id"], {"id": row["offer_id"], "label": names.get(row["offer_id"], row["offer_id"]),
                                                   "orders": 0, "paid": 0, "revenue_cents": 0})["orders"] += 1
         if row["status"] == "paid":
-            buyers[side].add(row["session_id"])
+            buyers[side].add(_buyer(row))
             for cell in cells:
                 cell["paid"] += 1
                 cell["revenue_cents"] += row["amount_cents"]

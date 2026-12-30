@@ -3,7 +3,7 @@
 window.PDOrders = (() => {
   'use strict';
   const {esc} = window.PDPage;
-  const FEATURES = {wechat: '解锁微信（含全部付费动态）', content: '解锁内容（付费动态，不含微信）', contact: '只解锁微信（不含动态）', unlock: 'AI 聊天：解锁', pack: 'AI 聊天：回复套餐'};
+  const FEATURES = {wechat: '解锁微信（含全部付费动态）', content: '解锁内容（付费动态，不含微信）', contact: '只解锁微信（不含动态）', unlock: 'AI 聊天：解锁', pack: 'AI 聊天：回复套餐', subscription: '订阅'};
   const METHODS = {alipay: '支付宝', demo: '模拟支付（没有真实收款）'};
   const TOLD = {accepted: '确认付款', ignored: '重复或未付款的通知，没有处理', rejected: '没有通过核对', failed: '查询失败'};
   const REASONS = {amount_mismatch: '金额不一致', bad_signature: '签名不正确', trade_conflict: '支付单号已用于别的订单', other_merchant: '不是本站的商户号',
@@ -11,7 +11,7 @@ window.PDOrders = (() => {
   const s = {root: null, ctx: null, filters: {}, found: null, openId: '', detail: null, asked: 0};
   const yuan = cents => '¥' + (cents / 100).toFixed(2);
   const when = seconds => new Date(seconds * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', hour12: false});
-  const bought = o => FEATURES[o.feature] + (o.replies ? `，${o.replies} 条` : '');
+  const bought = o => o.plan ? `订阅「${esc(o.plan)}」` : FEATURES[o.feature] + (o.replies ? `，${o.replies} 条` : '');
   const state = o => o.revoked ? '已撤销' : o.status === 'paid' ? '已付款' : '未付款';
 
   async function open(root, ctx, reference = '') {
@@ -55,14 +55,14 @@ window.PDOrders = (() => {
   function draw() {
     const {orders, total, paid_cents: paid, creators} = s.found;
     s.root.innerHTML = `<div class="stats od">
-      <form class="cr-add" id="odFind"><input name="q" type="search" maxlength="254" autocomplete="off" value="${esc(s.filters.q)}" aria-label="查找订单" placeholder="订单号、支付单号、邮箱、IP 或顾客编号"><button class="btn btn-primary" type="submit">查找</button></form>
+      <form class="cr-add" id="odFind"><input name="q" type="search" maxlength="254" autocomplete="off" value="${esc(s.filters.q)}" aria-label="查找订单" placeholder="用户名、订单号、支付单号、邮箱、IP 或顾客编号"><button class="btn btn-primary" type="submit">查找</button></form>
       <div class="stats-bar">${choice('creator_id', '全部UP主', creators.map(c => [c.id, c.name]))}${choice('feature', '全部商品', Object.entries(FEATURES))}${choice('status', '全部状态', [['paid', '已付款'], ['pending', '未付款']])}</div>
       <div class="stats-bar">${days()}</div>
       <div class="stat-tiles">${tile('订单', total)}${tile('已付款金额', yuan(paid))}</div>
       ${orders.length ? `<table class="stats-table od-table"><thead><tr>${['下单时间', 'UP主', '买了什么', '金额', '状态', '顾客', ''].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${orders.map(row).join('')}</tbody></table>`
         : '<p class="stats-note">没有符合的订单。</p>'}
       ${orders.length < total ? `<button class="btn btn-ghost" type="button" data-od="more">再显示一些（还有 ${total - orders.length} 笔）</button>` : ''}
-      <p class="stats-note">时间按北京时间。顾客没有账号，编号按浏览器区分：换手机或清除浏览器后会变成新编号。地区由 IP 推算，手机流量和 VPN 可能不准。退款由客服在站外处理，这里不会显示。</p></div>`;
+      <p class="stats-note">时间按北京时间。有账号的顾客显示用户名；没有账号的显示编号，编号按浏览器区分，换手机或清除浏览器后会变成新编号。订阅算在购买时所在的主页。地区由 IP 推算，手机流量和 VPN 可能不准。退款由客服在站外处理，这里不会显示。</p></div>`;
   }
   function row(o) {
     const on = o.reference === s.openId;
@@ -71,7 +71,7 @@ window.PDOrders = (() => {
       <td class="cr-tools"><button type="button" data-od="${on ? 'close' : 'open'}" data-id="${esc(o.reference)}" aria-expanded="${on}">${on ? '收起' : '详情'}</button></td></tr>
       ${on ? `<tr class="st-detail"><td colspan="7">${detail(s.detail)}</td></tr>` : ''}`;
   }
-  const buyer = o => o.tester != null ? '后台测试' : `${o.customer || '资料已删除'}${o.region ? `<small>${esc(o.region)}</small>` : ''}`;
+  const buyer = o => o.tester != null ? '后台测试' : `${o.username ? `<b>${esc(o.username)}</b>` : o.customer || '资料已删除'}${o.region ? `<small>${esc(o.region)}</small>` : ''}`;
 
   /** Lines of [name, value as HTML]; null leaves the line out. */
   const block = (title, lines) => `<section><h3>${title}</h3><dl>${lines.filter(([, value]) => value != null).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl></section>`;
@@ -80,20 +80,20 @@ window.PDOrders = (() => {
     const {customer: c, page, chat} = o, ai = o.feature === 'unlock' || o.feature === 'pack', gone = ai && o.tester == null && !c.number, before = !c.ip && !gone;
     const unknown = gone ? '资料已删除' : '没有记录';
     return `<div class="od-cols">
-      ${block('买了什么', [['UP主', link(o.creator)], ['商品', FEATURES[o.feature]], ['回复条数', o.replies ? `${o.replies} 条` : null],
+      ${block('买了什么', [['UP主', link(o.creator)], ['商品', bought(o)], ['适用', o.term ? (o.term.for_all ? '全部UP主' : '只限这位UP主') : null], ['有效期', o.term?.expires_at ? `${when(o.term.starts_at)} 至 ${when(o.term.expires_at)}` : null], ['回复条数', o.replies ? `${o.replies} 条` : null],
         ['现在的聊天', chat ? `${chat.unlocked ? '已解锁' : '还没有解锁'} · 累计买了 ${chat.bought} 条 · 还剩 ${chat.left} 条` : ai ? unknown : null],
         ['下单页面', page ? `${link(page)} · ${page.variant === 'b' ? 'B' : 'A'} 页面${page.button ? `，按钮「${esc(page.button)}」` : ''}` : null],
         ['访问权限', ai || o.status !== 'paid' ? null : o.revoked_at ? `已撤销（${when(o.revoked_at)}）` : '有效']])}
       ${block('付款', [['订单号', esc(o.reference)], ['金额', yuan(o.amount_cents)], ['状态', state(o)], ['下单时间', when(o.created_at)], ['付款时间', o.paid_at ? when(o.paid_at) : '—'],
         ['付款方式', esc(METHODS[o.method] || o.method)], ['支付单号', esc(o.trade_no || '—')]])}
       ${o.tester != null ? block('顾客', [['身份', `后台测试${o.tester ? `：${esc(o.tester)}` : ''}`], ['IP', esc(c.ip || unknown)]])
-        : block('顾客', [['顾客编号', esc(c.number || unknown)], ['邮箱', c.email ? `${esc(c.email)}${ai ? '' : c.email_verified ? '（已验证）' : '（未验证）'}` : gone ? unknown : '没有留'],
+        : block('顾客', [['账号', o.username ? esc(o.username) : null], ['账号的邮箱', c.account_email ? `${esc(c.account_email)}（未验证）` : null], ['顾客编号', esc(c.number || unknown)], ['邮箱', c.email ? `${esc(c.email)}${ai ? '' : c.email_verified ? '（已验证）' : '（未验证）'}` : gone ? unknown : '没有留'],
           ['下单时填的邮箱', c.email_typed && c.email_typed !== c.email ? esc(c.email_typed) : null],
           ['IP', esc(c.ip || unknown)], ['地区', esc(c.region || (c.ip ? '查不到' : unknown))], ['设备', esc(c.device || unknown)], ['来源', esc(c.source || unknown)]])}
       ${o.trail.length ? `<section><h3>支付平台的消息</h3><ul>${o.trail.map(e => `<li><span>${when(e.at)}</span><span>${e.source === 'notify' ? '平台通知' : '主动查询'}：${esc(TOLD[e.outcome] || e.outcome)}${e.reason ? `（${esc(REASONS[e.reason] || e.reason)}）` : ''}</span></li>`).join('')}</ul></section>` : ''}</div>
       ${before ? '<p class="stats-note">这笔订单早于「订单」功能，当时没有保存 IP 和设备。</p>' : ''}
       <h3>这位顾客的其他订单${o.others.length ? `（${o.others.length}）` : ''}</h3>${o.others.length ? `<ul>${o.others.map(other => `<li><span>${when(other.created_at)}</span><span>${esc(other.creator.name)} · ${bought(other)} · ${state(other)}</span><strong>${yuan(other.amount_cents)}</strong>
-        <span class="cr-tools"><button type="button" data-open-order="${esc(other.reference)}">查看</button></span></li>`).join('')}</ul>` : '<p class="stats-note">没有。按同一个浏览器或同一个邮箱查找。</p>'}`;
+        <span class="cr-tools"><button type="button" data-open-order="${esc(other.reference)}">查看</button></span></li>`).join('')}</ul>` : '<p class="stats-note">没有。按同一个账号、浏览器或邮箱查找。</p>'}`;
   }
 
   document.addEventListener('click', async event => {

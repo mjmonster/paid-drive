@@ -293,7 +293,7 @@
   const plans = () => sheet(s.subscribe.sheet_title, `<p>${esc(s.subscribe.sheet_text)}</p>${PLANS.list(s.subscribe, 'data-do')}${support}`);
   async function choosePlan(id) {
     tell('chose');
-    const {fan} = s, order = await PLANS.buy(id, ask, s.simulated ? null : window.open('', '_blank'));
+    const {fan} = s, order = await PLANS.buy(id, s.slug, ask, s.simulated ? null : window.open('', '_blank'));
     if (order.status === 'paid') return subscribed(order);
     s.subscription = order;
     sheet('正在等待付款确认', `<p>在支付宝完成付款后，这里会自动更新，不用重复支付。</p><div class="ap-price"><b><small>¥</small>${yuan(order.amount_cents)}</b><span>${esc(order.name)}</span></div>
@@ -335,7 +335,7 @@
     enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => { tell('wanted'); return agreed(unlock); }, talk: () => agreed(talk),
     quit: home, back: () => s.choosing ? browse() : home(), pay: startPaying, paid, check: () => check(),
     reopen: () => cashier(window.open('', '_blank')),
-    plans: () => agreed(plans), 'choose-plan': choosePlan, 'check-plan': () => checkPlan(), 'reopen-plan': () => PLANS.cashier(s.subscription, window.open('', '_blank')),
+    plans: () => { tell('wanted'); return agreed(plans); }, 'choose-plan': choosePlan, 'check-plan': () => checkPlan(), 'reopen-plan': () => PLANS.cashier(s.subscription, window.open('', '_blank')),
     adult: consent, notice: () => sheet(s.look.texts.title, L.points(s.look.texts, s.trial)),
     minor: () => { s.minor = true; try { sessionStorage.setItem('chatMinor', '1'); } catch { /* asked again */ } el('age').hidden = true; home(); },
     agreement: () => sheet('服务协议', `<p class="ap-paper">${esc(s.terms.agreement)}</p>`),
