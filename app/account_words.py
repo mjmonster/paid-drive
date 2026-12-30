@@ -55,6 +55,7 @@ class AccountWords(BaseModel):
     copy_button: _words(16) = "复制账号和密码"
     done_button: _words(12) = "我已保存，继续"
     purchases_title: _words(20) = "已购内容"
+    subscriptions_title: _words(20) = "我的订阅"
     chats_title: _words(20) = "AI 聊天"
     nothing: _words(40) = "这里还没有内容。"
     merge_text: _words(120) = "这台设备上有登录前购买的内容或 AI 聊天。如果是你的，可以加入账号。"
@@ -80,7 +81,7 @@ _LABELS = {   # name: (group; label; rows of the field, 0 = one line; help)
     "done_title": ("注册", "成功后的标题", 0, ""), "done_text": ("注册", "成功后的说明", 2, ""), "copy_button": ("注册", "复制按钮", 0, ""), "done_button": ("注册", "继续按钮", 0, ""),
     "agree": ("协议", "勾选框的文字", 0, "后面接协议名称"), "agreement_name": ("协议", "协议名称", 0, ""), "agreement": ("协议", "协议全文", 14, "每个版本都会留底"),
     "login_title": ("登录", "标题", 0, ""), "login_button": ("登录", "登录按钮", 0, ""), "to_register": ("登录", "去注册的按钮", 0, ""), "forgot": ("登录", "忘记密码的提示", 2, ""),
-    "purchases_title": ("我的账号", "已购内容的标题", 0, ""), "chats_title": ("我的账号", "聊天的标题", 0, ""), "nothing": ("我的账号", "什么都没有时", 0, ""),
+    "purchases_title": ("我的账号", "已购内容的标题", 0, ""), "subscriptions_title": ("我的账号", "订阅的标题", 0, ""), "chats_title": ("我的账号", "聊天的标题", 0, ""), "nothing": ("我的账号", "什么都没有时", 0, ""),
     "merge_text": ("我的账号", "登录前购买的内容：说明", 2, ""), "merge_button": ("我的账号", "登录前购买的内容：按钮", 0, ""),
     "email_title": ("我的账号", "邮箱标题", 0, ""), "email_text": ("我的账号", "邮箱说明", 2, ""), "email_button": ("我的账号", "邮箱按钮", 0, ""),
     "password_title": ("我的账号", "修改密码标题", 0, ""), "password_text": ("我的账号", "修改密码说明", 2, ""), "password_button": ("我的账号", "修改密码按钮", 0, ""),

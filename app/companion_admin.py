@@ -277,7 +277,7 @@ def register(application, *, base, site, current_admin, page_editor, collection_
         session = current_admin(request, write=True)
         limit("companion:" + session["username"], 300, 3600)
         try:
-            await model.answer([{"role": "user", "content": "你好"}])
+            await model.answer([{"role": "user", "content": "你好"}], kind="test")
         except ModelError as error:
             raise HTTPException(502, str(error)) from None
         return {"ok": True}

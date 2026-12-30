@@ -40,6 +40,11 @@
     return card(w('invite_title'), `<p>${w('invite_text').replace('{名字}', () => esc(s.page.name))}</p>${s.data.me ? button('accept', 'invite_button', 'btn btn-primary btn-block') : ''}`);
   }
   const canRegister = () => s.data.open || Boolean(s.page);
+  const day = seconds => new Date(seconds * 1000).toLocaleDateString('zh-CN', {timeZone: 'Asia/Shanghai'});
+  function term(sub) {   // one bought early begins when the one before it ends
+    const later = sub.starts_at * 1000 > Date.now(), name = `${esc(sub.name)} · ${esc(sub.creator ? sub.creator.name : '全部UP主')}`;
+    return `<li>${sub.creator ? `<a href="/c/${encodeURIComponent(sub.creator.slug)}">${name}</a>` : `<b>${name}</b>`}<span>${later ? `${day(sub.starts_at)} 起，` : ''}到 ${day(sub.expires_at)}</span></li>`;
+  }
   const VIEWS = {
     login: () => `${invitation()}${card(w('login_title'), `<form data-form="login">
       ${input('用户名', 'username', 'text', 'username', `maxlength="20" value="${esc(remembered())}"`)}${input('密码', 'password', 'password', 'current-password', 'maxlength="64"')}
@@ -60,6 +65,7 @@
       return `<header class="acct-head"><h1>${w('mine')}</h1><p>${esc(me.username)}</p></header>${invitation()}
         ${loose ? card(w('merge_button'), `<p>${w('merge_text')}</p>${button('merge', 'merge_button', 'btn btn-primary btn-block')}`) : ''}
         ${me.pages.length ? card(w('pages_title'), rows(me.pages.map(p => link(p, '', '')))) : ''}
+        ${me.subscriptions.length ? card(w('subscriptions_title'), rows(me.subscriptions.map(term))) : ''}
         ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', p.level === 'wechat' ? '内容 + 微信' : '内容'))) : `<p>${w('nothing')}</p>`)}
         ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => link(c, '/chat', `还剩 ${c.left} 条`)))) : ''}
         ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email"><label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(me.email || '')}"></label><button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}

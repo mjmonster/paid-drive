@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import model_usage
 from .companion_settings import ModelSettings
 
 
@@ -30,7 +31,7 @@ class ChatModel:
         account = self.settings.account()
         return account and account.model
 
-    async def answer(self, messages: list, max_tokens: int = 400, temperature: float = 1.0) -> str:
+    async def answer(self, messages: list, max_tokens: int = 400, temperature: float = 1.0, kind: str = "reply") -> str:
         account = self.settings.account()
         if not account:
             raise ModelError("还没有设置 AI 模型。")
@@ -57,9 +58,11 @@ class ChatModel:
         if response.status_code != 200:
             raise ModelError(f"AI 模型没有接受这次请求（{response.status_code}）。")
         try:
-            choice = response.json()["choices"][0]
+            answered = response.json()
+            model_usage.record(self.settings.db, kind, answered.get("usage"))   # charged for, whatever the answer is worth
+            choice = answered["choices"][0]
             text = choice["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError):
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise ModelError("AI 模型的回复无法读取。") from None
         if choice.get("finish_reason") == "content_filter":
             raise Filtered("AI 模型的内容审核拦下了这次回复。")

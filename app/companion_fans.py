@@ -50,7 +50,7 @@ def of_visitor(con, visitor) -> list:
 
 def used_by(con, visitor) -> list:
     """The uploaders this visitor really has something with: talked to, unlocked or paid for."""
-    return [dict(r) for r in con.execute("SELECT creator_id,paid_left FROM companion_fans WHERE visitor=? AND (unlocked OR rounds OR paid_left) ORDER BY created_at,rowid", (visitor,))]
+    return [dict(r) for r in con.execute("SELECT creator_id,paid_left FROM companion_fans WHERE visitor=? AND (unlocked OR rounds OR paid_left OR EXISTS (SELECT 1 FROM companion_messages m WHERE m.fan_id=companion_fans.id AND m.role='user')) ORDER BY created_at,rowid", (visitor,))]
 
 
 def merge(con, visitor, into):

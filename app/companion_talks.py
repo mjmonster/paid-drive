@@ -12,7 +12,7 @@ from typing import Annotated, Any, Callable, Literal
 from fastapi import BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_rules as rules, companion_stats as stats, companion_visitors as visitors, order_clients, pack_orders, page as pages
+from . import chat_terms, creators, companion, companion_chat as chat, companion_chooser as choosers, companion_fans as fans, companion_intro as intros, companion_look as looks, companion_memory as memory, companion_ratings as ratings, companion_ready as ready, companion_rules as rules, companion_stats as stats, companion_visitors as visitors, order_clients, pack_orders, page as pages, subscriptions
 from .access import normalize_email
 from .chat_model import ModelError
 
@@ -114,6 +114,10 @@ class Desk:
     def meet(self, con, creator_id, caller) -> str:
         raise NotImplementedError
 
+    def account(self, caller) -> str | None:
+        """The account that may have a subscription."""
+        return None
+
     def closed(self, con, collection) -> str | None:
         """Why this side cannot open her now."""
         raise NotImplementedError
@@ -154,9 +158,9 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
 
     def fan_state(con, fan_id, caller):
         fan = fan_for(con, fan_id, caller)
-        tuning = companion.tuning(con, fan["creator_id"])
+        tuning, held = companion.tuning(con, fan["creator_id"]), chat.pass_of(con, app_mode, fan)
         return {"fan": {key: fan[key] for key in ("id", "name", "underage", "greetings")},
-                "left": chat.left(fan, tuning), "unlocked": bool(fan["unlocked"]), "unlock": companion.unlocking(tuning), "trial_rounds": tuning["trial_rounds"], "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
+                "left": chat.left(fan, tuning, held), "unlocked": bool(fan["unlocked"]) or held.subscribed, "today": {"limit": held.limit, "left": held.left} if held.subscribed else None, "unlock": companion.unlocking(tuning), "trial_rounds": tuning["trial_rounds"], "paid": fan["paid_left"], "packs": tuning["packs"], "summary": fan["summary"],
                 "order": shown_order(pack_orders.waiting(con, fan_id, app_mode)), "simulated": app_mode != "live", "agreed": desk.agreed(con, caller),
                 "messages": fans.messages(con, fan_id), "memories": fans.memories(con, fan_id)}
 
@@ -197,7 +201,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
             check_open(con, fan)
         desk.spend(request, caller, "talk")
         try:
-            return await step(fan, chat.Speaker(persona, version, page, tuning))
+            return await step(fan, chat.Speaker(persona, version, page, tuning, app_mode))
         except ModelError as error:
             # What is wrong with the key or the balance is the admin's business: in the log and in the test chat.
             log.warning("model failed: %s", error)
@@ -213,7 +217,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
         with db.connection() as con:
             shown = choosers.load(con)
             return {"chooser": {key: shown[key] for key in ("on", "title", "text")},
-                    "cards": choosers.cards(con, site.roster(con), collection["id"], lambda creator_id: desk.known(con, creator_id, caller), desk.for_fans)}
+                    "cards": choosers.cards(con, site.roster(con), collection["id"], lambda creator_id: desk.known(con, creator_id, caller), desk.for_fans, lambda creator_id: subscriptions.chat_pass(con, app_mode, desk.account(caller), creator_id))}
 
     @application.post(base + "/enter", include_in_schema=False)
     def enter(request: Request, response: Response, slug: str | None = None):
@@ -243,7 +247,7 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
         caller = desk.caller(request, write=True)
         with db.connection() as con:
             fan = fan_for(con, fan_id, caller)
-            if not chat.may_enter(fan, companion.tuning(con, fan["creator_id"])):
+            if not chat.may_enter(fan, companion.tuning(con, fan["creator_id"]), chat.pass_of(con, app_mode, fan), talked=bool(fans.messages(con, fan_id, 1))):
                 raise HTTPException(409, "解锁以后才能和她聊天。")
         await talk(request, fan_id, lambda fan, speaker: chat.opened(db, model, speaker, fan))
         with db.connection() as con:
@@ -262,9 +266,10 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
             if not fan["on_trial"] or fan["underage"]:
                 raise HTTPException(409, "这位粉丝不能购买回复。")
             tuning, unlocking = companion.tuning(con, fan["creator_id"]), payload.kind == "unlock"
-            if unlocking and fan["unlocked"] and not pack_orders.get(con, payload.id):
+            open_to_them = fan["unlocked"] or chat.pass_of(con, app_mode, fan).subscribed
+            if unlocking and open_to_them and not pack_orders.get(con, payload.id):
                 raise HTTPException(409, "已经解锁过了，请刷新页面。")
-            if not unlocking and not fan["unlocked"]:
+            if not unlocking and not open_to_them:
                 raise HTTPException(409, "请先解锁，再购买回复。")
             if pack not in ([companion.unlocking(tuning)] if unlocking else tuning["packs"]):
                 raise HTTPException(409, "价格已经更新，请刷新后再选。")
@@ -331,10 +336,11 @@ def serve(application, base, desk: Desk, site: Site, collection_for):
                 later.add_task(memory.learn, db, model, speaker.page, fan_id, app_mode)
             with db.connection() as con:
                 fan = fans.get(con, fan_id) or fan
-            left = chat.left(fan, speaker.tuning)
+                held = chat.pass_of(con, app_mode, fan)
+            left, unlocked = chat.left(fan, speaker.tuning, held), fan["unlocked"] or held.subscribed
             if result["id"]:
-                did(fan_id, desk.caller(request), "chatted", *([] if fan["unlocked"] else ["tried"]), *(["ended"] if fan["unlocked"] and left == 0 else []))
-            return {**result, "left": left, "paid": fan["paid_left"]}
+                did(fan_id, desk.caller(request), "chatted", *([] if unlocked else ["tried"]), *(["ended"] if unlocked and left == 0 else []))
+            return {**result, "left": left, "paid": fan["paid_left"], "today": {"limit": held.limit, "left": held.left} if held.subscribed else None}
         return await talk(request, fan_id, step, payload.text)
 
     @application.post(base + "/fans/{fan_id}/retry", include_in_schema=False)

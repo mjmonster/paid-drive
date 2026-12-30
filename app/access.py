@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -62,7 +61,7 @@ def enqueue_link(con, settings, *, purpose: str, purchase_id=None, email=None, t
 
 def trade_taken(con, trade_no) -> bool:
     """One ZPay payment settles one order, of whichever kind."""
-    return any(con.execute(f"SELECT 1 FROM {table} WHERE provider_trade_no=?", (trade_no,)).fetchone() for table in ("orders", "pack_orders"))
+    return any(con.execute(f"SELECT 1 FROM {table} WHERE provider_trade_no=?", (trade_no,)).fetchone() for table in ("orders", "pack_orders", "subscriptions"))
 
 
 def fulfil_order(db, settings, order_id: str, provider_trade_no: str):
@@ -102,55 +101,12 @@ MY_ORDER = "((session_id=? AND user_id IS NULL) OR user_id=(SELECT s.user_id FRO
 
 
 def session_purchase(con, session_id, purchase_id, mode):
-    """One particular purchase, if this browser holds it. What it opens is a question for `unlocked`."""
+    """One particular purchase, if this browser holds it. What it opens is a question for app/unlocks.py."""
     return con.execute(f"SELECT p.* FROM purchases p JOIN orders o ON o.id=p.order_id WHERE {HELD} AND p.id=? AND o.mode=? "
                        "AND p.revoked_at IS NULL AND o.status='paid'", (session_id, session_id, purchase_id, mode)).fetchone()
 
 
-# What each price level sells. A level this version does not know opens nothing.
-SELLS = {"content": frozenset({"posts"}), "wechat": frozenset({"posts", "wechat"})}
-
-
-@dataclass(frozen=True)
-class Unlocked:
-    """What one browser has unlocked of one collection, with the account it is logged in to. Every route that guards something sold asks this and nothing else."""
-    purchases: tuple = ()   # paid and not revoked, newest first
-
-    def of(self, version) -> "Unlocked":
-        """Only what was bought with this version: the collection's own files never change under a buyer."""
-        return Unlocked(tuple(p for p in self.purchases if p["version"] == version))
-
-    @property
-    def features(self) -> frozenset:
-        return frozenset().union(*(SELLS.get(p["tier"], frozenset()) for p in self.purchases))
-
-    @property
-    def posts(self) -> bool:
-        return "posts" in self.features
-
-    @property
-    def wechat(self) -> bool:
-        return "wechat" in self.features
-
-    @property
-    def level(self) -> str | None:
-        """The page's word for it."""
-        return "wechat" if self.wechat else "content" if self.posts else None
-
-    @property
-    def purchase(self):
-        return self.purchases[0] if self.purchases else None
-
-
-def unlocked(con, session_id, collection_id, mode) -> Unlocked:
-    """Orders from before price levels existed (tier NULL) bought everything, so they count as 'wechat'."""
-    return Unlocked(tuple(con.execute(
-        "SELECT p.*,o.reference,COALESCE(o.tier,'wechat') tier FROM purchases p "
-        f"JOIN orders o ON o.id=p.order_id WHERE {HELD} AND p.collection_id=? AND o.mode=? "
-        "AND p.revoked_at IS NULL AND o.status='paid' ORDER BY p.created_at DESC,p.id DESC", (session_id, session_id, collection_id, mode))))
-
-
-def issue_video_link(con, mode, purchase_id, video_id, ttl):
+def issue_video_link(con, mode, purchase_id, video_id, ttl):   # purchase_id None: by a subscription
     """A token that downloads one video in any browser until it expires: WeChat's browser cannot
     save files, and the one it hands over to has no purchase. It never unlocks the page itself."""
     raw = secrets.token_urlsafe(32)
@@ -160,9 +116,9 @@ def issue_video_link(con, mode, purchase_id, video_id, ttl):
 
 
 def video_link_valid(con, mode, raw, video) -> bool:
-    return con.execute("SELECT 1 FROM recovery_tokens t JOIN purchases p ON p.id=t.purchase_id "
+    return con.execute("SELECT 1 FROM recovery_tokens t LEFT JOIN purchases p ON p.id=t.purchase_id "
                        "WHERE t.token_hash=? AND t.mode=? AND t.purpose=? AND t.used_at IS NULL AND t.expires_at>? "
-                       "AND p.collection_id=? AND p.revoked_at IS NULL",
+                       "AND (t.purchase_id IS NULL OR (p.collection_id=? AND p.revoked_at IS NULL))",
                        (token_hash(raw), mode, "video:" + video["id"], now(), video["collection_id"])).fetchone() is not None
 
 
