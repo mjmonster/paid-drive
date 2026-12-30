@@ -40,9 +40,9 @@ window.PDLookEditor = (() => {
       ${back.source === 'gradient' ? '' : range('background.x', '焦点左右', back.x, 100) + range('background.y', '焦点上下', back.y, 100) + range('background.blur', '模糊', back.blur, 20, ' px')}
       ${range('background.dim', '遮罩', back.dim, 70)}<p class="lk-warn" id="lkWarn" role="status" hidden></p>
       <fieldset class="lk-inline"><legend>她的气泡</legend>${radio('background.bubbles', 'light', back.bubbles, '浅色')}${radio('background.bubbles', 'dark', back.bubbles, '深色')}</fieldset>`,
-    texts: ({texts}) => `<h3>开始之前</h3>${field('texts.title', '标题', texts.title, {longest: 20})}
+    texts: ({texts}) => `<h3>AI 聊天说明</h3><p class="stats-note">粉丝在 18+ 提示里点链接后看到。链接名字在「协议和法律文字」里改。</p>${field('texts.title', '标题', texts.title, {longest: 20})}
       ${texts.lines.map((line, i) => field('texts.lines.' + i, `第${'一二三四五'[i]}条`, line, {rows: 2, longest: 200, help: {0: '必须写明对方是 AI', 2: '必须提醒遵守法律'}[i]})).join('')}
-      ${field('texts.button', '按钮', texts.button, {longest: 16})}<h3>聊天窗口</h3>
+      <h3>聊天窗口</h3>
       ${field('texts.placeholder', '输入框里的提示', texts.placeholder, {longest: 20})}${field('texts.ended', '回复用完时', texts.ended, {rows: 2})}
       <h3>菜单</h3>${field('texts.about', '关于 AI 分身', texts.about, {rows: 4, longest: 500, help: '必须写明她是 AI。{名字} 会换成她的名字'})}
       <p class="stats-note">AI 标识、付款说明、求助页是所有UP主共用的，在「协议和法律文字」里改。</p>`,
@@ -61,10 +61,8 @@ window.PDLookEditor = (() => {
       <button type="button" class="lk-move" data-grab="move" aria-label="拖动小方框，也可以用方向键"></button><button type="button" class="lk-size" data-grab="size" aria-label="拖动改变大小，也可以用方向键"></button></div>`,
     background: () => phoneChat(),
     texts: () => s.seen === 'about' ? phoneChat() + `<div class="lk-over"><div class="ap-sheet"><h2>关于 AI 分身</h2><p class="ap-paper">${esc(s.look.texts.about.replaceAll('{名字}', s.about.name))}</p></div></div>` : s.seen === 'chat' ? phoneChat(`<section class="ap-packs"><p>${esc(s.look.texts.ended)}</p><div><button type="button" tabindex="-1"><b>100 条</b>¥10</button></div></section>`)
-      : `<div id="lkPage">${s.ctx.visitor()}</div><div class="lk-over"><div class="ap-sheet"><h2>${esc(s.look.texts.title)}</h2><ul class="ap-lines">${s.look.texts.lines.map(line => `<li>${words(line)}</li>`).join('')}</ul>
-        <button class="ac-main" type="button" tabindex="-1">${esc(s.look.texts.button)}</button><button class="ac-quiet" type="button" tabindex="-1">先不聊了</button></div></div>`,
+      : `<div id="lkPage">${s.ctx.visitor()}</div><div class="lk-over"><div class="ap-sheet"><h2>${esc(s.look.texts.title)}</h2>${L.points(s.look.texts, s.about.tuning.trial_rounds)}</div></div>`,
   };
-  const words = text => L.words(text, s.about.tuning.trial_rounds);
   function drawBox() {
     const {box} = s.look, frame = el('lkBox');
     el('lkInside').innerHTML = L.box(box, {...s.about, free: s.about.tuning.trial_rounds, media});
@@ -92,7 +90,7 @@ window.PDLookEditor = (() => {
     s.part = part;
     s.root.innerHTML = `<div class="lk"><form id="cpLook" class="cp-settings"><h2 class="stats-title">${TITLES[part][0]} <small>只对这位UP主</small></h2><p class="stats-note">${TITLES[part][1]}</p>
       ${FORMS[part](s.look)}<p class="lk-save"><button class="btn btn-primary" type="submit">保存</button><button class="btn btn-ghost" type="button" data-look="reset">恢复默认</button><span class="stats-note" id="lkState">${drafts.has(s.ctx.slug) ? '有未保存的修改。' : ''}</span></p></form>
-      <div class="lk-side">${part === 'texts' ? '<p class="lk-seen"><button type="button" class="tool-link" data-look="gate">看「开始之前」</button><button type="button" class="tool-link" data-look="chat">看聊天窗口</button><button type="button" class="tool-link" data-look="about">看「关于」</button></p>' : ''}<div class="lk-phone"><div class="lk-screen" id="lkScreen"></div></div></div></div>`;
+      <div class="lk-side">${part === 'texts' ? '<p class="lk-seen"><button type="button" class="tool-link" data-look="gate">看 AI 聊天说明</button><button type="button" class="tool-link" data-look="chat">看聊天窗口</button><button type="button" class="tool-link" data-look="about">看「关于」</button></p>' : ''}<div class="lk-phone"><div class="lk-screen" id="lkScreen"></div></div></div></div>`;
     for (const chip of s.root.querySelectorAll('[data-gradient]')) { const g = s.about.gradients[chip.dataset.gradient]; chip.style.background = `linear-gradient(160deg, ${g.from}, ${g.to})`; }
     phone();
   }

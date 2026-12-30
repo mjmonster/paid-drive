@@ -10,7 +10,7 @@ emergency contact, no alert to a person when someone is in danger, and no modera
 - Admin portal, 「AI 分身」 tab: write a persona per uploader, test the chat as a named pretend fan, rate replies, and see or change what the AI remembers. The interview script is [AI_COMPANION_INTERVIEW.md](AI_COMPANION_INTERVIEW.md).
 - The first draft uses only her public bio and public posts. A persona containing the WeChat ID or the text of a locked post is refused.
 - Test chats, ratings and memories **are stored on our site** until deleted. Messages, persona and memories **are also sent to the model provider**.
-- Phone preview (admin only): her page with the small box, the 「开始之前」 notice, the designed chat with a random typing wait, packs and payment.
+- Phone preview (admin only): her page with the small box, the 18+ notice (its button agrees to 18+, the AI notice and the agreements, which stand above it as links), the designed chat with a random typing wait, packs and payment.
 - Per uploader, in the same tab: the box (place, size, words, picture), the chat background, the chat texts, her introduction, her unlock fee, free messages before unlocking (off) and packs.
 - **Unlocking** (owner, 2026-12-27): after the 18+ notice a fan chooses an uploader, reads her introduction, and pays her fee once before chatting. The fee brings some replies; packs come after. Each uploader is unlocked separately.
 - **Before the chat** (`app/chat_terms.py`, the same for every uploader): an 18+ notice, a service agreement and a privacy policy. They belong to the chat, not to the website (owner, 2026-12-26). They come as templates that describe what the site does today; if the site changes, they must.
@@ -42,7 +42,7 @@ numbers refer to 《人工智能拟人化互动服务管理暂行办法》 (in f
 
 **Legal**
 - [ ] Safety assessment, required by launch itself (Art. 22), and algorithm filing (Art. 26).
-- [ ] Have a lawyer confirm the 服务协议, the 隐私政策 and the 18+ words (`app/chat_terms.py`) and the 「开始之前」 text (`app/companion_look.py`). Who runs the site and how long backups are kept are not named yet.
+- [ ] Have a lawyer confirm the 服务协议, the 隐私政策 and the 18+ words (`app/chat_terms.py`) and the 「AI 聊天说明」 text (`app/companion_look.py`). The two notices became one page on 2026-12-30: have them confirm that layout too. Who runs the site and how long backups are kept are not named yet.
 - [ ] Emergency contact: collect one (Art. 12) and reach them when someone clearly threatens self-harm (Art. 13). The help page with 12356, 120 and 110 is only part of it.
 - [ ] Ask the local regulator whether using a filed model needs its own registration; show the model's name and filing number.
 - [ ] Explicit user consent before chats go to the model provider (Art. 16).

@@ -27,7 +27,7 @@ window.PDTermsEditor = (() => {
     s.root.innerHTML = `<h2 class="stats-title">协议和法律文字 <small>所有UP主共用</small></h2><p class="stats-note">按粉丝看到的画面分页。律师要求修改时在这里改，保存后立刻生效。</p>
       <nav class="tm-pages" aria-label="粉丝看到的画面">${pages.map(name => `<button type="button" data-terms-page="${esc(name)}" aria-current="${name === s.page}">${esc(name)}</button>`).join('')}</nav>
       <div class="lk"><form id="termsForm" class="cp-settings">${s.fields.filter(f => f.group === s.page).map(field).join('')}
-      <p class="stats-note">${agreed ? '改这一页，粉丝下次聊天前要重新同意（「协议链接前的一句话」除外）。每个版本都会留底。' : '改这一页，粉丝不用重新同意。'}</p>
+      <p class="stats-note">${agreed ? `改这一页，粉丝下次聊天前要重新同意${s.page === '协议' ? '' : '（链接前的一句话和链接名字除外）'}。每个版本都会留底。` : '改这一页，粉丝不用重新同意。'}</p>
       <p class="lk-save"><button class="btn btn-primary" type="submit">保存</button><span class="stats-note" id="termsState"></span></p></form>
       <div class="lk-side"><div class="lk-phone"><div class="lk-screen"><div id="lkPage">${s.ctx.visitor()}</div><div class="lk-over" id="termsShown"></div></div></div><p class="stats-note">点手机上的文字，就会跳到对应的输入框。价格和条数是示例。</p></div></div>`;
     show();
@@ -35,8 +35,7 @@ window.PDTermsEditor = (() => {
   const name = () => s.ctx.page().profile.name || 'UP主';
   const PHONES = {
     '18+ 提示': t => s.at === 'farewell' ? L.farewell(t) : L.question(t),
-    '协议': t => ['agreement', 'privacy'].includes(s.at) ? `<div class="ap-sheet"><h2>${s.at === 'privacy' ? '隐私政策' : '服务协议'}</h2><p class="ap-paper">${esc(t[s.at])}</p></div>`
-      : `<div class="ap-sheet"><h2>开始之前</h2><p class="stats-note">这里的五条在「聊天文字」里改，每位UP主可以不同。</p><button class="ac-main" type="button" tabindex="-1">同意并开始</button><p class="ap-fine"><span>${esc(t.consent)}</span>《服务协议》和《隐私政策》</p></div>`,
+    '协议': t => `<div class="ap-sheet"><h2>${s.at === 'privacy' ? '隐私政策' : '服务协议'}</h2><p class="ap-paper">${esc(s.at === 'privacy' ? t.privacy : t.agreement)}</p></div>`,
     '付款窗口': t => `<div class="ap-sheet"><h2>解锁${esc(name())}</h2>${L.conditions({kind: 'unlock', replies: 20, price_cents: 990}, name(), t)}<button class="ac-main" type="button" tabindex="-1">去支付宝付款 ¥9.9</button><p class="ap-fine">${esc(t.pay_after)}</p><p class="ap-keep">${esc(t.keep_order)}</p></div>`,
     '回复用完': t => s.at === 'none_left' ? `<div class="tm-wide"><section class="ap-packs"><p>${esc(t.none_left)}</p></section></div>`
       : `<div class="tm-wide">${L.offer('回复用完了。想继续和她聊，可以买回复：', [{replies: 50, price_cents: 600}, {replies: 100, price_cents: 1000}], t)}</div>`,

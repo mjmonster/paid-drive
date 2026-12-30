@@ -85,7 +85,7 @@
   }
   /** The page instead of everything else: why it cannot be opened. */
   function say(text) {
-    el('chat').hidden = el('gate').hidden = true;
+    el('chat').hidden = el('age').hidden = true;
     if (FANS) Object.assign(el('notice'), {innerHTML: `${esc(text)}<a href="${herPage}">返回主页</a>`, hidden: false});
     else Object.assign(el('notice'), {textContent: text, hidden: false});
   }
@@ -143,16 +143,26 @@
     last.vote = value;
     draw();
   }
-  // 18+: asked once per device, before anything about the chat. Someone who said no is not asked again on this visit.
   function adult() { try { return s.adult || localStorage.getItem('chatAdult') === '1'; } catch { return Boolean(s.adult); } }
   function consented() { if (FANS) return s.agreed; try { return s.agreed || (s.termsVersion && localStorage.getItem('chatAgreed') === String(s.termsVersion)); } catch { return s.agreed; } }
-  /** The rules come once before anything is paid or said, and again when the agreements change. */
-  function agreed(next) { if (consented()) { tell('agreed'); return next(); } s.next = next; el('gate').hidden = false; }
-  async function enter() {
-    tell('opened');
-    if (s.minor || !adult()) { el('age').innerHTML = s.minor ? L.farewell(s.terms) : L.question(s.terms); el('age').hidden = false; return; }
-    await browse();
+  /** One notice for 18+, the AI and the agreements, before anything about the chat; again only when the agreements
+   * change, which can happen during a visit. Someone who said they are under 18 is not asked again on this visit. */
+  function agreed(next) {
+    if (!s.minor && adult() && consented()) { tell('agreed'); return next(); }
+    s.next = next;
+    el('age').innerHTML = s.minor ? L.farewell(s.terms) : L.question(s.terms);
+    el('age').hidden = false;
   }
+  async function consent() {
+    if (FANS) await api('/api/companion/agree', 'POST', {version: s.termsVersion});
+    const {next} = s;
+    Object.assign(s, {adult: true, agreed: true, next: null});
+    try { localStorage.setItem('chatAdult', '1'); localStorage.setItem('chatAgreed', String(s.termsVersion)); } catch { /* asked again next time */ }
+    el('age').hidden = true;
+    tell('agreed');
+    await next?.();
+  }
+  async function enter() { tell('opened'); await agreed(browse); }
   /** Whom to talk to. With nobody to choose between, or the page switched off, straight to the one whose page this is. */
   async function browse() {
     const {chooser, cards} = await api(`/api/companion/choose?slug=${encodeURIComponent(slug)}`, 'POST');
@@ -183,7 +193,7 @@
     el('detail').innerHTML = L.detail({name: s.name, avatar: s.avatar, intro: s.intro}, {unlocked: s.unlocked, left: s.left, unlock: s.unlock, talked: s.talk.length > 0}, media);
     L.aim(el('detail'));
   }
-  const hideAll = () => { for (const id of ['choose', 'detail', 'chat', 'gate']) el(id).hidden = true; };
+  const hideAll = () => { for (const id of ['choose', 'detail', 'chat', 'age']) el(id).hidden = true; };
   async function talk() {
     sheet('');
     if (!s.resting) { s.resting = true; setInterval(() => { s.talk = [...s.talk, {rest: s.terms.rest}]; draw(); }, REST); }
@@ -290,11 +300,10 @@
     enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => agreed(unlock), talk: () => agreed(talk),
     quit: home, back: () => s.choosing ? browse() : home(), pay: startPaying, paid, check: () => check(),
     reopen: () => cashier(window.open('', '_blank')),
-    adult: () => { s.adult = true; try { localStorage.setItem('chatAdult', '1'); } catch { /* asked again next time */ } el('age').hidden = true; return enter(); },
+    adult: consent, notice: () => sheet(s.look.texts.title, L.points(s.look.texts, s.trial)),
     minor: () => { s.minor = true; try { sessionStorage.setItem('chatMinor', '1'); } catch { /* asked again */ } el('age').hidden = true; home(); },
     agreement: () => sheet('服务协议', `<p class="ap-paper">${esc(s.terms.agreement)}</p>`),
     privacy: () => sheet('隐私政策', `<p class="ap-paper">${esc(s.terms.privacy)}</p>`),
-    decline: () => { el('gate').hidden = true; s.next = null; },
     dismiss: () => el('smallBox').remove(),
     close: () => sheet(''),
     cancel: () => { sheet(''); s.cancelled = true; draw(); },
@@ -365,31 +374,17 @@
       closed: '', help: false, note: '', cancelled: false, pack: null, purchase: ''});
     learn(shown);
     const {texts, background} = shown.look;
-    el('gateTitle').textContent = texts.title;
-    el('gateLines').innerHTML = texts.lines.filter(line => shown.trial_rounds || !line.includes('{免费条数}')).map(line => `<li>${L.words(line, shown.trial_rounds)}</li>`).join('');
-    el('agree').textContent = texts.button;
-    for (const [id, name] of [['consent', 'consent'], ['label', 'label'], ['crisisTitle', 'crisis_title'], ['crisisText', 'crisis_text'], ['crisisFine', 'crisis_fine']]) el(id).textContent = shown.terms[name];
+    for (const [id, name] of [['label', 'label'], ['crisisTitle', 'crisis_title'], ['crisisText', 'crisis_text'], ['crisisFine', 'crisis_fine']]) el(id).textContent = shown.terms[name];
     Object.assign(el('text'), {placeholder: texts.placeholder, value: ''});
     el('name').textContent = shown.name;
     el('face').innerHTML = L.face(shown.name, shown.avatar, id => media(id, 'avatar'));
     el('more').innerHTML = L.icon('more', 22);
     el('go').innerHTML = L.icon('send', 21);
-    const x = el('gate').querySelector('.ap-x');
-    if (x) x.innerHTML = L.icon('close');
     el('chat').classList.toggle('is-dark', background.bubbles === 'dark');
     L.paint(el('back'), background, {...shown, media});
   }
   function grow() { const box = el('text'); box.style.height = '45px'; box.style.height = Math.min(114, Math.max(45, box.scrollHeight || 0)) + 'px'; ready(); }
 
-  el('agree').addEventListener('click', async () => {
-    const {next} = s;
-    if (FANS) try { await api('/api/companion/agree', 'POST', {version: s.termsVersion}); } catch (error) { toast(error.message); return; }
-    Object.assign(s, {agreed: true, next: null});
-    try { localStorage.setItem('chatAgreed', String(s.termsVersion)); } catch { /* asked again next time */ }
-    tell('agreed');
-    el('gate').hidden = true;
-    try { await next?.(); } catch (error) { toast(error.message); }
-  });
   el('leave').addEventListener('click', () => Promise.resolve(leave()).catch(error => toast(error.message)));
   let atEnd = true;
   el('log').addEventListener('scroll', () => { const log = el('log'); atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 160; el('newest').hidden = atEnd; });

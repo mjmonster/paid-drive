@@ -11,8 +11,11 @@ from . import creators
 from .access import now
 from .stats import CHINA, MAX_DAYS, day_of
 
-STEPS = (("seen", "看到入口"), ("opened", "点开"), ("viewed", "看了详情页"), ("agreed", "同意「开始之前」"), ("unlocked", "解锁了"),
+STEPS = (("seen", "看到入口"), ("opened", "点开"), ("agreed", "过了 18+ 提示"), ("viewed", "看了详情页"), ("unlocked", "解锁了"),
          ("chatted", "聊了至少一句"), ("ended", "用完回复"), ("chose", "点了套餐"), ("paid", "买了套餐"))
+# Until 2026-12-30 consent was a second page, after 「解锁」. Whoever saw what lies behind the 18+ notice had passed it, so
+# days from before and after can be read side by side.
+SHOWN_BY = {"agreed": ("agreed", "listed", "viewed")}
 BESIDE = ("listed", "picked", "tried")   # saw the choosing page; chose someone on it; had free messages before unlocking
 REPORTED = ("seen", "opened", "listed", "picked", "viewed", "agreed", "chose")   # what the page may say; the rest the server knows by itself
 AUDIENCES = ("customer", "test")
@@ -61,7 +64,7 @@ def report(con, mode, audience, days, creator_id=None) -> dict:
     income = lambda **match: sum(r["amount_cents"] for r in sales if all((day_of(r["paid_at"]) if k == "day" else r[k]) == v for k, v in match.items()))
 
     def people(kind, **match):
-        return len({r["who"] for r in rows if r["kind"] == kind and all(r[k] == v for k, v in match.items())})
+        return len({r["who"] for r in rows if r["kind"] in SHOWN_BY.get(kind, (kind,)) and all(r[k] == v for k, v in match.items())})
     replies, active = {}, {}
     for r in rows:
         if r["kind"] == "chatted":

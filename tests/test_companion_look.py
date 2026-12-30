@@ -72,6 +72,12 @@ class LookTests(LookHarness):
         self.assertEqual(self.restyle(lambda l: l["texts"].update(about="她是 AI，不是真人。")).status_code, 200)
         self.assertIn("AI", self.restyle(lambda l: l["texts"].update(about="她是我本人的朋友")).json()["detail"])
 
+    def test_a_look_saved_with_the_old_agree_button_still_loads_and_saves(self):
+        self.restyle(lambda l: None)
+        self.execute("UPDATE personas SET look_json=json_set(look_json,'$.texts.button','同意并开始')")
+        self.assertNotIn("button", self.look()["texts"])
+        self.assertEqual(self.restyle(lambda l: None).status_code, 200)
+
     def test_the_texts_never_claim_to_be_her_or_give_away_what_is_sold(self):
         self.edit("alpha-collection", lambda c: c["contact"].update(wechat_id="wx-alpha-88"))
         for text in ("我就是本人哦", "加我 wx-alpha-88", "别离开我"):
