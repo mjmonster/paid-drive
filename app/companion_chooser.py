@@ -43,7 +43,7 @@ def roster(con, mode, model_name, catalog) -> list:
     return sorted(rows, key=lambda r: place.get(r["id"], len(place)))
 
 
-def cards(con, roster, came_from, fan_of, for_fans, pass_of) -> list:
+def cards(con, roster, came_from, fan_of, for_fans, pass_of, subscribe) -> list:
     """Whom this visitor can choose. The uploader whose page they came from is always there, and first."""
     result = []
     for row in roster:
@@ -52,6 +52,6 @@ def cards(con, roster, came_from, fan_of, for_fans, pass_of) -> list:
         if not open_ or not (first or row["shown"]):
             continue
         tuning, fan, held = companion.tuning(con, row["id"]), fan_of(row["id"]), pass_of(row["id"])
-        result.append({"slug": row["slug"], "name": row["name"], **row["card"], "unlock": companion.unlocking(tuning), "unlocked": held.subscribed or bool(fan and fan["unlocked"]),
+        result.append({"slug": row["slug"], "name": row["name"], **row["card"], "unlock": companion.unlocking(tuning), "subscribe": subscribe(row["id"]), "unlocked": held.subscribed or bool(fan and fan["unlocked"]),
                        "left": companion_chat.left(fan, tuning, held) if fan else tuning["trial_rounds"] + held.left, "first": first})
     return sorted(result, key=lambda card: not card.pop("first"))

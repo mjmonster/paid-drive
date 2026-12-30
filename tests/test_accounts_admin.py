@@ -114,7 +114,7 @@ class WordsTests(AdminHarness):
     def test_every_word_of_the_account_pages_is_the_admins(self):
         found = self.ok(self.call("GET"))
         self.assertEqual({f["name"] for f in found["fields"]}, set(found["words"]))
-        words = {name: f"新{n}" for n, name in enumerate(found["words"])}
+        words = {name: f"新{n}同意" for n, name in enumerate(found["words"])}
         self.ok(self.call("PUT", "/words", words))
         self.assertEqual(self.phone().state()["words"], words)
         self.assertEqual(self.view()["account"]["entry"], words["entry"])
@@ -123,6 +123,12 @@ class WordsTests(AdminHarness):
     def test_an_empty_button_is_refused(self):
         words = {**self.ok(self.call("GET"))["words"], "login_button": " "}
         self.assertEqual(self.call("PUT", "/words", words).status_code, 422)
+
+    def test_the_buttons_that_register_have_to_say_that_they_agree(self):
+        words = self.ok(self.call("GET"))["words"]
+        for button in ("register_button", "quick_button"):
+            with self.subTest(button=button):
+                self.assertEqual(self.call("PUT", "/words", {**words, button: "注册"}).status_code, 422)
 
     def test_what_someone_agreed_to_can_be_read_after_it_changed(self):
         self.ok(self.phone().register())

@@ -45,8 +45,11 @@ def register(application, *, base, settings, db, catalog, current_admin):
         """One change in one transaction, with who made it. ``work`` answers False when there was nothing to change."""
         session = current_admin(request, write=True)
         with db.transaction() as con:
-            if work(con) is False:
-                raise HTTPException(404, "没有找到，可能已经变了，请刷新。")
+            try:
+                if work(con) is False:
+                    raise HTTPException(404, "没有找到，可能已经变了，请刷新。")
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
             audit(con, event, f"{reference} by {session['username']}")
             return overview(con)
 

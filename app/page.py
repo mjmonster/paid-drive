@@ -23,6 +23,9 @@ SUPPORT_TEXT = "遇到付款或访问问题，可通过微信联系我们，并�
 MAX_POSTS, MAX_TAGS = 50, 12
 MAX_HIGHLIGHTS = 4
 HIGHLIGHT_ICONS = ("tag", "chat")
+# The page's words while it sells by subscription (app/subscriptions.py). The price on the card is the lowest one.
+SUBSCRIBE_DEFAULT = {"eyebrow": "订阅会员", "title": "订阅后，看全部付费动态", "text": "付一次用一段时间，不会自动续费。", "button": "查看订阅套餐", "lock_button": "订阅后查看",
+                     "sheet_title": "选择订阅套餐", "sheet_text": "付款后立即生效，不会自动续费。", "done": "订阅成功", "chat_button": "订阅后聊天", "chat_text": "订阅后，每天都能和她聊。"}
 PEERS_DEFAULT = {"title": "其他UP主", "note": "点一下，去他们主页看看"}
 MAX_PAGE_BYTES = 2 * 1024 * 1024  # an admin page save: many posts, any number of pictures each
 MAX_PRICE_CENTS = 100_000_000
@@ -109,6 +112,7 @@ def seed(collection) -> dict:
                     "side_button": {"label": "", "icon": None, "image": None},
                     "unlock_label": "解锁", "paid_label": "联系方式"},
         "peers": dict(PEERS_DEFAULT),
+        "subscribe": dict(SUBSCRIBE_DEFAULT),
         "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
                   "desc": "付款后可反复查看和下载，无需注册。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
@@ -200,6 +204,12 @@ def _peers(value) -> dict:
             "note": _plain(peers.get("note"), SHORT, "其他UP主备注")}
 
 
+def _subscribe(value) -> dict:
+    given = value if isinstance(value, dict) else {}
+    longest = {"text": LINE, "sheet_text": LINE, "chat_text": LINE, "title": SHORT, "sheet_title": SHORT}
+    return {name: _plain(given.get(name), longest.get(name, 16), "订阅文字") or usual for name, usual in SUBSCRIBE_DEFAULT.items()}
+
+
 def _highlights(value) -> list:
     """Optional sell-point badges under the profile tags: {icon, title, sub}."""
     items = value if isinstance(value, list) else []
@@ -277,6 +287,7 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                     "unlock_label": _plain(profile.get("unlock_label"), 12, "头像旁解锁按钮") or "解锁",
                     "paid_label": _plain(profile.get("paid_label"), 12, "付款后头像旁按钮") or "联系方式"},
         "peers": _peers(content.get("peers")),
+        "subscribe": _subscribe(content.get("subscribe")),
         "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
                   "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
                   "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
@@ -318,10 +329,11 @@ def _still_present(entry, present, videos) -> bool:
 
 
 def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bool | None = None,
-               peers=(), for_sale: bool = True, videos=MappingProxyType({})) -> dict:
+               peers=(), for_sale: bool = True, videos=MappingProxyType({}), subscribe=MappingProxyType({"on": False, "plans": [], "mine": []})) -> dict:
     """What a browser may see: paid text and paid image ids once unlocked (either level);
     the contact card only at the WeChat level (``wechat`` defaults to ``unlocked``).
     ``videos`` is {id: {seconds, cover}} of the converted ones; each says whether this browser may play it.
+    ``subscribe``: whether the page sells by subscription, and which.
     ``peers`` is the shared creator row; without ``for_sale`` the page offers no purchase."""
     wechat = unlocked if wechat is None else wechat
     view = deepcopy(content)
@@ -344,6 +356,7 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
     if view["profile"].get("highlights_on") is False:
         view["profile"]["highlights"] = []
     view["peers"] = {**_peers(view.get("peers", PEERS_DEFAULT)), "items": list(peers)}
+    view["subscribe"] = {**_subscribe(view.get("subscribe")), **subscribe}
     view["for_sale"] = for_sale
     view["payer_count"] = payer_count if view["offer"]["show_count"] else None
     # Free text set by the admin; "{n}" stands for the real number of paid, unrevoked orders.
@@ -355,7 +368,10 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
 
 def load(con, collection) -> dict:
     row = con.execute("SELECT content_json FROM pages WHERE collection_id=?", (collection["id"],)).fetchone()
-    return json.loads(row["content_json"]) if row else seed(collection)
+    if not row:
+        return seed(collection)
+    content = json.loads(row["content_json"])
+    return {**content, "subscribe": _subscribe(content.get("subscribe"))}   # pages saved before there were any
 
 
 def store(con, collection_id, content):

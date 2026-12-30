@@ -12,6 +12,16 @@ Plans are made in the portal's 「订阅」 tab and sold to logged-in customers 
 - Subscriptions are **not an uploader's sale** and never appear in 「结算」.
 - `unlocked` (`app/unlocks.py`) answers what someone may open, by purchase or subscription.
 
+## Pages that sell by subscription
+
+One switch per uploader in 「订阅」, off as it starts (`subscribing`). It needs a plan with paid posts on sale, and accounts to be open; while they are closed the page sells as before.
+
+- **Posts:** the price card and every locked post open the list of plans. The prices are shown before the login. One-time sale of posts ends.
+- **WeChat** is a product of its own: level `contact`, the card without posts, at the page's WeChat price. Level `wechat`, bought before, keeps both.
+- **AI chat:** offers the plans that include it. Without such a plan on sale it is unlocked for a fee as before. Who unlocked her before goes on, and can buy replies.
+- **Page B** of an A/B test shows again when it has a 「打开订阅套餐」 button. Until then everyone sees page A, and orders are not counted for B.
+- The words are the page's own, edited in 「编辑」 under 「订阅的文字」.
+
 ## AI replies
 
 - So many a day, new at midnight in Beijing, never saved up. A plan for all uploaders shares them between all; a plan for one uploader has its own.

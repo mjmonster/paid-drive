@@ -73,6 +73,7 @@
   const actions = m => `<div class="ap-acts">${[['up', '像她'], ['down', '不像她'], ['retry', '换一个']].map(([name, label]) =>
     `<button type="button" data-do="${name}" ${name === 'retry' ? '' : `aria-pressed="${m.vote === name}"`}><span>${L.icon(name === 'retry' ? 'redo' : name, 15)}${label}</span></button>`).join('')}</div>`;
   function offer() {
+    if (!s.unlocked && s.subscribe) return `<section class="ap-packs" aria-label="订阅"><p>${esc(s.subscribe.chat_text)}</p><button class="ac-main" type="button" data-do="plans">${esc(s.subscribe.chat_button)}</button><footer>${support}</footer></section>`;
     if (!s.unlocked) return `<section class="ap-packs" aria-label="解锁"><p><b>试聊结束了。</b>解锁${esc(s.name)}，接着刚才的话聊。</p><button class="ac-main" type="button" data-do="unlock">${esc(L.price(s.unlock))}，含 ${s.unlock?.replies ?? 0} 条回复</button></section>`;
     if (!s.packs.length) return `<section class="ap-packs"><p>${esc(s.today ? s.terms.day_ended : s.terms.none_left)}</p><footer>${support}</footer></section>`;
     const head = s.cancelled ? (s.simulated ? '还没有付款，也没有扣款。' : '还没有收到付款。如果已经付了，稍等会自动到账，不用重复付。') + '\n想继续聊的话，可以购买回复：' : s.today ? s.terms.day_ended : s.look.texts.ended;
@@ -190,12 +191,13 @@
     el('detail').hidden = false;
     el('detail').scrollTop = 0;
     tell('viewed');
+    if (FANS && s.subscribe && PLANS.parked()) await checkPlan(PLANS.parked(), true).catch(() => PLANS.unpark());   // paid while this page was away?
     if (!s.order || s.simulated) return;
     await check(true).catch(() => {});   // paid while this page was away?
     if (s.order) { waiting(); s.polls = 0; poll(); }
   }
   function introduce() {
-    el('detail').innerHTML = L.detail({name: s.name, avatar: s.avatar, intro: s.intro}, {unlocked: s.unlocked, left: s.left, unlock: s.unlock, talked: s.talk.length > 0}, media);
+    el('detail').innerHTML = L.detail({name: s.name, avatar: s.avatar, intro: s.intro}, {unlocked: s.unlocked, left: s.left, unlock: s.unlock, subscribe: s.subscribe, talked: s.talk.length > 0}, media);
     L.aim(el('detail'));
   }
   const hideAll = () => { for (const id of ['choose', 'detail', 'chat', 'age']) el(id).hidden = true; };
@@ -286,6 +288,34 @@
     s.polls = 0;
     poll();
   }
+  // ---- subscriptions (subscribe.js): her chat comes with a plan ----
+  const PLANS = window.PDSubscribe, ask = (path, body) => api(path, 'POST', body);
+  const plans = () => sheet(s.subscribe.sheet_title, `<p>${esc(s.subscribe.sheet_text)}</p>${PLANS.list(s.subscribe, 'data-do')}${support}`);
+  async function choosePlan(id) {
+    tell('chose');
+    const {fan} = s, order = await PLANS.buy(id, ask, s.simulated ? null : window.open('', '_blank'));
+    if (order.status === 'paid') return subscribed(order);
+    s.subscription = order;
+    sheet('正在等待付款确认', `<p>在支付宝完成付款后，这里会自动更新，不用重复支付。</p><div class="ap-price"><b><small>¥</small>${yuan(order.amount_cents)}</b><span>${esc(order.name)}</span></div>
+      <p class="ap-keep">订单号 ${esc(order.reference)}</p><button class="ac-main" type="button" data-do="check-plan">我已完成付款，刷新状态</button><button class="ac-quiet" type="button" data-do="reopen-plan">重新打开支付宝</button>${support}`);
+    PLANS.wait(order.id, ask, () => s.subscription?.id === order.id && s.fan === fan).then(paid => paid && subscribed(paid)).catch(() => {});
+  }
+  /** Said once, whoever hears of it first. */
+  async function subscribed(order) {
+    PLANS.unpark();
+    if (s.thanked === order.id) return;
+    Object.assign(s, {thanked: order.id, subscription: null});
+    learn(await api(mine('')));
+    introduce();
+    draw();
+    sheet(s.subscribe.done, `<p>${esc(order.name)}，到 ${PLANS.day(order.expires_at)}</p><button class="ac-main" type="button" data-do="talk">开始聊天</button>`);
+  }
+  async function checkPlan(id = s.subscription?.id, quiet = false) {
+    if (!id) return;
+    const order = await PLANS.check(id, ask);
+    if (order.status === 'paid') await subscribed(order); else if (!quiet) toast('还没有收到付款，请稍后再试');
+  }
+
   async function check(quiet = false) {
     if (!s.order) return;
     const {fan} = s, got = await api(`/api/companion/orders/${s.order.id}/refresh`, 'POST');
@@ -305,6 +335,7 @@
     enter, leave, menu, memories, meet: async whom => { await meet(whom); if (s.slug === whom) tell('picked'); }, unlock: () => { tell('wanted'); return agreed(unlock); }, talk: () => agreed(talk),
     quit: home, back: () => s.choosing ? browse() : home(), pay: startPaying, paid, check: () => check(),
     reopen: () => cashier(window.open('', '_blank')),
+    plans: () => agreed(plans), 'choose-plan': choosePlan, 'check-plan': () => checkPlan(), 'reopen-plan': () => PLANS.cashier(s.subscription, window.open('', '_blank')),
     adult: consent, notice: () => sheet(s.look.texts.title, L.points(s.look.texts, s.trial)),
     minor: () => { s.minor = true; try { sessionStorage.setItem('chatMinor', '1'); } catch { /* asked again */ } el('age').hidden = true; home(); },
     agreement: () => sheet('服务协议', `<p class="ap-paper">${esc(s.terms.agreement)}</p>`),
@@ -376,7 +407,7 @@
   }
   /** Everything on the chat page that is hers: words, face, background, and where this visitor stands with her. */
   function wear(shown) {
-    Object.assign(s, {slug: shown.slug, fan: shown.fan.id, name: shown.name, avatar: shown.avatar, intro: shown.intro, look: shown.look, terms: shown.terms, termsVersion: shown.terms_version, support: shown.support,
+    Object.assign(s, {subscribe: shown.subscribe || null, subscription: null, slug: shown.slug, fan: shown.fan.id, name: shown.name, avatar: shown.avatar, intro: shown.intro, look: shown.look, terms: shown.terms, termsVersion: shown.terms_version, support: shown.support,
       closed: '', help: false, note: '', cancelled: false, pack: null, purchase: ''});
     learn(shown);
     const {texts, background} = shown.look;

@@ -3,7 +3,7 @@
 window.PDOrders = (() => {
   'use strict';
   const {esc} = window.PDPage;
-  const FEATURES = {wechat: '解锁微信（含全部付费动态）', content: '解锁内容（付费动态，不含微信）', unlock: 'AI 聊天：解锁', pack: 'AI 聊天：回复套餐'};
+  const FEATURES = {wechat: '解锁微信（含全部付费动态）', content: '解锁内容（付费动态，不含微信）', contact: '只解锁微信（不含动态）', unlock: 'AI 聊天：解锁', pack: 'AI 聊天：回复套餐'};
   const METHODS = {alipay: '支付宝', demo: '模拟支付（没有真实收款）'};
   const TOLD = {accepted: '确认付款', ignored: '重复或未付款的通知，没有处理', rejected: '没有通过核对', failed: '查询失败'};
   const REASONS = {amount_mismatch: '金额不一致', bad_signature: '签名不正确', trade_conflict: '支付单号已用于别的订单', other_merchant: '不是本站的商户号',

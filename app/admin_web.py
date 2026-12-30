@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, subscriptions_admin, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, subscriptions, subscriptions_admin, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -229,11 +229,12 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             content = pages.load(con, collection)
             count = pages.payer_count(con, collection["id"], settings.app_mode)
             peers = creators.row(con, settings.app_mode, collection["id"])
+            offered = subscriptions.offered(con, settings.app_mode, None, collection["id"])
         items = [{"id": item["id"], "title": item["title"], "width": item["width"], "height": item["height"],
                   "is_preview": index < collection["preview_count"],
                   "url": f"{base}/api/items/{collection['id']}/{collection['version']}/{item['id']}"}
                  for index, item in enumerate(collection["items"])]
-        return {"content": content, "payer_count": count, "mode": settings.app_mode, "peers": peers,
+        return {"content": content, "payer_count": count, "mode": settings.app_mode, "peers": peers, "subscribe": {"on": offered["on"], "plans": offered["plans"]},
                 "collection": {"id": collection["id"], "slug": collection["slug"], "version": collection["version"],
                                "status": collection["status"], "public": creators.visible(collection["status"], settings.app_mode),
                                "title": collection["title"], "currency": collection["currency"],

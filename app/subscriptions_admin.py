@@ -41,8 +41,9 @@ def register(application, *, base, settings, db, current_admin):
     base += "/api/subscriptions"
 
     def overview(con) -> dict:
+        switched = subscriptions.switched(con)
         return {"plans": subscriptions.plans(con), "templates": subscriptions.TEMPLATES, "features": subscriptions.FEATURES, "accounts_open": account_words.is_open(con), "cost": model_usage.report(con),
-                "creators": [{"id": c["id"], "name": c["name"]} for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]}
+                "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"], "subscribing": c["id"] in switched, "offers": len(subscriptions.on_sale(con, c["id"]))} for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]}
 
     def change(request, event, reference, work, refused=(404, "没有找到，可能已经变了，请刷新。")):
         """One change in one transaction, with who made it. ``work`` answers False when it could not be done."""
@@ -85,6 +86,19 @@ def register(application, *, base, settings, db, current_admin):
     @application.delete(base + "/plans/{plan_id}", include_in_schema=False)
     def delete_plan(plan_id: str, request: Request):
         return change(request, "plan_deleted", plan_id, lambda con: subscriptions.delete(con, plan_id), (409, "已经有人下单的套餐不能删除，请改为下架。"))
+
+    @application.put(base + "/pages/{creator_id}", include_in_schema=False)
+    def switch_page(creator_id: str, payload: Switch, request: Request):
+        """Her page sells by subscription, or as before."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                if not subscriptions.switch_page(con, creator_id, payload.on):
+                    raise HTTPException(404, "未找到这位UP主。")
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from None
+            audit(con, "page_subscribing" if payload.on else "page_selling_once", f"{creator_id} by {session['username']}")
+            return overview(con)
 
     @application.put(base + "/rates", include_in_schema=False)
     def set_rates(payload: model_usage.Rates, request: Request):

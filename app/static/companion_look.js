@@ -66,10 +66,11 @@ window.PDLook = (() => {
   const card = (c, media, live = true) => `<button class="ac-person" type="button" ${live ? `data-do="meet" data-id="${esc(c.slug)}"` : 'tabindex="-1"'}>
     ${c.picture ? `<img class="ac-person-far" src="${esc(media(c.picture))}" alt="">` : ''}<span class="ac-person-face">${portrait(c.picture, c.y, media, c.name)}</span>
     <span class="ac-person-words"><strong>${esc(c.name)}</strong><small>${esc(c.line)}</small><span class="ac-tags">${c.tags.map(tag => `<i>${esc(tag)}</i>`).join('')}</span>
-      <em class="${c.unlocked ? 'is-open' : ''}">${icon(c.unlocked ? 'chat' : 'lock', 14)}${c.unlocked ? '已解锁 · ' + rest(c.left) : price(c.unlock)}</em></span></button>`;
+      <em class="${c.unlocked ? 'is-open' : ''}">${icon(c.unlocked ? 'chat' : 'lock', 14)}${c.unlocked ? '已解锁 · ' + rest(c.left) : c.subscribe ? esc(c.subscribe) : price(c.unlock)}</em></span></button>`;
   const chooser = ({title, text, label}, cards, media, live = true) => `<header class="ac-choose-head"><p>${esc(label || '都是 AI 分身，不是本人')}</p><button type="button" ${live ? 'data-do="quit"' : 'tabindex="-1"'} aria-label="关闭">${icon('close', 21)}</button></header>
     <div class="ac-choose-words"><h2>${esc(title)}</h2><p>${esc(text)}</p></div><div class="ac-people">${cards.map(c => card(c, media, live)).join('')}</div>`;
-  /** Her introduction. `at`: where this fan stands with her: {unlocked, left, unlock, trial, talked}.
+  /** Her introduction. `at`: where this fan stands with her: {unlocked, left, unlock, trial, talked}, and `subscribe`, the
+   * words for it, when her chat comes with a subscription instead of a fee.
    * `mode`: true = for a fan; false = a picture of it; 'edit' = the portal's editor, where the texts are typed on the page. */
   function detail({name, avatar, intro}, at, media, mode = true) {
     const editing = mode === 'edit', act = what => mode === true ? `data-do="${what}"` : 'tabindex="-1"', shown = intro.media || avatar;
@@ -78,9 +79,11 @@ window.PDLook = (() => {
     // In the editor it is not a button: a space or Enter typed into it would press it.
     const main = editing ? `<div class="ac-main ac-priced">¥${text('span', 'price', fee, '填价格')} ${text('span', 'button', intro.button, '按钮文字')}</div>`
       : `<button class="ac-main" type="button" ${act('unlock')}>${esc(price(unlock, intro.button))}</button>`;
+    const before = at.left ? `<button class="ac-quiet" type="button" ${act('talk')}>先免费聊 ${at.left} 条</button>` : at.talked ? `<button class="ac-quiet" type="button" ${act('talk')}>看之前的聊天</button>` : '';
     const foot = at.unlocked ? `<p>已解锁 · ${rest(at.left)}</p><button class="ac-main" type="button" ${act('talk')}>继续聊天</button>`
+      : at.subscribe && !editing ? `<p>${esc(at.subscribe.chat_text)}</p><button class="ac-main" type="button" ${act('plans')}>${esc(at.subscribe.chat_button)}</button>${before}`
       : `<p>${editing || unlock?.price_cents ? '' : '解锁后就能聊天 · '}含 ${editing ? text('span', 'replies', unlock?.replies ?? '', '几条') : unlock?.replies ?? 0} 条回复</p>${main}
-        ${at.left ? `<button class="ac-quiet" type="button" ${act('talk')}>先免费聊 ${at.left} 条</button>` : at.talked ? `<button class="ac-quiet" type="button" ${act('talk')}>看之前的聊天</button>` : ''}`;
+        ${before}`;
     const tool = (what, label, more = '') => `<button type="button" data-intro="${what}" ${more}>${label}</button>`;
     /** Under her summary: a sample chat, or what the admin put in its place. */
     function below() {

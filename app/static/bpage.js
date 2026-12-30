@@ -10,7 +10,7 @@
 
   function render(page, {editing = false} = {}) {
     const texts = page.texts.map(t => `<div class="b-text${editing ? ' b-drag' : ''}" data-box="text" data-id="${esc(t.id)}">${t.html}</div>`).join('');
-    const buttons = page.offers.map(o => `<button type="button" data-action="buy-offer" data-offer="${esc(o.id)}">${esc(o.label)} — ¥${esc(yuan(o.amount_cents))}</button>`).join('');
+    const buttons = page.offers.map(o => o.tier === 'plans' ? `<button type="button" data-action="subscribe">${esc(o.label)}</button>` : `<button type="button" data-action="buy-offer" data-offer="${esc(o.id)}">${esc(o.label)} — ¥${esc(yuan(o.amount_cents))}</button>`).join('');
     return `<div class="bpage"><div class="b-frame">${texts}
       <div class="b-buttons${editing ? ' b-drag' : ''}" data-box="buttons">${buttons || (editing ? '<p>（还没有按钮）</p>' : '')}</div></div>
       <hr><p class="b-support"><a href="#" data-action="support">${esc(page.support_label)}</a></p></div>`;

@@ -116,6 +116,10 @@ window.PDPage = (() => {
 
   // The price card and locked posts sell level 1 ("content") when the admin
   // set its price; the green button and the badges at the top are then the only way to WeChat.
+  // While the page sells by subscription its posts have one button, which opens the plans (app.js, subscribe.js).
+  const subscribing = (v, ctx) => !ctx.editing && Boolean(v.subscribe?.on);
+  const sellsPosts = (v, ctx) => sells(v, ctx) && (!subscribing(v, ctx) || v.subscribe.plans.length > 0);
+  const buyPosts = (v, ctx) => subscribing(v, ctx) ? 'data-action="subscribe"' : `data-action="purchase" data-tier="${contentTier(v)}"`;
   const contentTier = v => v.content_price_cents ? 'content' : 'wechat';
   const salePrice = v => v.content_price_cents || v.price_cents;
   // Editor: the price shown is the one edited (level 1 may be cleared = not offered).
@@ -123,7 +127,27 @@ window.PDPage = (() => {
     ? `<span data-field="content_price" data-kind="price" data-price-path="content_price_cents">${esc(value)}</span>`
     : `<span data-field="price" data-kind="price" data-placeholder="填价格">${esc(value)}</span>`;
 
+  function subscribeCard(v) {
+    const t = v.subscribe, prices = t.plans.map(p => p.price_cents);
+    return `<section class="section"><div class="pay-card"><div class="pay-inner">
+      <div class="pay-top"><span class="pay-eyebrow">${lock}<span>${esc(t.eyebrow)}</span></span></div>
+      <h2 class="pay-title">${esc(t.title)}</h2><p class="pay-desc">${esc(t.text)}</p>
+      <div class="pay-main"><div class="pay-price"><i>¥</i>${esc(yuan(Math.min(...prices)))}${prices.length > 1 ? '<span class="pay-note">起</span>' : ''}</div></div>
+      <button class="btn btn-primary pay-btn" type="button" data-action="subscribe">${esc(t.button)}</button>
+    </div></div></section>`;
+  }
+  // Editor-only: the words of the page while it sells by subscription. Whether it does is switched in 「订阅」.
+  function subscribeWords(v) {
+    const line = (name, label) => `<p class="fine">${label}：${text('span', 'inline-edit', 'subscribe.' + name, v.subscribe[name], {placeholder: label})}</p>`;
+    return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">订阅的文字（${v.subscribe.on ? '正在使用' : '还没有启用'}）</span>
+      <p class="fine">在「订阅」里打开后，上面的价格卡、上锁动态和 AI 聊天都换成这些文字。头像旁的绿色按钮只卖微信，请检查它和「付款弹窗」的文字。</p>
+      ${line('eyebrow', '价格卡小标签')}${line('title', '价格卡标题')}${line('text', '价格卡说明')}${line('button', '价格卡按钮')}${line('lock_button', '上锁动态按钮')}
+      ${line('sheet_title', '套餐弹窗标题')}${line('sheet_text', '套餐弹窗说明')}${line('done', '付款成功标题')}${line('chat_text', 'AI 聊天说明')}${line('chat_button', 'AI 聊天按钮')}
+    </div></section>`;
+  }
+
   function offer(v, ctx) {
+    if (subscribing(v, ctx)) return v.subscribe.plans.length ? subscribeCard(v) : '';
     const o = v.offer;
     const count = v.payer_count;
     const label = o.count_label || '人已解锁';
@@ -234,7 +258,7 @@ window.PDPage = (() => {
     const poster = `${url}/poster?v=${entry.cover ?? 'blur'}`;   // null: thumbnail off. Each picture has its own address, for caching
     const inside = `<img src="${esc(sized(poster, 'thumb'))}" alt="" loading="lazy" decoding="async"><span class="video-play">${play}</span>${videoTag}<span class="video-time">${clock(entry.seconds)}</span>${badge}`;
     if (entry.playable) return `<${btn(ctx)} class="ph has-img" type="button" data-action="lightbox" data-src="${esc(url)}" data-title="" data-video="1" data-poster="${esc(poster)}" ${at} aria-label="播放视频">${inside}</${btn(ctx)}>`;
-    return sells(v, ctx) ? `<button class="ph has-img" type="button" ${at} aria-label="解锁后观看视频" data-action="purchase" data-tier="${contentTier(v)}">${inside}</button>`
+    return sellsPosts(v, ctx) ? `<button class="ph has-img" type="button" ${at} aria-label="解锁后观看视频" ${buyPosts(v, ctx)}>${inside}</button>`
       : `<div class="ph has-img" ${at}>${inside}</div>`;
   }
   const columns = n => n === 1 ? 1 : (n === 2 || n === 4) ? 2 : 3;
@@ -276,7 +300,7 @@ window.PDPage = (() => {
       // With no picture hidden there is still text to sell: the button then sits below the previews.
       const previews = p.items || [];
       const [above, behind] = p.locked_count ? ['', lockedGrid(previews, p.locked_count, p.locked_videos, ctx, i, v)] : [grid(previews, ctx, i, v), ''];
-      paid = above + `<div class="locked">${behind}<div class="locked-mask">${sells(v, ctx) ? `<button class="lock-btn" type="button" data-action="purchase" data-tier="${contentTier(v)}">${lock}${esc(v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
+      paid = above + `<div class="locked">${behind}<div class="locked-mask">${sellsPosts(v, ctx) ? `<button class="lock-btn" type="button" ${buyPosts(v, ctx)}>${lock}${esc(subscribing(v, ctx) ? v.subscribe.lock_button : v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
     return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
   }
@@ -290,10 +314,11 @@ window.PDPage = (() => {
       ${hero(v, ctx)}
       ${peers(v, ctx)}
       ${(!ctx.unlocked && sells(v, ctx)) || ctx.editing ? offer(v, ctx) : ''}
-      ${ctx.unlocked && !ctx.editing ? purchased(ctx) : ''}
+      ${(ctx.unlocked || ctx.orderReference) && !ctx.editing ? purchased(ctx) : ''}
       ${ctx.editing ? buttonsCard(v, ctx) : ''}
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
       ${ctx.editing ? checkoutContentCard(v, ctx) : ''}
+      ${ctx.editing ? subscribeWords(v) : ''}
       ${ctx.wechat || ctx.editing ? contact(v, ctx) : ''}
       ${pinned ? `<section class="section">
         <div class="section-head"><h2>置顶</h2></div>

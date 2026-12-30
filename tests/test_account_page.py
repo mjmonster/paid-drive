@@ -7,7 +7,7 @@ from test_accounts_admin import AdminHarness
 from test_page_admin import ADMIN
 from test_page_scripts import NODE, ROOT
 
-FILES = {"render": "static/render.js", "app": "static/app.js", "account": "static/account.js", "users": "admin_static/users.js"}
+FILES = {"render": "static/render.js", "app": "static/app.js", "subscribe": "static/subscribe.js", "account": "static/account.js", "users": "admin_static/users.js"}
 
 
 def run(script, **data):
@@ -26,7 +26,7 @@ def run(script, **data):
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
 class PublicPageTests(AdminHarness):
-    OPEN = "location.pathname = '/c/alpha-collection'; b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, ...(data.more || {})}); await b.load(data.files.render, data.files.app);"
+    OPEN = "location.pathname = '/c/alpha-collection'; b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, ...(data.more || {})}); await b.load(data.files.render, data.files.subscribe, data.files.app);"
 
     def page(self, script, web=None, **data):
         return run(self.OPEN + script, page=self.view(web or self.other_client()), **data)
@@ -69,18 +69,23 @@ class AccountPageTests(AdminHarness):
         return phone
 
     def test_registering_sends_the_agreement_that_was_shown_and_then_shows_the_password_once(self):
-        got = self.page("await form('register', {username: '小明', password: 'correct horse', agree: ''}, {agree: true}); return {sent: sent('POST /api/account/register'), shown: shown(), kept: [...kept.values()]};",
+        got = self.page("await form('register', {username: '小明', password: 'correct horse'}); return {sent: sent('POST /api/account/register'), shown: shown(), kept: [...kept.values()]};",
                         **{"POST /api/account/register": self.registered().state()})
         self.assertEqual(got["sent"], [{"username": "小明", "password": "correct horse", "agreement": self.phone().state()["agreement"]["id"]}])
         self.assertIn("correct horse", got["shown"])
         self.assertNotIn("correct horse", "".join(got["kept"]))   # never stored in the browser
 
-    def test_without_the_tick_nothing_is_sent(self):
-        self.assertEqual(self.page("await form('register', {username: '小明', password: 'correct horse', agree: ''}); return sent('POST /api/account/register');"), [])
+    def test_the_agreement_stands_before_the_buttons_that_agree_to_it(self):
+        shown = self.page("return shown();", search="?next=%2Fc%2Falpha-collection")
+        self.assertLess(shown.index("《账号协议》"), shown.index("同意协议，一键注册"))
+        self.assertLess(shown.index("同意协议，一键注册"), shown.index("同意协议并注册"))
+        self.assertNotIn("checkbox", shown)
 
-    def test_the_quick_button_makes_a_name_and_password_the_server_accepts(self):
-        got = self.page("const f = {username: {}, password: {}}; b.find('#account form').elements = f; await b.click('do', {do: 'quick'}); return [f.username.value, f.password.value];", search="?next=%2Fc%2Falpha-collection")
-        self.ok(self.phone().register(*got))
+    def test_one_tap_registers_with_a_name_and_password_the_server_accepts(self):
+        got = self.page("await b.click('do', {do: 'quick'}); return {sent: sent('POST /api/account/register'), shown: shown()};", search="?next=%2Fc%2Falpha-collection", **{"POST /api/account/register": self.registered().state()})
+        only, = got["sent"]
+        self.assertIn(only["password"], got["shown"])
+        self.ok(self.phone().register(only["username"], only["password"], agreement=only["agreement"]))
 
     def test_after_logging_in_people_go_back_only_to_a_page_of_this_site(self):
         account = self.registered().state()
@@ -98,7 +103,7 @@ class AccountPageTests(AdminHarness):
 
     def test_an_invitation_names_the_page_and_goes_along_with_the_registration(self):
         self.open_registration(False)
-        got = self.page("const first = shown(); await form('register', {username: '小明', password: 'correct horse', agree: ''}, {agree: true}); return {first, sent: sent('POST /api/account/register')};",
+        got = self.page("const first = shown(); await form('register', {username: '小明', password: 'correct horse'}); return {first, sent: sent('POST /api/account/register')};",
                         hash="#invite=" + "x" * 43, **{"POST /api/account/invite": {"name": "Collection <alpha>", "slug": "alpha-collection"}, "POST /api/account/register": self.phone().state()})
         self.assertIn("「Collection &lt;alpha&gt;」", got["first"])
         self.assertEqual(got["sent"][0]["invite"], "x" * 43)
@@ -111,7 +116,7 @@ class AccountPageTests(AdminHarness):
 
     def test_names_and_words_cannot_put_markup_on_the_page(self):
         words = self.ok(self.call("GET"))["words"]
-        self.ok(self.call("PUT", "/words", {name: "<i>x" for name in words}))
+        self.ok(self.call("PUT", "/words", {name: "<i>x同意" for name in words}))
         for phone in (self.phone(), self.registered()):
             self.assertNotIn("<i>x", self.page("return shown();", phone=phone))
 
