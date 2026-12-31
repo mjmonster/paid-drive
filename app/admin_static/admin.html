@@ -83,6 +83,17 @@
       <button class="btn btn-primary" type="button" data-edit-video="choose" id="videoChoose">选择视频</button>
     </div>
   </dialog>
+  <dialog id="scheduleDialog" class="video-dialog" aria-labelledby="scheduleTitle">
+    <h2 id="scheduleTitle"></h2>
+    <p class="video-note" id="scheduleText"></p>
+    <input class="text-input" type="datetime-local" id="scheduleAt" aria-labelledby="scheduleTitle">
+    <p class="schedule-message" id="scheduleMessage" role="alert"></p>
+    <div class="video-actions">
+      <button class="btn btn-ghost" type="button" data-edit-schedule="cancel"></button>
+      <button class="btn btn-ghost" type="button" data-edit-schedule="now"></button>
+      <button class="btn btn-primary" type="button" data-edit-schedule="save"></button>
+    </div>
+  </dialog>
   <input type="file" id="videoInput" accept="video/mp4,video/quicktime,.mp4,.mov" hidden>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>

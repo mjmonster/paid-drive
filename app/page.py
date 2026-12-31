@@ -26,9 +26,13 @@ HIGHLIGHT_ICONS = ("tag", "chat")
 # The page's words while it sells by subscription (app/subscriptions.py). The price on the card is the lowest one.
 SUBSCRIBE_DEFAULT = {"eyebrow": "订阅会员", "title": "订阅后，看全部付费动态", "text": "付一次用一段时间，不会自动续费。", "button": "查看订阅套餐", "lock_button": "订阅后查看",
                      "sheet_title": "选择订阅套餐", "sheet_text": "付款后立即生效，不会自动续费。", "done": "订阅成功", "chat_button": "订阅后聊天", "chat_text": "订阅后，每天都能和她聊。"}
+# The editor's own words for posts with a publishing time; visitors never get them.
+SCHEDULE_DEFAULT = {"button": "定时发布", "title": "定时发布", "text": "到时间后自动出现在主页，之前只有后台能看到。时间按北京时间。", "save": "确定", "now": "立即发布", "cancel": "取消",
+                    "badge": "待发布", "queue": "等待发布的动态"}
 PEERS_DEFAULT = {"title": "其他UP主", "note": "点一下，去他们主页看看"}
 MAX_PAGE_BYTES = 2 * 1024 * 1024  # an admin page save: many posts, any number of pictures each
 MAX_PRICE_CENTS = 100_000_000
+LAST_MOMENT = 4_102_444_800   # the year 2100: a publishing time beyond it was sent in milliseconds
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -113,6 +117,7 @@ def seed(collection) -> dict:
                     "unlock_label": "解锁", "paid_label": "联系方式"},
         "peers": dict(PEERS_DEFAULT),
         "subscribe": dict(SUBSCRIBE_DEFAULT),
+        "schedule": dict(SCHEDULE_DEFAULT),
         "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
                   "desc": "付款后可反复查看和下载。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
@@ -179,12 +184,33 @@ def _post_items(items, number, locked, index, preview_count, media_kinds, video_
     return clean
 
 
+def _moment(value, number):
+    """Unix seconds, or None for a post that is out at once. A time gone by stays: it says when the post came out."""
+    if value is not None and (type(value) is not int or not 0 < value < LAST_MOMENT):
+        raise ValueError(f"第 {number} 条动态的发布时间不正确。")
+    return value
+
+
+def is_out(post) -> bool:
+    """Whether anyone but the admin may know of this post: at once, or from its publishing time on.
+    The one rule for it (a Specification), asked on every read, so no job has to run at that moment."""
+    return (post.get("publish_at") or 0) <= now()
+
+
+def by_time(posts, before) -> list:
+    """The posts of a save, latest on top. ``before`` are the saved ones: a post that is new, or whose schedule
+    was dropped, comes out now. Posts from before there were times have none; they stay below, in the admin's order."""
+    known = {post["id"]: post.get("publish_at") for post in before}
+    dated = [post if post["publish_at"] or known.get(post["id"], 0) is None else {**post, "publish_at": now()} for post in posts]
+    return sorted(dated, key=lambda post: -(post["publish_at"] or 0))
+
+
 def previews(content) -> tuple[set, set]:
     """(collection item ids, uploaded media and video ids) marked as previews in locked posts:
     anyone may load the picture, or the video's poster."""
     items, media = set(), set()
     for post in content.get("posts", []):
-        if not post.get("locked"):
+        if not post.get("locked") or not is_out(post):
             continue
         for entry in post.get("items", []):
             if isinstance(entry, dict) and entry.get("preview") is True:
@@ -208,6 +234,11 @@ def _subscribe(value) -> dict:
     given = value if isinstance(value, dict) else {}
     longest = {"text": LINE, "sheet_text": LINE, "chat_text": LINE, "title": SHORT, "sheet_title": SHORT}
     return {name: _plain(given.get(name), longest.get(name, 16), "订阅文字") or usual for name, usual in SUBSCRIBE_DEFAULT.items()}
+
+
+def _schedule(value) -> dict:
+    given = value if isinstance(value, dict) else {}
+    return {name: _plain(given.get(name), LINE if name == "text" else 16, "定时发布的文字") or usual for name, usual in SCHEDULE_DEFAULT.items()}
 
 
 def _highlights(value) -> list:
@@ -265,7 +296,8 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
         posts.append({"id": post_id, "time": _plain(post.get("time"), SHORT, "动态时间"),
                       "text": _rich(post.get("text"), RICH, "动态正文"), "locked": locked,
                       "hidden_text": _rich(post.get("hidden_text"), RICH, "付费正文"), "items": list(items),
-                      "note": _plain(post.get("note"), SHORT, "上锁动态小字"), "pinned": post.get("pinned") is True})
+                      "note": _plain(post.get("note"), SHORT, "上锁动态小字"), "pinned": post.get("pinned") is True,
+                      "publish_at": _moment(post.get("publish_at"), number)})
     # The pinned post keeps its place here; the page shows it in its own section on top (render.js).
     if sum(post["pinned"] for post in posts) > 1:
         raise ValueError("只能置顶一条动态。")
@@ -288,6 +320,7 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                     "paid_label": _plain(profile.get("paid_label"), 12, "付款后头像旁按钮") or "联系方式"},
         "peers": _peers(content.get("peers")),
         "subscribe": _subscribe(content.get("subscribe")),
+        "schedule": _schedule(content.get("schedule")),
         "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
                   "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
                   "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
@@ -338,6 +371,8 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
     wechat = unlocked if wechat is None else wechat
     view = deepcopy(content)
     present = {item["id"] for item in collection["items"]}
+    view.pop("schedule", None)
+    view["posts"] = [post for post in view["posts"] if is_out(post)]
     for post in view["posts"]:
         post["items"] = [item for item in post["items"] if _still_present(item, present, videos)]
         for item in post["items"]:
@@ -371,7 +406,7 @@ def load(con, collection) -> dict:
     if not row:
         return seed(collection)
     content = json.loads(row["content_json"])
-    return {**content, "subscribe": _subscribe(content.get("subscribe"))}   # pages saved before there were any
+    return {**content, "subscribe": _subscribe(content.get("subscribe")), "schedule": _schedule(content.get("schedule"))}   # pages saved before there were any
 
 
 def store(con, collection_id, content):

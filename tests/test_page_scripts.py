@@ -100,6 +100,62 @@ class EditorScriptTests(CreatorHarness):
         posts = self.pictures("await b.click('edit', {edit: 'toggle-lock', i: '0'}); return saved();", ["image-1", "image-2"], post=0)
         self.assertEqual((posts[0]["locked"], posts[0]["items"]), (True, ["image-1", "image-2"]))
 
+    # 2030-01-01 20:00 in Beijing is 12:00 UTC, whatever clock the admin's computer keeps.
+    SCHEDULE = PICTURES + """
+      const press = button => b.click('edit-schedule', {editSchedule: button});
+      const plan = async (i, when) => { await b.click('edit', {edit: 'schedule', i}); b.find('#scheduleAt').value = when; await press('save'); };
+    """
+
+    def test_a_post_is_scheduled_in_beijing_time_and_labelled_with_it(self):
+        post = self.open(self.SCHEDULE + "await b.click('edit', {edit: 'add-post'}); await plan('0', '2030-01-01T20:00'); return (await saved())[0];")
+        self.assertEqual((post["publish_at"], post["time"]), (1893499200, "01-01 20:00"))
+
+    def test_a_label_the_admin_wrote_is_kept(self):
+        self.edit("alpha-collection", lambda c: c["posts"][0].update(time="元旦"))
+        post = self.open(self.SCHEDULE + "await plan('0', '2030-01-01T20:00'); return (await saved())[0];")
+        self.assertEqual(post["time"], "元旦")
+
+    def test_a_scheduled_post_can_be_published_now(self):
+        post = self.open(self.SCHEDULE + "await plan('0', '2030-01-01T20:00'); await b.click('edit', {edit: 'schedule', i: '0'}); await press('now'); return (await saved())[0];")
+        self.assertEqual((post["publish_at"], post["time"]), (None, "刚刚"))
+
+    def test_a_time_gone_by_or_missing_is_refused_and_the_window_stays_open(self):
+        for when in ("2020-01-01T20:00", ""):
+            with self.subTest(when=when):
+                self.assertEqual(self.open(self.SCHEDULE + """
+                  await plan('0', data.when);
+                  return [b.find('#scheduleDialog').open, b.find('#scheduleMessage').textContent !== '', b.find('#saveBtn').disabled];
+                """, when=when), [True, True, True])
+
+    def test_scheduled_posts_are_marked_in_the_editor_and_missing_from_the_previews(self):
+        def later(content):
+            content["posts"][0].update(text="元旦快乐", publish_at=1893499200)
+            content["schedule"].update(badge="还没发", queue="排队中", button="定个时间")
+        self.assertEqual(self.edit("alpha-collection", later).status_code, 200)
+        edit, visitor, buyer = self.open("""
+          const views = [b.find('#app').innerHTML];
+          for (const view of ['visitor', 'buyer']) { await b.click('view', {view}); views.push(b.find('#app').innerHTML); }
+          return views;
+        """)
+        self.assertIn("还没发 2030-01-01 20:00", edit)
+        self.assertIn("排队中", edit)
+        self.assertIn('data-field="schedule.button"', edit)
+        for page in (visitor, buyer):
+            self.assertNotIn("元旦快乐", page)
+            self.assertNotIn("schedule.", page)
+
+    def test_arrows_move_only_posts_without_a_time_past_each_other(self):
+        def three(content):
+            content["posts"].append({"id": "timed", "text": "", "locked": False, "items": [], "publish_at": 1700000000})
+        self.edit("alpha-collection", three)
+        posts = self.open(self.PICTURES + """
+          await b.click('edit', {edit: 'down', i: '0'});   // the one with a time: stays
+          await b.click('edit', {edit: 'up', i: '1'});     // the first without: nothing above it to pass
+          await b.click('edit', {edit: 'down', i: '1'});
+          return saved();
+        """)
+        self.assertEqual([p["id"] for p in posts], ["timed", "p-paid-1", "p-free"])
+
     def test_pinning_a_post_unpins_the_other_and_a_second_click_unpins_it(self):
         for clicks, expected in (("0", [True, False]), ("01", [False, True]), ("011", [False, False])):
             with self.subTest(clicks=clicks):
@@ -109,9 +165,11 @@ class EditorScriptTests(CreatorHarness):
                 """, clicks=clicks), expected)
 
     def test_reordering_steps_over_the_pinned_post(self):
-        page = self.admin_page()["content"]["posts"]
-        third = {**page[0], "id": "p-3", "items": []}
-        self.edit("alpha-collection", lambda c: (c["posts"][1].update(pinned=True), c["posts"].append(third)))
+        content = self.admin_page()["content"]   # stored directly: saved before posts had times, which is when arrows apply
+        content["posts"][1]["pinned"] = True
+        content["posts"].append({**content["posts"][0], "id": "p-3", "items": []})
+        self.edit("alpha-collection", lambda c: None)
+        self.execute("UPDATE pages SET content_json=? WHERE collection_id='alpha'", (json.dumps(content),))
         order = self.open(self.PICTURES + "await b.click('edit', {edit: 'down', i: '0'}); return (await saved()).map(p => p.id);")
         self.assertEqual(order, ["p-3", "p-paid-1", "p-free"])
 

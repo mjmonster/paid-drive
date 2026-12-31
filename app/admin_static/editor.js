@@ -6,7 +6,7 @@
   const BASE = document.getElementById('editorScript').dataset.base;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const {esc, yuan} = window.PDPage;
+  const {esc, yuan, beijing, isOut} = window.PDPage;
   const state = {csrf: '', slug: '', data: null, content: null, view: 'edit', dirty: false, drawing: false, switchArmed: false, uploadSlot: null};
 
   // ---- plumbing ------------------------------------------------------------
@@ -177,12 +177,14 @@
     if (!entry.preview) copy.preview = true;
     return copy;
   }
-  // The post an arrow swaps with: the pinned one is shown apart, so the arrows step over it.
+  // Posts with a time are sorted by it when saved (page.py by_time); a new one gets its time then.
+  const timed = post => Boolean(post.publish_at || !post.id);
+  // The post an arrow swaps with, among those without a time. The pinned one is shown apart, so the arrows step over it.
   function neighbour(i, step) {
     const posts = state.content.posts;
-    if (posts[i].pinned) return -1;
+    if (posts[i].pinned || timed(posts[i])) return -1;
     let j = i + step;
-    while (posts[j]?.pinned) j += step;
+    while (posts[j] && (posts[j].pinned || timed(posts[j]))) j += step;
     return posts[j] ? j : -1;
   }
   function viewModel(seen = state.view) {
@@ -190,6 +192,7 @@
     const view = structuredClone(c);
     view.peers.items = state.data.peers;
     view.subscribe = {...view.subscribe, ...state.data.subscribe, mine: []};
+    if (seen !== 'edit') view.posts = view.posts.filter(isOut);   // as the server does for everyone but the admin
     view.for_sale = c.price_cents != null;   // preview: how it looks once active
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (seen !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
@@ -323,10 +326,11 @@
       bar.className = 'post-tools';
       bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 公开'}</button>
         <button type="button" data-edit="toggle-pin" data-i="${i}" class="${post.pinned ? 'on' : ''}">${post.pinned ? '取消置顶' : '置顶'}</button>
+        <button type="button" data-edit="schedule" data-i="${i}" class="${isOut(post) ? '' : 'on'}">${esc(state.content.schedule.button)}</button>
         <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.filter(entry => !entry.video).length} 张）</button>
         <button type="button" data-edit="add-video" data-i="${i}">+ 视频（${post.items.filter(entry => entry.video).length} 个）</button>
-        <button type="button" data-edit="up" data-i="${i}" ${neighbour(i, -1) < 0 ? 'disabled' : ''} aria-label="上移">↑</button>
-        <button type="button" data-edit="down" data-i="${i}" ${neighbour(i, 1) < 0 ? 'disabled' : ''} aria-label="下移">↓</button>
+        ${timed(post) ? '' : `<button type="button" data-edit="up" data-i="${i}" ${neighbour(i, -1) < 0 ? 'disabled' : ''} aria-label="上移">↑</button>
+        <button type="button" data-edit="down" data-i="${i}" ${neighbour(i, 1) < 0 ? 'disabled' : ''} aria-label="下移">↓</button>`}
         <button type="button" data-edit="delete" data-i="${i}" class="danger">删除</button>`;
       article.prepend(bar);
     }
@@ -460,6 +464,7 @@
       chooseFiles(action === 'add-images' ? {post: i, kind} : {post: i, tile: Number(target.dataset.j), kind}, action === 'add-images');
       return;
     }
+    if (action === 'schedule') { openScheduleWindow(i); return; }
     if (action === 'add-video') { openVideoWindow(i); return; }
     if (action === 'video-cover') { chooseFiles({cover: target.dataset.video}); return; }
     if (action === 'toggle-cover') {
@@ -575,6 +580,43 @@
       toast(slot.kind === 'private' ? '已上传，买家付款后才能看到。要给所有人看，请点「设为预览」。保存后生效。' : '已上传，保存后生效。');
     } catch (error) { toast(error.message, true); }
     if (done) { setDirty(true); draw(); }
+  });
+
+  // ---- publishing time -----------------------------------------------------
+  // The window works in Beijing time, like the statistics, wherever the admin is.
+  let scheduling = 0;
+  const JUST_NOW = '刚刚';   // the label a new post starts with
+  const timeLabel = seconds => seconds ? beijing(seconds).slice(5) : JUST_NOW;
+  function openScheduleWindow(i) {
+    scheduling = i;
+    const post = state.content.posts[i], words = state.content.schedule;
+    $('#scheduleTitle').textContent = words.title;
+    $('#scheduleText').textContent = words.text;
+    for (const name of ['save', 'now', 'cancel']) $(`[data-edit-schedule="${name}"]`).textContent = words[name];
+    $('[data-edit-schedule="now"]').hidden = isOut(post);
+    $('#scheduleMessage').textContent = '';
+    const nextHour = (Math.floor(Date.now() / 3600000) + 1) * 3600;
+    $('#scheduleAt').value = beijing(isOut(post) ? nextHour : post.publish_at).replace(' ', 'T');
+    $('#scheduleDialog').showModal();
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-edit-schedule]');
+    if (!button) return;
+    if (button.dataset.editSchedule !== 'cancel') {
+      const post = state.content.posts[scheduling];
+      let at = null;
+      if (button.dataset.editSchedule === 'save') {
+        at = Date.parse($('#scheduleAt').value + ':00+08:00') / 1000;
+        if (!(at > Date.now() / 1000)) { $('#scheduleMessage').textContent = '请选择一个还没到的时间。'; return; }
+      }
+      // The label follows the time until the admin writes their own.
+      if (['', JUST_NOW, timeLabel(post.publish_at)].includes(post.time || '')) post.time = timeLabel(at);
+      post.publish_at = at;
+      setDirty(true);
+      draw();
+      toast(at ? `将在 ${beijing(at)} 发布。保存后生效。` : '保存后立即发布。');
+    }
+    $('#scheduleDialog').close();
   });
 
   // ---- videos --------------------------------------------------------------

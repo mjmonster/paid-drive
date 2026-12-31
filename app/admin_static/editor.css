@@ -416,3 +416,13 @@ p.cp-ready{max-width:none;font-size:14px}
 .us .stats-table td.cr-tools{line-height:2.8}
 #plList .stats-table td.cr-tools{width:190px}
 .us .cr-status{white-space:nowrap}
+
+/* posts with a publishing time */
+.schedule-mark{margin:0 0 8px}
+.schedule-message{color:#c0392b;min-height:20px;margin-top:8px!important}
+.schedule-queue{margin-bottom:14px;padding:12px 14px;border-radius:12px;background:#fff4ed;font-size:12.5px}
+.schedule-queue ol{margin:6px 0 0;padding:0;list-style:none}
+.schedule-queue li{display:flex;gap:10px;padding:3px 0}
+.schedule-queue time{flex:none;color:var(--warm);font-variant-numeric:tabular-nums}
+.schedule-queue span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.video-actions [hidden]{display:none}   /* .btn sets display, which wins over the attribute */
