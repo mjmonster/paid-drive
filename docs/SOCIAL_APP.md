@@ -10,6 +10,7 @@ Built on 2027-01-01 after the owner's design. It stays closed until the admin op
 | `/p/<uploader>/<post>` | One post, over the feed. `-` as the uploader: a post without one | `app/social_posts.py` |
 | `/chat` | 聊天: subscribed uploaders, then the others | `app/social_uploaders.py` |
 | `/chat/<uploader>` | The chat with a person, for test accounts | `app/direct_*.py`, `app/static/social_talk.js` |
+| `/inbox`, `/inbox/<conversation>` | Where uploader accounts answer, while the chat is being tested | the same |
 | `/u/<uploader>` | Her page: background, signature, latest pictures | `app/social_uploaders.py`, `app/backgrounds.py` |
 | `/me` | 我的: nickname, subscriptions, account | `app/nicknames.py` |
 | `/c/<uploader>` | Her page from before, unchanged, with a way back | `app/page.py` |

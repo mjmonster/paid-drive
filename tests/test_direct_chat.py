@@ -144,8 +144,8 @@ class MessageTests(ChatHarness):
     def test_the_window_says_who_she_is_and_who_they_are_but_no_numbers_of_the_site(self):
         phone = self.tester()
         shown = self.ok(self.window(phone))
-        self.assertEqual((shown["her"]["slug"], shown["me"]["username"], shown["longest"]), ("alpha-collection", "小糖", 500))
-        self.assertEqual(set(shown), {"her", "me", "longest", "messages", "more"})
+        self.assertEqual((shown["other"]["slug"], shown["me"]["username"], shown["longest"]), ("alpha-collection", "小糖", 500))
+        self.assertEqual(set(shown), {"other", "me", "longest", "messages", "more"})
 
 
 class LimitTests(ChatHarness):
@@ -184,6 +184,148 @@ class LimitTests(ChatHarness):
         shown = self.ok(self.desk("GET"))
         self.assertEqual((shown["stage"], shown["limits"]["longest"]), ("test", 5))
         self.assertEqual(self.write(self.tester(), "六个字六个字").status_code, 422)
+
+
+class InboxHarness(ChatHarness):
+    def setUp(self):
+        super().setUp()
+        self.testing()
+
+    def inbox(self, phone, **where):
+        return phone.web.get("/api/direct/inbox", params=where)
+
+    def rows_of(self, phone):
+        return self.ok(self.inbox(phone))["conversations"]
+
+    def desk_window(self, phone, conversation, **where):
+        return phone.web.get(f"/api/direct/{conversation}/messages", params=where)
+
+    def answer(self, phone, conversation, text="在的", key=None):
+        return phone.web.post(f"/api/direct/{conversation}/messages", json={"client_id": key or uuid.uuid4().hex, "text": text},
+                              headers={"X-CSRF-Token": phone.state()["csrf_token"], "Origin": self.settings.app_url})
+
+
+class AnsweringTests(InboxHarness):
+    def test_a_fan_and_an_uploader_talk_to_each_other(self):
+        fan, her = self.tester(), self.invited()
+        self.ok(self.write(fan, "在吗"))
+        row, = self.rows_of(her)
+        self.ok(self.answer(her, row["id"], "在的呀"))
+        self.ok(self.write(fan, "太好了"))
+        seen = [[(m["text"], m["mine"]) for m in self.ok(window)["messages"]] for window in (self.window(fan), self.desk_window(her, row["id"]))]
+        self.assertEqual(seen[0], [("在吗", True), ("在的呀", False), ("太好了", True)])
+        self.assertEqual(seen[1], [("在吗", False), ("在的呀", True), ("太好了", False)])
+
+    def test_her_window_names_the_fan_by_nickname_only_and_says_how_long_they_subscribe(self):
+        fan, her = self.tester("login_name"), self.invited()
+        self.ok(self.write(fan))
+        conversation = self.rows_of(her)[0]["id"]
+        before = self.ok(self.desk_window(her, conversation))
+        self.assertIsNone(before["other"]["days_left"])
+        self.ok(self.subscribe(fan, self.plan()))
+        shown = self.desk_window(her, conversation)
+        self.assertEqual(self.ok(shown)["other"]["days_left"], 30)
+        self.assertEqual(self.ok(shown)["me"]["slug"], "alpha-collection")
+        for answer in (shown, self.inbox(her)):
+            self.assertNotIn("login_name", answer.text)
+
+    def test_only_who_looks_after_the_page_reads_and_answers(self):
+        fan, her, other_page = self.tester(), self.invited(), self.invited("beta", "beibei")
+        self.ok(self.write(fan, "只给你看"))
+        conversation = self.rows_of(her)[0]["id"]
+        self.assertEqual(self.rows_of(other_page), [])
+        for who, status in ((other_page, 404), (fan, 404), (self.phone(), 401)):
+            self.assertEqual((self.desk_window(who, conversation).status_code, self.answer(who, conversation).status_code), (status, status))
+        self.assertEqual((self.inbox(fan).status_code, self.inbox(self.phone()).status_code), (403, 401))
+
+    def test_an_uploader_who_is_removed_loses_the_inbox_at_once_and_the_next_one_goes_on(self):
+        fan, her = self.tester(), self.invited()
+        self.ok(self.write(fan, "在吗"))
+        conversation = self.rows_of(her)[0]["id"]
+        self.ok(self.answer(her, conversation, "在的"))
+        self.execute("DELETE FROM uploader_pages")
+        self.assertEqual((self.inbox(her).status_code, self.desk_window(her, conversation).status_code), (403, 404))
+        new = self.invited(name="xinren")
+        self.assertEqual([(m["text"], m["mine"]) for m in self.ok(self.desk_window(new, conversation))["messages"]], [("在吗", False), ("在的", True)])
+
+    def test_who_typed_an_answer_is_kept_but_not_told_to_the_fan(self):
+        fan, her = self.tester(), self.invited()
+        self.ok(self.write(fan))
+        self.ok(self.answer(her, self.rows_of(her)[0]["id"]))
+        who, = self.rows("SELECT u.username FROM direct_messages m JOIN users u ON u.id=m.author_id WHERE side='uploader'")
+        self.assertEqual(who["username"], "taotao")
+        self.assertNotIn("taotao", self.window(fan).text)
+
+    def test_an_answer_sent_twice_is_saved_once_and_she_has_no_daily_limit(self):
+        self.ok(self.desk("PUT", "/limits", {"longest": 5, "a_minute": 1, "a_day": 1}))
+        fan, her, key = self.tester(), self.invited(), uuid.uuid4().hex
+        self.ok(self.write(fan))
+        conversation = self.rows_of(her)[0]["id"]
+        first, again = (self.ok(self.answer(her, conversation, key=key)) for _ in range(2))
+        self.assertEqual(first, again)
+        self.ok(self.answer(her, conversation, "第二条"))
+        self.assertEqual(self.answer(her, conversation, "这条实在太长").status_code, 422)
+        self.assertEqual(len(self.ok(self.desk_window(her, conversation))["messages"]), 3)
+
+    def test_it_closes_with_the_test(self):
+        fan, her = self.tester(), self.invited()
+        self.ok(self.write(fan))
+        conversation = self.rows_of(her)[0]["id"]
+        self.ok(self.desk("PUT", "/stage", {"stage": "off"}))
+        self.assertEqual((self.inbox(her).status_code, self.desk_window(her, conversation).status_code, self.answer(her, conversation).status_code), (403, 404, 404))
+
+
+class InboxTests(InboxHarness):
+    def test_who_waits_longest_is_on_top_and_answered_ones_come_last(self):
+        her, fans = self.invited(), [self.tester(name) for name in ("first", "second", "third")]
+        for minute, (who, text) in enumerate(((0, "一"), (1, "二"), (2, "三"), (0, "还在吗"))):
+            self.days = minute / 1440
+            self.ok(self.write(fans[who], text))
+        names = lambda: [row["last"] for row in self.rows_of(her)]
+        self.assertEqual(names(), ["还在吗", "二", "三"])   # the first has waited since "一"
+        rows = self.rows_of(her)
+        self.assertLess(rows[0]["waiting_since"], rows[1]["waiting_since"])
+        self.ok(self.answer(her, rows[0]["id"], "来了"))
+        rows = self.rows_of(her)
+        self.assertEqual([(r["last"], r["mine"]) for r in rows], [("二", False), ("三", False), ("来了", True)])
+        self.assertIsNone(rows[-1]["waiting_since"])
+
+    def test_one_account_has_one_inbox_for_all_its_pages(self):
+        her, fan = self.invited(), self.tester()
+        link = self.ok(self.client.post(ADMIN + "/api/accounts/invites", json={"creator_id": "beta"}, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url}))["url"].split("invite=")[1]
+        self.ok(her.send("POST", "/invite/accept", {"invite": link}))
+        self.ok(self.write(fan))
+        self.ok(self.write(fan, slug="beta-collection"))
+        self.assertEqual([r["her"]["slug"] for r in self.rows_of(her)], ["alpha-collection", "beta-collection"])
+
+    def test_a_long_inbox_comes_in_parts(self):
+        from app import direct_messages
+        from unittest.mock import patch
+        her = self.invited()
+        for name in ("a1", "a2", "a3"):
+            self.ok(self.write(self.tester(name), name))
+        with patch.object(direct_messages, "PAGE_SIZE", 2):
+            first, rest = self.ok(self.inbox(her)), self.ok(self.inbox(her, offset=2))
+        self.assertEqual(([r["last"] for r in first["conversations"]], first["more"]), (["a1", "a2"], True))
+        self.assertEqual(([r["last"] for r in rest["conversations"]], rest["more"]), (["a3"], False))
+
+    def test_the_way_in_says_how_many_wait_and_only_uploaders_have_one(self):
+        her, fan = self.invited(), self.tester()
+        waiting = lambda phone: self.ok(phone.web.get("/api/social/me"))["inbox"]
+        self.assertEqual((waiting(her), waiting(fan)), (0, None))
+        self.ok(self.write(fan))
+        self.ok(self.write(fan))
+        self.assertEqual(waiting(her), 1)
+        self.ok(self.answer(her, self.rows_of(her)[0]["id"]))
+        self.assertEqual(waiting(her), 0)
+        self.ok(self.desk("PUT", "/stage", {"stage": "off"}))
+        self.assertIsNone(waiting(her))
+
+    def test_its_pages_have_addresses_of_the_app(self):
+        home = self.other_client().get("/").text
+        for path in ("/inbox", "/inbox/" + "a" * 32):
+            self.assertEqual(self.other_client().get(path).text, home)
+        self.assertIn(r"inbox(?:\/[0-9a-f]+)?", (STATIC / "account.js").read_text("utf-8"))
 
 
 class WayInTests(ChatHarness):
@@ -248,7 +390,7 @@ class WindowTests(unittest.TestCase):
     def open(self, script, messages=(), more=False, older=(), answers=(), closed=None):
         page = {**HER, "signature": "", "background": None, "chat": None, "talk": None, "tags": [], "pictures": [], "locked": 0, "plan": None, "bought": False, "wechat": None, "mine": False}
         return run(self.OPEN + script, words=WORDS, dir=str(STATIC), closed=closed, page=page, older=list(older), answers=list(answers),
-                   talk={"her": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500, "messages": list(messages), "more": more})
+                   talk={"other": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500, "messages": list(messages), "more": more})
 
     def test_both_faces_stand_beside_what_was_said(self):
         shown = self.open("return shown();", [said(1, "在吗"), said(2, "在的<i>", mine=False)])
@@ -307,6 +449,14 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.open("return went;", closed=401), ["/account?next=%2Fchat%2Fpeach"])
         self.assertEqual(self.open("return went;", closed=403), ["/u/peach"])
 
+    def test_the_uploader_sees_the_same_window_with_the_sides_swapped(self):
+        shown = self.open("const state = {me: data.talk.other, other: {nickname: '糖<i>糖', days_left: 6}, messages: data.talk.messages, more: false, unsent: []}; return [PDSocialView.talk(state), PDSocialView.said(state)];",
+                          [said(1, "在吗", mine=False), said(2, "在的")])
+        self.assertIn("糖&lt;i&gt;糖", shown[0])
+        self.assertIn(WORDS["fan_plan"].replace("{天数}", "6"), shown[0])
+        self.assertNotIn("/u/", shown[0])   # a fan has no page
+        self.assertLess(shown[1].index(">糖<"), shown[1].index(">桃<"))
+
     def test_her_page_offers_the_person_and_the_ai_apart(self):
         her = {**HER, "signature": "", "background": None, "chat": "/c/peach/chat", "talk": "/chat/peach", "tags": [], "pictures": [], "locked": 0, "plan": None, "bought": False, "wechat": None, "mine": False}
         both, ai = view("return [V.uploader(data.her), V.uploader({...data.her, talk: null})];", her=her)
@@ -317,6 +467,71 @@ class WindowTests(unittest.TestCase):
         row = view("return V.uploaders({subscribed: [data.her], more: []});", her=her)
         self.assertIn('href="/chat/peach"', row)
         self.assertNotIn("/c/peach/chat", row)
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class InboxPageTests(unittest.TestCase):
+    NOW = 1798200000
+
+    def row(self, n=1, **more):
+        return {"id": f"c{n}", "her": TAO, "fan": {"nickname": "糖糖"}, "last": "在吗", "mine": False, "at": self.NOW, "waiting_since": self.NOW - 60, **more}
+
+    def draw(self, *rows, more=False):
+        return view("return V.inbox({waiting: 1, more: data.more, conversations: data.rows}, data.now);", rows=rows, now=self.NOW, more=more)
+
+    def test_each_row_says_who_to_whom_what_and_how_long_it_waits(self):
+        shown = self.draw(self.row(last="<u>在吗", waiting_since=self.NOW - 5 * 60), self.row(2, waiting_since=self.NOW - 3 * 3600 - 5), self.row(3, waiting_since=self.NOW - 2 * 86400), self.row(4, mine=True, waiting_since=None))
+        for words in ("糖糖", "桃桃&lt;b&gt;", "&lt;u&gt;在吗", 'href="/inbox/c1"', WORDS["waited_minutes"].replace("{数量}", "5"), WORDS["waited_hours"].replace("{数量}", "3"), WORDS["waited_days"].replace("{数量}", "2")):
+            self.assertIn(words, shown)
+        self.assertEqual(shown.count("is-waiting"), 3)
+
+    def test_an_empty_inbox_says_so_and_a_long_one_goes_on(self):
+        self.assertIn(WORDS["inbox_empty"], self.draw())
+        self.assertIn('data-do="inbox-more"', self.draw(self.row(), more=True))
+
+    def test_the_way_in_is_on_the_own_page_of_an_uploader_account_only(self):
+        mine = {"user": {"username": "a", "nickname": "b", "email": None}, "pages": [], "subscriptions": []}
+        shown = view("return [null, 0, 3].map(inbox => V.me({...data.mine, inbox}));", mine=mine)
+        self.assertEqual(['href="/inbox"' in page for page in shown], [False, True, True])
+        self.assertIn(WORDS["inbox_waiting"].replace("{数量}", "3"), shown[2])
+
+    def visit(self, path, script="", status=200):
+        return run("""
+          globalThis.innerWidth = 390; globalThis.IntersectionObserver = class { observe() {} }; globalThis.matchMedia = () => ({matches: true});
+          b.find('#sTrack').parentElement = {clientWidth: 366}; b.find('#tabs').children = [];
+          const went = [], asked = []; location.assign = path => went.push(path); history.replaceState = (a, c, path) => { went.push(path); location.pathname = path; };
+          location.pathname = data.path;
+          b.serve({'GET /api/social': {csrf_token: 'c', words: data.words, demo: true}, 'POST /api/social/seen': {}, 'POST /api/social/stay': {}, 'GET /api/social/me': {user: null, subscriptions: [], pages: [], inbox: null},
+            'GET /api/social/posts': {posts: [], next: null}});
+          const usual = globalThis.fetch;
+          globalThis.fetch = async (path, options = {}) => {
+            if (!path.includes('/direct/')) return usual(path, options);
+            asked.push([options.method || 'GET', path.replace('/api', ''), options.body ? JSON.parse(options.body).text : null]);
+            const body = options.method === 'POST' ? {id: 9, mine: true, text: 'x', at: 1798200000} : path.includes('inbox') ? {waiting: 1, more: !path.includes('offset=1'), conversations: [path.includes('offset=1') ? data.rows[1] : data.rows[0]]}
+              : {me: data.her, other: {nickname: '糖糖', days_left: null}, longest: 500, messages: [], more: false};
+            return {ok: data.status === 200, status: data.status, json: async () => structuredClone(data.status === 200 ? body : {detail: 'x'})};
+          };
+          await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
+          """ + script + """ return {went, asked, told: b.calls.filter(c => c.key.includes('/seen')).map(c => c.body.step), inbox: b.find('#inbox').innerHTML, hidden: b.find('#tabs').hidden};""",
+                   path=path, words=WORDS, dir=str(STATIC), status=status, her=TAO, rows=[self.row(1), self.row(2)])
+
+    def test_an_answer_goes_to_the_conversation_that_is_open(self):
+        got = self.visit("/inbox/c1", "b.find('#sWrite').value = '来了'; await b.fire(document, 'submit', {target: {dataset: {form: 'talk'}, elements: {text: b.find('#sWrite')}}});")
+        self.assertEqual(got["asked"], [["GET", "/direct/c1/messages", None], ["POST", "/direct/c1/messages", "来了"]])
+
+    def test_the_rest_of_the_inbox_is_added_below(self):
+        got = self.visit("/inbox", "await b.click('do', {do: 'inbox-more'});")
+        self.assertEqual([path for _, path, _ in got["asked"]], ["/direct/inbox", "/direct/inbox?offset=1"])
+        self.assertLess(got["inbox"].index("/inbox/c1"), got["inbox"].index("/inbox/c2"))
+        self.assertTrue(got["hidden"])
+
+    def test_who_has_no_inbox_is_led_away_and_who_is_not_logged_in_logs_in(self):
+        self.assertEqual(self.visit("/inbox", status=403)["went"], ["/me"])
+        self.assertEqual(self.visit("/inbox/c1", status=404)["went"][0], "/inbox")
+        self.assertEqual(self.visit("/inbox", status=401)["went"], ["/account?next=%2Finbox"])
+
+    def test_the_work_of_uploaders_is_no_visit_in_the_statistics(self):
+        self.assertEqual([self.visit(path)["told"] for path in ("/inbox", "/inbox/c1")], [[], []])
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")

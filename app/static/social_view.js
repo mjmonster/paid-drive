@@ -102,21 +102,36 @@ window.PDSocialView = (() => {
 
   // ---- the chat with a person --------------------------------------------------------------
   const GAP = 300;                       // seconds without a word, after which the time is said again
-  function talk({her, longest}) {
-    return `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-s', '')}<b>${esc(her.name)}</b>`)}</header>
+  /** One side: an uploader with her picture, or a fan with the first letter of the nickname. */
+  const side = who => who.slug ? face(who, 's-face-s') : `<span class="s-face s-initial s-face-s s-mine s-tint-${colour(who.username || who.nickname)}" aria-hidden="true">${esc(first(who.nickname))}</span>`;
+  const person = who => who.slug ? to(uploaderPath(who.slug), 's-person', `${side(who)}<b>${esc(who.name)}</b>`)
+    : `<span class="s-person">${side(who)}<span><b>${esc(who.nickname)}</b><small>${who.days_left ? t('fan_plan', {天数: who.days_left}) : t('fan_no_plan')}</small></span></span>`;
+  function talk({other, longest}) {
+    return `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${person(other)}</header>
       <div class="s-said" id="sSaid" role="log"></div>
       <form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`;
   }
   /** ``unsent``: what is on its way, or did not arrive, after everything that is saved. */
-  function said({her, me: self, messages, more, unsent: rest}) {
-    const mine = `<span class="s-face s-initial s-face-s s-mine s-tint-${colour(self.username)}" aria-hidden="true">${esc(first(self.nickname))}</span>`, hers = face(her, 's-face-s');
-    const say = (own, text, cls = '', below = '') => `<div class="s-say${own ? ' is-mine' : ''}${cls}">${own ? mine : hers}<div><p>${esc(text)}</p>${below}</div></div>`;
+  function said({me: self, other, messages, more, unsent: rest}) {
+    const faces = [side(other), side(self)];
+    const say = (own, text, cls = '', below = '') => `<div class="s-say${own ? ' is-mine' : ''}${cls}">${faces[Number(own)]}<div><p>${esc(text)}</p>${below}</div></div>`;
     const time = (m, n) => !n || m.at - messages[n - 1].at > GAP ? `<p class="s-at">${esc(window.PDPage.beijing(m.at).slice(5))}</p>` : '';
     return (more ? `<button class="s-quiet" type="button" data-do="talk-older">${t('talk_older')}</button>` : '')
       + (messages.length || rest.length ? '' : `<p class="s-empty">${t('talk_empty')}</p>`)
       + messages.map((m, n) => time(m, n) + say(m.mine, m.text)).join('')
       + rest.map(one => one.state === 'waiting' ? say(true, one.text, ' is-waiting', `<small role="status">${t('talk_sending')}</small>`)
         : say(true, one.text, ' is-lost', `${one.why ? `<small role="alert">${esc(one.why)}</small>` : ''}${one.state === 'failed' ? `<button type="button" data-do="talk-again" data-id="${esc(one.client_id)}">${t('talk_failed')}</button>` : ''}`)).join('');
+  }
+
+  // ---- the inbox of an uploader account -------------------------------------------------------
+  function waited(seconds) {
+    const of = size => ({数量: Math.max(1, Math.floor(seconds / size))});
+    return seconds < 3600 ? t('waited_minutes', of(60)) : seconds < 86400 ? t('waited_hours', of(3600)) : t('waited_days', of(86400));
+  }
+  const mail = (c, now) => `<li class="s-row${c.waiting_since ? ' is-waiting' : ''}">${to('/inbox/' + encodeURIComponent(c.id), 's-person', `${side(c.fan)}<span><b>${esc(c.fan.nickname)}</b><small>${esc(c.last)}</small><small>${esc(c.her.name)}</small></span><em>${c.waiting_since ? waited(now - c.waiting_since) : t('answered')}</em>`)}</li>`;
+  function inbox({conversations, waiting: count, more}, now) {
+    return `<header class="s-head s-inbox-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button><h1>${t('inbox_title')}</h1>${count ? `<span>${t('inbox_waiting', {数量: count})}</span>` : ''}</header>
+      ${conversations.length ? `<ul class="s-rows s-mails">${conversations.map(c => mail(c, now)).join('')}</ul>` : `<p class="s-empty">${t('inbox_empty')}</p>`}${more ? `<button class="s-failed" type="button" data-do="inbox-more">${t('inbox_more')}</button>` : ''}`;
   }
 
   // ---- an uploader's page ------------------------------------------------------------------
@@ -140,10 +155,10 @@ window.PDSocialView = (() => {
     <div class="s-pass-bar"><div><b>${t('days_left', {天数: s.days_left})}</b><small>${t('until', {套餐: s.name, 日期: day(s.expires_at)})}</small></div><button class="s-btn ${s.days_left < 7 ? 's-orange' : 's-dark'} s-small" type="button" data-do="plans" data-slug="${esc(s.creator?.slug || '')}">${t('renew')}</button></div></article>`;
   const tool = (name, label, more = '') => `${ic(name)}<span><b>${label}</b>${more ? `<small>${more}</small>` : ''}</span>`;
   const colour = name => [...String(name)].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 8, 0);
-  function me({user, subscriptions, pages}) {
+  function me({user, subscriptions, pages, inbox: count}) {
     return `<header class="s-me s-tint-${colour(user.username)}"><span class="s-initial s-me-face" aria-hidden="true">${esc(first(user.nickname))}</span><div><h1><span>${esc(user.nickname)}</span><button type="button" data-do="nickname" aria-label="${t('nickname_title')}">${ic('pen')}</button></h1><p>${t('username', {用户名: user.username})}</p></div></header>
       <div class="s-sheet"><h2>${t('my_plans')}</h2>${subscriptions.length ? `<div class="s-passes">${subscriptions.map(plan).join('')}</div>` : `<p class="s-empty">${t('no_plans')}</p>`}
-        <div class="s-tools">${pages.map(page => to(uploaderPath(page.slug), 's-tool', tool('image', esc(page.name)))).join('')}<a class="s-tool" href="/account?next=/me">${tool('bag', t('bought'))}</a><a class="s-tool" href="/account?next=/me">${tool('mail', t('email'), user.email ? esc(user.email) : t('email_none'))}</a>
+        <div class="s-tools">${Number.isInteger(count) ? to('/inbox', 's-tool', tool('chat', t('inbox_title'), t('inbox_waiting', {数量: count}))) : ''}${pages.map(page => to(uploaderPath(page.slug), 's-tool', tool('image', esc(page.name)))).join('')}<a class="s-tool" href="/account?next=/me">${tool('bag', t('bought'))}</a><a class="s-tool" href="/account?next=/me">${tool('mail', t('email'), user.email ? esc(user.email) : t('email_none'))}</a>
           <a class="s-tool" href="/account?next=/me">${tool('lock', t('password'))}</a><button class="s-tool" type="button" data-do="support">${tool('help', t('support'))}</button></div>
         <button class="s-quiet" type="button" data-do="logout">${t('logout')}</button></div>`;
   }
@@ -170,5 +185,5 @@ window.PDSocialView = (() => {
   const failed = () => `<button class="s-failed" type="button" data-do="again">${t('failed')}</button>`;
   const empty = () => `<p class="s-empty">${t('no_posts')}</p>`;
 
-  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, said, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
+  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
 })();

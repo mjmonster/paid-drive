@@ -15,7 +15,7 @@ window.PDDirect = (() => {
     const {stage, testers, limits} = s.data, on = stage === 'test';
     s.root.innerHTML = `<div class="stats us">
       <section><h2 class="stats-title">真人聊天</h2><p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '测试中' : '未开放'}</span><span class="cr-tools"><button type="button" class="${on ? 'danger' : 'go'}" data-di="${on ? 'off' : 'test'}">${on ? '停止测试' : '开始测试'}</button></span></p>
-        <p class="stats-note">测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。「新版」需要先开放，或者用预览链接打开。现在还不能对所有人开放：回复消息的收件箱还没有做好。</p></section>
+        <p class="stats-note">测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。「新版」需要先开放，或者用预览链接打开。UP主账号在「我的」里打开「收件箱」回复。现在还不能对所有人开放：第一次聊天前的提示、内容检查和举报还没有做好。</p></section>
       <section><h2 class="stats-title">测试账号 <small>${testers.length} 个</small></h2>
         <form class="cr-add" id="diTester"><input name="username" maxlength="40" autocomplete="off" required aria-label="用户名" placeholder="用户名"><button class="btn btn-primary" type="submit">添加</button></form>
         ${testers.length ? `<table class="stats-table"><tbody>${testers.map(t => `<tr><th scope="row">${esc(t.username)}</th><td class="cr-tools"><button type="button" class="danger" data-di="remove" data-id="${esc(t.user_id)}">移除</button></td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">还没有。先在网站上注册一个账号，再把用户名填在这里。</p>'}

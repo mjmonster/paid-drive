@@ -1,6 +1,6 @@
 # One-to-one chat: design
 
-Status: **the owner agreed to this plan on 2027-01-01. Step 1 of section 14 is built; the chat is closed to customers.** Code facts are as of that day.
+Status: **the owner agreed to this plan on 2027-01-01. Steps 1 and 2 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
 
 Everything here is **decided**. The phone number (section 12) and opening to customers need the owner's go-ahead first.
 
@@ -321,8 +321,8 @@ Fans and uploaders share the code for reading and sending. What differs is which
 |---|---|---|
 | `GET /api/direct/to/{slug}` | The fan's window: her, the fan, and the latest 50 messages. `?before=51` gives older ones. Only reads | 1, built |
 | `POST /api/direct/to/{slug}` | The fan sends `{client_id, text}` and gets the saved message | 1, built |
-| `GET /api/direct/inbox` | The conversations of the pages this account looks after | 2 |
-| `GET` and `POST /api/direct/{conversation}/messages` | The uploader's side of one conversation | 2 |
+| `GET /api/direct/inbox` | The conversations of the pages this account looks after, who waits longest first | 2, built |
+| `GET` and `POST /api/direct/{conversation}/messages` | The uploader's side of one conversation | 2, built |
 | `?after=501` and `revision` on both reads | What is new since the bookmark | 3 |
 | `POST …/read`, `GET /api/direct/unread` | Moves the bookmark; the red number | 4 |
 
@@ -358,7 +358,9 @@ Each step is tested first and can be merged alone. The switch stays off for cust
 
 After that, in this order: email about unread messages, uploader pictures, voice. Instant delivery only if fans ask for it.
 
-**What step 1 can do:** the accounts named in the portal's 「真人聊天」 tab can write to any uploader, see what they wrote on every phone, and send again after a lost connection. The three limits are in the same tab. Nobody can answer yet, and the switch has no "open for everyone". The red number, plans, the notice, the rules and the phone number come in their own steps.
+**What step 1 can do:** the accounts named in the portal's 「真人聊天」 tab can write to any uploader, see what they wrote on every phone, and send again after a lost connection. The three limits are in the same tab. The switch has no "open for everyone". The red number, plans, the notice, the rules and the phone number come in their own steps.
+
+**What step 2 adds:** an uploader account finds 「收件箱」 in 「我的」, with how many people wait. It answers in the same window as the fan, with the sides swapped. The daily limit is for fans only. Both sides reload the page to see something new; that ends with step 3. Opening the inbox is work, so it does not count as a visit in 「数据」. How long fans wait comes to the portal with step 6.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

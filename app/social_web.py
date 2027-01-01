@@ -36,8 +36,9 @@ class StayForm(BaseModel):
     seconds: int = Field(ge=1, le=60)
 
 
-def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, talk_open, unread=lambda con, user_id: 0):
-    """``unread``: how many messages from uploaders this account has not read (Strategy; 0 until people can chat).
+def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, talk_open, inbox, unread=lambda con, user_id: 0):
+    """``inbox``: how many fans wait for an answer of this account, None when it answers for nobody.
+    ``unread``: how many messages from uploaders this account has not read (Strategy; 0 until people can chat).
     Returns (``home(request)``: the new app's page for whoever may open it, else None; ``is_open(con, request)``)."""
 
     feed = Feed(db, catalog, videos, settings.app_mode)
@@ -99,7 +100,7 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
         with db.connection() as con:
             opened(con, request)
             user = user_of(con, request)
-            return {"user": user and described(user), **(directory.mine(con, user["id"]) if user else {"subscriptions": [], "pages": []})}
+            return {"user": user and described(user), **(directory.mine(con, user["id"]) if user else {"subscriptions": [], "pages": []}), "inbox": inbox(con, user["id"]) if user else None}
 
     @application.put(BASE + "/nickname", include_in_schema=False)
     def put_nickname(payload: NicknameForm, request: Request):
@@ -187,6 +188,8 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
 
     @application.get("/chat", include_in_schema=False)
     @application.get("/chat/{slug}", include_in_schema=False)
+    @application.get("/inbox", include_in_schema=False)
+    @application.get("/inbox/{conversation_id}", include_in_schema=False)
     @application.get("/me", include_in_schema=False)
     @application.get("/u/{slug}", include_in_schema=False)
     @application.get("/p/{slug}/{post_id}", include_in_schema=False)

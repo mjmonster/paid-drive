@@ -59,8 +59,18 @@
 
   // ---- pages ----------------------------------------------------------------------------
   const talk = () => s.talk ||= window.PDTalk({api, draw, find: $, view: V});
-  const OF_HER = ['uploader', 'talk'];   // pages that belong to one uploader, without the three buttons
-  const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: slug => talk().open(slug),
+  const APART = ['uploader', 'talk', 'inbox'];   // pages with a way back instead of the three buttons
+  const enc = encodeURIComponent;
+  const inbox = () => draw('inbox', V.inbox(s.inbox, s.inbox.now));
+  /** Where to go instead when this page is not for them. */
+  function instead(name, status, [id, desk]) {
+    if (status === 404 && name === 'uploader') return () => go('/', true);
+    if (!['talk', 'inbox'].includes(name)) return null;
+    if (status === 401) return logIn;
+    return [403, 404].includes(status) ? () => go(name === 'inbox' ? '/me' : desk ? '/inbox' : '/u/' + enc(id), true) : null;
+  }
+  const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: (id, desk) => talk().open(desk ? `/direct/${enc(id)}/messages` : '/direct/to/' + enc(id)),
+    async inbox() { s.inbox = await api('/direct/inbox'); inbox(); },
     async chat() { s.list = await api('/social/uploaders'); draw('chat', V.uploaders(s.list, s.fold)); },
     async me() {
       s.me = await api('/social/me');
@@ -72,15 +82,14 @@
   async function open(name, ...given) {
     if (s.page && s.page !== name) s.scroll[s.page] = scrollY;
     const again = s.page === name;
-    s.page = name;
+    Object.assign(s, {page: name, given});
     for (const id of Object.keys(PAGES)) $(id).hidden = id !== name;
-    $('tabs').hidden = OF_HER.includes(name);
-    if (!OF_HER.includes(name)) light(name);
+    $('tabs').hidden = APART.includes(name);
+    if (!APART.includes(name)) light(name);
     if (!again) scrollTo(0, name === 'posts' ? s.scroll.posts || 0 : 0);
     try { await PAGES[name](...given); return s.page === name; } catch (error) {
-      if (error.status === 404 && name === 'uploader') return go('/', true);
-      if (name === 'talk' && error.status === 401) return logIn();
-      if (name === 'talk' && [403, 404].includes(error.status)) return go('/u/' + encodeURIComponent(given[0]), true);
+      const away = instead(name, error.status, given);
+      if (away) return away();
       draw(name, V.failed());
     }
     return false;
@@ -114,14 +123,17 @@
     s.fed ||= step === 'posts';
     if (!again) note(step, where);
   }
+  /** The inbox is work, not a visit: neither it nor the time spent there is told. */
+  function atWork() { tellStay(); here = {step: '', slug: null, work: true}; }
   const from = slug => ({slug: slug || null, post: $('post').open && s.post ? s.post.id : null});   // which post led to the plans
   const plain = text => { try { return decodeURIComponent(text); } catch { return ''; } };
   async function route() {
     const [, kind, first, second] = location.pathname.split('/').map(plain);
     if (kind === 'p') { if (!s.page) await open('posts'); return look(first, second); }
     shut();
+    if (kind === 'inbox') { if (await (first ? open('talk', first, true) : open('inbox'))) atWork(); return undefined; }
     const name = kind === 'u' ? 'uploader' : kind === 'chat' && first ? 'talk' : ['chat', 'me'].includes(kind) ? kind : 'posts';
-    if (await open(name, first)) arrived(name, OF_HER.includes(name) ? {slug: first} : {});
+    if (await open(name, first)) arrived(name, APART.includes(name) ? {slug: first} : {});
     return undefined;
   }
   function go(path, instead = false) {
@@ -242,8 +254,13 @@
 
   // ---- taps ---------------------------------------------------------------------------------
   const DO = {
-    again: () => { s.next = s.posts.size ? s.next : null; $('feedEnd').innerHTML = ''; return s.page === 'posts' ? more() : PAGES[s.page](OF_HER.includes(s.page) ? plain(location.pathname.split('/')[2]) : undefined).catch(error => toast(error.message)); },
-    back: () => back('/chat'), 'close-post': () => back('/'), close, more: unfold, reload: () => location.reload(),
+    again: () => { s.next = s.posts.size ? s.next : null; $('feedEnd').innerHTML = ''; return s.page === 'posts' ? more() : PAGES[s.page](...s.given).catch(error => toast(error.message)); },
+    back: () => back(location.pathname === '/inbox' ? '/me' : location.pathname.startsWith('/inbox/') ? '/inbox' : '/chat'), 'close-post': () => back('/'), close, more: unfold, reload: () => location.reload(),
+    async 'inbox-more'() {
+      const next = await api('/direct/inbox?offset=' + s.inbox.conversations.length), known = new Set(s.inbox.conversations.map(c => c.id));
+      s.inbox = {...next, conversations: [...s.inbox.conversations, ...next.conversations.filter(c => !known.has(c.id))]};
+      inbox();
+    },
     'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
     fold(button) { s.fold = $('sOthers').hidden; $('sOthers').hidden = !s.fold; button.setAttribute('aria-expanded', s.fold); },
     nickname: () => show(V.nickname(s.me.user.nickname)), support: () => show(V.support()),
@@ -285,7 +302,7 @@
     $('brand').innerHTML = V.brand();
     if (!$('tabs').children.length) $('tabs').innerHTML = V.nav();
     unread(state.unread);
-    tellStay = VISITS.stay(seconds => report('/stay', {slug: here.slug, seconds}));
+    tellStay = VISITS.stay(seconds => { if (!here.work) report('/stay', {slug: here.slug, seconds}); });
     relay();
     new IntersectionObserver(seen => { if (seen[0].isIntersecting && s.page === 'posts' && s.posts.size) more(); }, {rootMargin: '900px'}).observe($('feedEnd'));
     await route();

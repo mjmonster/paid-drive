@@ -59,15 +59,45 @@ def _check_limits(con, conversation_id, author_id, limits):
         raise TooMany(f"今天已经发了 {limits.a_day} 条，明天再聊吧。")
 
 
-def write_as_fan(con, user_id, creator_id, client_id, text, limits) -> dict:
+def write(con, conversation_id, side, author_id, client_id, text, limits) -> dict:
     """Saves a message once (Idempotent): the phone names it with ``client_id`` and uses the same name when it tries again,
     because the answer may have been lost. Needs a write transaction."""
-    conversation_id = begin(con, user_id, creator_id)
     known = "SELECT * FROM direct_messages WHERE conversation_id=? AND author_id=? AND client_id=?"
-    saved = con.execute(known, (conversation_id, user_id, client_id)).fetchone()
+    saved = con.execute(known, (conversation_id, author_id, client_id)).fetchone()
     if not saved:   # before the limits, so that trying again never counts twice
         text = checked(text, limits.longest)
-        _check_limits(con, conversation_id, user_id, limits)
-        con.execute("INSERT INTO direct_messages(conversation_id,side,author_id,client_id,kind,text,created_at) VALUES(?,'fan',?,?,'text',?,?)", (conversation_id, user_id, client_id, text, now()))
-        saved = con.execute(known, (conversation_id, user_id, client_id)).fetchone()
-    return _shown(saved, "fan")
+        if side == "fan":
+            _check_limits(con, conversation_id, author_id, limits)
+        con.execute("INSERT INTO direct_messages(conversation_id,side,author_id,client_id,kind,text,created_at) VALUES(?,?,?,?,'text',?,?)", (conversation_id, side, author_id, client_id, text, now()))
+        saved = con.execute(known, (conversation_id, author_id, client_id)).fetchone()
+    return _shown(saved, side)
+
+
+# ---- the inbox -------------------------------------------------------------------------------
+
+def _inbox(creator_ids) -> str:
+    """Every conversation of these uploaders with its last message, and since when the fan waits: their first message after
+    the last answer. NULL when the last word is the uploader's. Worked out, so nobody has to tick anything off."""
+    return f"""(SELECT c.id,c.user_id,c.creator_id,m.id last_id,m.side,m.text,m.created_at,
+        CASE m.side WHEN 'fan' THEN (SELECT MIN(f.created_at) FROM direct_messages f WHERE f.conversation_id=c.id AND f.side='fan' AND f.removed_at IS NULL
+            AND f.id>COALESCE((SELECT MAX(u.id) FROM direct_messages u WHERE u.conversation_id=c.id AND u.side='uploader' AND u.removed_at IS NULL),0)) END waiting_since
+        FROM direct_conversations c JOIN direct_messages m ON m.id=(SELECT MAX(id) FROM direct_messages WHERE conversation_id=c.id AND removed_at IS NULL)
+        WHERE c.creator_id IN ({",".join("?" * len(creator_ids))}))"""
+
+
+def waiting(con, creator_ids) -> int:
+    """How many fans wait for an answer."""
+    return con.execute(f"SELECT COUNT(*) FROM {_inbox(creator_ids)} WHERE waiting_since IS NOT NULL", creator_ids).fetchone()[0]
+
+
+def inbox(con, creator_ids, offset=0) -> dict:
+    """Who waits comes first, the longest wait on top; then the others, the latest first."""
+    rows = con.execute(f"SELECT * FROM {_inbox(creator_ids)} ORDER BY waiting_since IS NULL,waiting_since,CASE WHEN waiting_since IS NULL THEN -last_id ELSE last_id END LIMIT ? OFFSET ?",
+                       (*creator_ids, PAGE_SIZE + 1, offset)).fetchall()
+    return {"conversations": [dict(r) for r in rows[:PAGE_SIZE]], "more": len(rows) > PAGE_SIZE}
+
+
+def pair(con, conversation_id, creator_ids) -> dict | None:
+    """Whose conversation it is, when it belongs to one of these uploaders."""
+    row = con.execute("SELECT user_id,creator_id FROM direct_conversations WHERE id=?", (conversation_id,)).fetchone()
+    return dict(row) if row and row["creator_id"] in creator_ids else None
