@@ -50,6 +50,29 @@ def read(con, conversation_id, side, before=None) -> dict:
     return {"messages": [_shown(r, side) for r in reversed(rows[:PAGE_SIZE])], "more": len(rows) > PAGE_SIZE}
 
 
+def news(con, conversation_id, side, after) -> dict:
+    """What came after a message, oldest first. Safe as a bookmark because SQLite writes one transaction at a time: an id is
+    never visible before a lower one. ``more``: ask again at once."""
+    rows = con.execute("SELECT * FROM direct_messages WHERE conversation_id=? AND id>? AND removed_at IS NULL ORDER BY id LIMIT ?", (conversation_id, after, PAGE_SIZE + 1)).fetchall()
+    return {"messages": [_shown(r, side) for r in rows[:PAGE_SIZE]], "more": len(rows) > PAGE_SIZE}
+
+
+def revision(con, conversation_id) -> int:
+    """Goes up when a message is removed. A removed one has an old id, so ``news`` never mentions it."""
+    row = con.execute("SELECT revision FROM direct_conversations WHERE id=?", (conversation_id,)).fetchone()
+    return row["revision"] if row else 0
+
+
+def remove(con, message_id, admin) -> bool:
+    """Hidden from both sides; the row stays for the record."""
+    row = con.execute("SELECT conversation_id FROM direct_messages WHERE id=? AND removed_at IS NULL", (message_id,)).fetchone()
+    if not row:
+        return False
+    con.execute("UPDATE direct_messages SET removed_at=?,removed_by=? WHERE id=?", (now(), admin, message_id))
+    con.execute("UPDATE direct_conversations SET revision=revision+1 WHERE id=?", (row["conversation_id"],))
+    return True
+
+
 def _check_limits(con, conversation_id, author_id, limits):
     stamp = now()
     midnight = (stamp + BEIJING) // DAY * DAY - BEIJING

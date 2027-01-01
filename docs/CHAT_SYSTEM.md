@@ -1,6 +1,6 @@
 # One-to-one chat: design
 
-Status: **the owner agreed to this plan on 2027-01-01. Steps 1 and 2 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
+Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 3 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
 
 Everything here is **decided**. The phone number (section 12) and opening to customers need the owner's go-ahead first.
 
@@ -323,7 +323,7 @@ Fans and uploaders share the code for reading and sending. What differs is which
 | `POST /api/direct/to/{slug}` | The fan sends `{client_id, text}` and gets the saved message | 1, built |
 | `GET /api/direct/inbox` | The conversations of the pages this account looks after, who waits longest first | 2, built |
 | `GET` and `POST /api/direct/{conversation}/messages` | The uploader's side of one conversation | 2, built |
-| `?after=501` and `revision` on both reads | What is new since the bookmark | 3 |
+| `?after=501` and `revision` on both reads | What is new since the bookmark | 3, built |
 | `POST …/read`, `GET /api/direct/unread` | Moves the bookmark; the red number | 4 |
 
 A fan names the uploader, never a conversation. The server finds the conversation of whoever is logged in, so there is no number to guess.
@@ -360,7 +360,15 @@ After that, in this order: email about unread messages, uploader pictures, voice
 
 **What step 1 can do:** the accounts named in the portal's 「真人聊天」 tab can write to any uploader, see what they wrote on every phone, and send again after a lost connection. The three limits are in the same tab. The switch has no "open for everyone". The red number, plans, the notice, the rules and the phone number come in their own steps.
 
-**What step 2 adds:** an uploader account finds 「收件箱」 in 「我的」, with how many people wait. It answers in the same window as the fan, with the sides swapped. The daily limit is for fans only. Both sides reload the page to see something new; that ends with step 3. Opening the inbox is work, so it does not count as a visit in 「数据」. How long fans wait comes to the portal with step 6.
+**What step 2 adds:** an uploader account finds 「收件箱」 in 「我的」, with how many people wait. It answers in the same window as the fan, with the sides swapped. The daily limit is for fans only. Opening the inbox is work, so it does not count as a visit in 「数据」. How long fans wait comes to the portal with step 6.
+
+**What step 3 adds:** new messages appear by themselves, and a message that does not get through is tried three times before it says so. `app/static/social_poll.js` asks, `app/meter.py` counts the questions in memory (120 a minute for one person). Three things the table in section 6 does not say:
+
+- While the connection is bad the phone asks less and less often, at most every 30 seconds. A message that gets through ends that at once.
+- A request without an answer is given up after 15 seconds, so that one lost request never holds up the next message.
+- Who is reading older messages stays where they are and sees 「有新消息」.
+
+The red number still does not move: that is step 4.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

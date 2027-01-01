@@ -3,7 +3,11 @@
  * the first try (client_id) and keeps that name for every try, so the server saves it once. ``path``: where the messages of
  * the open conversation are read and written; everything else is the same for both sides. */
 'use strict';
-window.PDTalk = ({api, draw, find, view}) => {
+window.PDTalk = ({api, draw, find, view, poll}) => {
+  const BUSY = 3000, QUIET = 15000, CALM = 60000;    // how often to ask while something happens, and after a minute without
+  const AGAIN = [1000, 3000];                        // the waits before the second and the third try
+  const NEAR = 80;                                   // this close to the end counts as reading the newest
+  const {inTime} = window.PDPoll, nap = ms => new Promise(done => setTimeout(done, ms));
   const unsent = {};          // by path, as long as the page is open: never kept on the phone, which may be shared
   let now = null, queue = Promise.resolve();
   const name = () => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
@@ -16,14 +20,38 @@ window.PDTalk = ({api, draw, find, view}) => {
     talk.messages = [...known.values()].sort((a, b) => a.id - b.id);
   }
   const said = () => draw('sSaid', view.said({...now, unsent: waiting()}));
-  const down = () => { box().scrollTop = box().scrollHeight; };
+  const down = () => { box().scrollTop = box().scrollHeight; find('sNew').hidden = true; };
+  const atEnd = () => box().scrollHeight - box().scrollTop - box().clientHeight < NEAR;
+  const lively = () => { now.active = Date.now(); };
+  const pace = () => Date.now() - now.active > CALM ? QUIET : BUSY;
 
   async function open(path) {
     const talk = {...await api(path), path};
+    talk.after = talk.messages.at(-1)?.id || 0;
     now = talk;
     draw('talk', view.talk(talk));
-    said(); down();
+    said(); down(); lively();
+    box().onscroll = () => { if (atEnd()) find('sNew').hidden = true; };
+    poll.watch(news, pace);
   }
+  /** Everything after the bookmark. Only these answers move it: a message of one's own may have a higher id than one from
+   *  the other side that has not arrived yet, and jumping to it would skip that one. */
+  async function news() {
+    const talk = now, got = await api(`${talk.path}?after=${talk.after}`);
+    if (talk !== now) return undefined;
+    const end = atEnd(), top = box().scrollTop, had = talk.messages.length;
+    const gone = got.revision !== talk.revision;   // one was removed: those on show are loaded again
+    if (gone) Object.assign(talk, await api(talk.path));
+    else add(talk, got.messages);
+    talk.after = Math.max(talk.after, got.messages.at(-1)?.id || 0);
+    if (gone || talk.messages.length !== had) {
+      lively(); said();
+      if (end) down(); else { box().scrollTop = top; if (!gone) find('sNew').hidden = false; }
+    }
+    return got.more ? news() : undefined;
+  }
+  /** Someone types: who was quiet may get an answer soon. */
+  function typing() { const quiet = pace() === QUIET; lively(); if (quiet) poll.now(); }
   async function older() {
     const talk = now, {messages, more} = await api(`${talk.path}?before=${talk.messages[0].id}`);
     if (talk !== now) return;
@@ -33,21 +61,32 @@ window.PDTalk = ({api, draw, find, view}) => {
     said();
     box().scrollTop = box().scrollHeight - before;   // what was being read stays where it is
   }
+  /** Three tries under one name. Only when the connection or the server failed: a refusal would be the same again. */
+  async function deliver(one, path) {
+    for (const wait of [...AGAIN, 0]) {
+      try { return await inTime(api(path, 'POST', {client_id: one.client_id, text: one.text})); } catch (error) {
+        if (!wait || error.status < 500) throw error;
+        await nap(wait);
+      }
+    }
+    return undefined;
+  }
   /** What is sent later arrives later: one at a time. */
   function send(one, path) {
     Object.assign(one, {state: 'waiting', why: ''});
     queue = queue.then(async () => {
       try {
-        const saved = await api(path, 'POST', {client_id: one.client_id, text: one.text});
+        const saved = await deliver(one, path);
         unsent[path] = unsent[path].filter(other => other !== one);
         if (now.path === path) add(now, [saved]);
+        poll.mended();
       } catch (error) {
         // Refused for what it says: trying again cannot help. Anything else may be the connection, or too many at once.
         Object.assign(one, {state: [403, 422].includes(error.status) ? 'refused' : 'failed', why: error.status < 500 ? error.message : ''});
       }
       if (now.path === path && box()) said();
     });
-    said(); down();
+    said(); down(); lively();
     return queue;
   }
   function write(field) {
@@ -59,5 +98,5 @@ window.PDTalk = ({api, draw, find, view}) => {
     return send(one, now.path);
   }
   const again = id => send(waiting().find(one => one.client_id === id), now.path);
-  return {open, older, write, again};
+  return {open, older, write, again, typing, down};
 };

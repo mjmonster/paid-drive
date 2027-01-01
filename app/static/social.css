@@ -83,6 +83,7 @@ dialog{border:0;padding:0;color:inherit}
 .s-say p{padding:9px 14px;border-radius:6px 20px 20px 20px;background:var(--soft);font-size:16px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.s-say.is-mine p{border-radius:20px 6px 20px 20px;background:var(--ink);color:#fff}
 .s-mine{color:#fff;font-size:15px}.s-mine:not([class*=s-tint]),.s-tint-0{background:#23595d}
 .s-say.is-waiting p{opacity:.6}.s-say small,.s-say button{display:block;margin-top:4px;font-size:12px;color:var(--sub);text-align:right}.s-say.is-lost small{color:#b42318}.s-say button{margin-left:auto;min-height:44px;font-size:13px;color:#b42318;text-decoration:underline;text-underline-offset:4px}
+.s-new{align-self:center;height:36px;margin:-46px 0 10px;padding:0 16px;border-radius:18px;background:var(--ink);color:#fff;font-size:13px;font-weight:600;box-shadow:0 4px 14px rgba(20,22,26,.25);position:relative}
 .s-write{display:flex;align-items:flex-end;gap:8px;padding:10px 12px calc(10px + var(--safe));border-top:1px solid var(--line)}
 .s-write textarea{flex:1;min-width:0;min-height:48px;max-height:132px;padding:11px 16px;border:1.5px solid var(--line);border-radius:24px;font:inherit;font-size:16px;color:inherit;background:#fff;resize:none;field-sizing:content}.s-write textarea:focus{outline:0;border-color:var(--ink)}
 .s-plainly{background:var(--soft)}

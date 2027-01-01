@@ -58,10 +58,28 @@
   }
 
   // ---- pages ----------------------------------------------------------------------------
-  const talk = () => s.talk ||= window.PDTalk({api, draw, find: $, view: V});
+  const INBOX = 30000;
+  const poll = () => s.poll ||= window.PDPoll.start();
+  /** While a window is open someone may be logged out, or the chat closed: opening it again then leads to the right place. */
+  async function inWindow(path, method = 'GET', body) {
+    try { return await api(path, method, body); } catch (error) {
+      if (method === 'GET' && !s.opening && s.page === 'talk' && [401, 403, 404].includes(error.status)) { poll().stop(); route(); }
+      throw error;
+    }
+  }
+  const talk = () => s.talk ||= window.PDTalk({api: inWindow, draw, find: $, view: V, poll: poll()});
   const APART = ['uploader', 'talk', 'inbox'];   // pages with a way back instead of the three buttons
   const enc = encodeURIComponent;
   const inbox = () => draw('inbox', V.inbox(s.inbox, s.inbox.now));
+  const others = (list, than) => { const known = new Set(than.map(c => c.id)); return list.filter(c => !known.has(c.id)); };
+  /** The first part again; what was added below it with a tap stays. */
+  async function freshInbox() {
+    const first = await api('/direct/inbox'), old = s.inbox.conversations;
+    if (s.page !== 'inbox') return;
+    const longer = old.length > first.conversations.length && first.more;
+    s.inbox = {...first, more: longer ? s.inbox.more : first.more, conversations: longer ? [...first.conversations, ...others(old, first.conversations)] : first.conversations};
+    inbox();
+  }
   /** Where to go instead when this page is not for them. */
   function instead(name, status, [id, desk]) {
     if (status === 404 && name === 'uploader') return () => go('/', true);
@@ -70,7 +88,7 @@
     return [403, 404].includes(status) ? () => go(name === 'inbox' ? '/me' : desk ? '/inbox' : '/u/' + enc(id), true) : null;
   }
   const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: (id, desk) => talk().open(desk ? `/direct/${enc(id)}/messages` : '/direct/to/' + enc(id)),
-    async inbox() { s.inbox = await api('/direct/inbox'); inbox(); },
+    async inbox() { s.inbox = await api('/direct/inbox'); inbox(); poll().watch(freshInbox, () => INBOX); },
     async chat() { s.list = await api('/social/uploaders'); draw('chat', V.uploaders(s.list, s.fold)); },
     async me() {
       s.me = await api('/social/me');
@@ -82,12 +100,14 @@
   async function open(name, ...given) {
     if (s.page && s.page !== name) s.scroll[s.page] = scrollY;
     const again = s.page === name;
-    Object.assign(s, {page: name, given});
+    Object.assign(s, {page: name, given, opening: true});
+    s.poll?.stop();                                    // the page before asks no more
     for (const id of Object.keys(PAGES)) $(id).hidden = id !== name;
     $('tabs').hidden = APART.includes(name);
     if (!APART.includes(name)) light(name);
     if (!again) scrollTo(0, name === 'posts' ? s.scroll.posts || 0 : 0);
-    try { await PAGES[name](...given); return s.page === name; } catch (error) {
+    try { await PAGES[name](...given); s.opening = false; return s.page === name; } catch (error) {
+      s.opening = false;
       const away = instead(name, error.status, given);
       if (away) return away();
       draw(name, V.failed());
@@ -257,11 +277,11 @@
     again: () => { s.next = s.posts.size ? s.next : null; $('feedEnd').innerHTML = ''; return s.page === 'posts' ? more() : PAGES[s.page](...s.given).catch(error => toast(error.message)); },
     back: () => back(location.pathname === '/inbox' ? '/me' : location.pathname.startsWith('/inbox/') ? '/inbox' : '/chat'), 'close-post': () => back('/'), close, more: unfold, reload: () => location.reload(),
     async 'inbox-more'() {
-      const next = await api('/direct/inbox?offset=' + s.inbox.conversations.length), known = new Set(s.inbox.conversations.map(c => c.id));
-      s.inbox = {...next, conversations: [...s.inbox.conversations, ...next.conversations.filter(c => !known.has(c.id))]};
+      const next = await api('/direct/inbox?offset=' + s.inbox.conversations.length);
+      s.inbox = {...next, conversations: [...s.inbox.conversations, ...others(next.conversations, s.inbox.conversations)]};
       inbox();
     },
-    'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
+    'talk-down': () => talk().down(), 'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
     fold(button) { s.fold = $('sOthers').hidden; $('sOthers').hidden = !s.fold; button.setAttribute('aria-expanded', s.fold); },
     nickname: () => show(V.nickname(s.me.user.nickname)), support: () => show(V.support()),
     async logout() { await api('/account/logout', 'POST'); location.reload(); },
@@ -288,6 +308,7 @@
   });
   // With a keyboard Enter sends; on a phone it begins a new line. Not while a word is still being chosen.
   document.addEventListener('keydown', event => { if (event.target.id === 'sWrite' && event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer:fine)').matches) { event.preventDefault(); event.target.form.requestSubmit(); } });
+  document.addEventListener('input', event => { if (event.target.id === 'sWrite') talk().typing(); });
   addEventListener('popstate', () => { s.inside = Math.max(0, s.inside); close(); route(); });
   addEventListener('resize', () => { if (s.posts.size && fitting() !== s.columns) relay(); if ($('post').open) rest(); });
 

@@ -108,7 +108,7 @@ window.PDSocialView = (() => {
     : `<span class="s-person">${side(who)}<span><b>${esc(who.nickname)}</b><small>${who.days_left ? t('fan_plan', {天数: who.days_left}) : t('fan_no_plan')}</small></span></span>`;
   function talk({other, longest}) {
     return `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${person(other)}</header>
-      <div class="s-said" id="sSaid" role="log"></div>
+      <div class="s-said" id="sSaid" role="log"></div><button class="s-new" id="sNew" type="button" data-do="talk-down" hidden>${t('talk_new')}</button>
       <form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`;
   }
   /** ``unsent``: what is on its way, or did not arrive, after everything that is saved. */

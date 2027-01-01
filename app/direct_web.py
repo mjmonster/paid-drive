@@ -8,9 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import accounts, creators, direct_access as access, direct_messages as messages, direct_settings as chat, nicknames, subscriptions
 from .access import now
+from .meter import Meter
 from .social_uploaders import days_left
 
 BASE = "/api/direct"
+QUESTIONS = (120, 60)   # one person, in so many seconds: an open window asks 20 times a minute
 
 
 class MessageForm(BaseModel):
@@ -26,10 +28,22 @@ def waiting(con, user_id) -> int | None:
 
 
 def register(application, *, settings, db, check_csrf):
+    questions = Meter(*QUESTIONS)
+
     def user_of(request) -> str:
         if not request.state.user:
             raise HTTPException(401, "请先登录。")
         return request.state.user
+
+    def asking(request):
+        """Every read: counted in memory, because asking must never wait for the database's one writer."""
+        if not questions.allows(user_of(request)):
+            raise HTTPException(429, "操作有点频繁，请稍后再试。")
+
+    def said(con, conversation_id, side, before, after) -> dict:
+        """After a bookmark: only what is new. Otherwise the latest messages, or those before one."""
+        found = messages.read(con, conversation_id, side, before) if after is None else messages.news(con, conversation_id, side, after)
+        return {**found, "revision": messages.revision(con, conversation_id)}
 
     def card(creator) -> dict:
         return {key: creator[key] for key in ("name", "slug", "avatar")}
@@ -54,12 +68,17 @@ def register(application, *, settings, db, check_csrf):
         return her
 
     @application.get(BASE + "/to/{slug}", include_in_schema=False)
-    def window(slug: str, request: Request, before: int | None = Query(default=None, ge=1)):
-        """Everything the window shows: both people, and the latest messages or those before one. Only reads."""
+    def window(slug: str, request: Request, before: int | None = Query(default=None, ge=1), after: int | None = Query(default=None, ge=0)):
+        """Everything the window shows; with ``after``, which an open window asks every few seconds, only what is new."""
+        asking(request)
         with db.connection() as con:
-            her, me = fan_of(con, request, slug), accounts.get(con, request.state.user)
+            her = fan_of(con, request, slug)
+            found = said(con, messages.of_fan(con, request.state.user, her["id"]), "fan", before, after)
+            if after is not None:
+                return found
+            me = accounts.get(con, request.state.user)
             return {"other": card(her), "me": {"username": me["username"], "nickname": nicknames.shown(me)},
-                    "longest": chat.limits(con).longest, **messages.read(con, messages.of_fan(con, me["id"], her["id"]), "fan", before)}
+                    "longest": chat.limits(con).longest, **found}
 
     @application.post(BASE + "/to/{slug}", include_in_schema=False)
     def write_to_her(slug: str, payload: MessageForm, request: Request):
@@ -85,6 +104,7 @@ def register(application, *, settings, db, check_csrf):
 
     @application.get(BASE + "/inbox", include_in_schema=False)
     def inbox(request: Request, offset: int = Query(default=0, ge=0)):
+        asking(request)
         with db.connection() as con:
             pages = access.answers_for(con, user_of(request))
             if not pages:
@@ -95,13 +115,17 @@ def register(application, *, settings, db, check_csrf):
                 for c in found["conversations"]]}
 
     @application.get(BASE + "/{conversation_id}/messages", include_in_schema=False)
-    def desk(conversation_id: str, request: Request, before: int | None = Query(default=None, ge=1)):
+    def desk(conversation_id: str, request: Request, before: int | None = Query(default=None, ge=1), after: int | None = Query(default=None, ge=0)):
         """The same window with the sides swapped, and how long the fan's subscription still lasts."""
+        asking(request)
         with db.connection() as con:
             pair = desk_of(con, request, conversation_id)
+            found = said(con, conversation_id, "uploader", before, after)
+            if after is not None:
+                return found
             running = subscriptions.active(con, settings.app_mode, pair["user_id"], pair["creator_id"])
             return {"me": card(hers(con)[pair["creator_id"]]), "other": {**fan(con, pair["user_id"]), "days_left": max(map(days_left, running), default=None)},
-                    "longest": chat.limits(con).longest, **messages.read(con, conversation_id, "uploader", before)}
+                    "longest": chat.limits(con).longest, **found}
 
     @application.post(BASE + "/{conversation_id}/messages", include_in_schema=False)
     def answer(conversation_id: str, payload: MessageForm, request: Request):
