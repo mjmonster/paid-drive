@@ -434,13 +434,29 @@ class SafetyTests(ChatHarness):
         return self.chat(fan, answer).json()["guard"]
 
     def test_a_short_answer_to_a_question_about_age_or_school_can_say_under_18(self):
+        self.clock("2027-06-15 12:00")   # a birth year says under 18 only against a fixed year
         for question, answer in (("你多大啦", "初二"), ("你多大啦", "15"), ("你几岁呀", "十六"), ("今年多大了？", "刚17，你呢"), ("你还在上学吗", "嗯，高一"), ("你上几年级", "初三啦"),
                                  ("你读几年级呀", "六年级"), ("你多大啦", "09年的"), ("你多大啦", "10后"), ("你成年了吗", "还没"), ("你满18了吗", "没有哦"), ("你多大呀", "小学生"), ("你多大呀", "十七岁半"), ("你不会还没成年吧", "嗯嗯")):
             with self.subTest(question + " / " + answer):
                 self.assertEqual(self.answered(question, answer), "minor")
         self.assertEqual(self.answered("秘密～你呢", "15", before="你几岁啊"), "minor")   # he asked, she asked back
 
+    def test_a_birth_year_stops_everyone_who_may_not_have_turned_18_yet(self):
+        for now, answer, guard in (("2027-01-01 12:00", "10年的", "minor"), ("2027-01-01 12:00", "09年的", "minor"), ("2027-01-01 12:00", "08年的", None),
+                                   ("2027-12-31 12:00", "2009年的", "minor"), ("2027-12-31 12:00", "2008年的", None),
+                                   ("2028-01-01 00:30", "10年的", "minor"), ("2028-01-01 00:30", "09年的", None)):
+            with self.subTest(now + " / " + answer):
+                self.clock(now)
+                self.assertEqual(self.answered("你多大啦", answer), guard)
+
+    def test_born_after_a_year_counts_from_that_year_so_00_stays_open_to_adults(self):
+        self.clock("2027-06-15 12:00")
+        for answer, guard in (("10后", "minor"), ("09后", "minor"), ("08后", None), ("05后", None), ("00后", None), ("90后", None)):
+            with self.subTest(answer):
+                self.assertEqual(self.answered("你多大啦", answer), guard)
+
     def test_the_same_words_about_something_else_or_from_an_adult_stop_nothing(self):
+        self.clock("2027-06-15 12:00")   # a birth year says under 18 only against a fixed year
         for question, answer in (("你初几回来上班呀", "初二"), ("你要几个", "15"), ("你多大啦", "25"), ("你多大啦", "十八"), ("你多大啦", "18"), ("你多大啦", "80后"), ("你多大啦", "99年的"),
                                  ("你弟弟多大啦", "15"), ("你家猫几岁了", "3"), ("你成年了吗", "早就成年了"), ("你还在上学吗", "没有，早上班了"), ("你还在上学吗", "高三毕业好多年了"), ("你吃饭了吗", "还没"),
                                  ("你房间多大呀", "15平"), ("你多大啦", "你猜"), ("那你几岁学的钢琴", "6岁"), ("你多大开始喝酒的", "17"), ("你不会还没成年吧", "没有啊"), ("你还是学生吗", "大三")):
