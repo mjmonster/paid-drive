@@ -242,6 +242,10 @@ Someone the AI chat already marked as under 18 cannot use this chat either. Whet
 - The text message service exists already. The code follows the one in another project of the owner.
 - A number can also be **added later**, in 「我的」 or when tapping chat, with the same kind of code as when registering. Otherwise people who already have an account, skipped the field or used the one-tap button could never chat without a new account.
 
+- **One number, one account.** Mainland numbers only.
+- **There is no page for changing a number.** Someone who loses theirs still logs in with the user name and password and can still chat, but can no longer reset the password by text message. Customer service helps.
+- **Customer service can remove a number** from an account in the portal, for example when someone asks for it. This matters because operators give old numbers to new people: the new owner could otherwise reset the password of the old account.
+
 **Texts** (drafts; all editable in the portal):
 
 When registering:
