@@ -36,12 +36,12 @@ class StayForm(BaseModel):
     seconds: int = Field(ge=1, le=60)
 
 
-def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, unread=lambda con, user_id: 0):
+def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, talk_open, unread=lambda con, user_id: 0):
     """``unread``: how many messages from uploaders this account has not read (Strategy; 0 until people can chat).
     Returns (``home(request)``: the new app's page for whoever may open it, else None; ``is_open(con, request)``)."""
 
     feed = Feed(db, catalog, videos, settings.app_mode)
-    directory = Directory(catalog, settings.app_mode, feed, chat_open)
+    directory = Directory(catalog, settings.app_mode, feed, chat_open, talk_open)
 
     def is_open(con, request, key="") -> bool:
         stage = words.stage(con)
@@ -186,6 +186,7 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
         return Response(status_code=204)
 
     @application.get("/chat", include_in_schema=False)
+    @application.get("/chat/{slug}", include_in_schema=False)
     @application.get("/me", include_in_schema=False)
     @application.get("/u/{slug}", include_in_schema=False)
     @application.get("/p/{slug}/{post_id}", include_in_schema=False)

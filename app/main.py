@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_web, experiments, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -273,7 +273,9 @@ def create_app(settings: Settings | None = None):
     chat_site = companion_talks.Site(db=db, catalog=catalog, model=companion_model, app_mode=settings.app_mode, gateway=gateway,
                                      settle_if_paid=settle_if_paid, limit=limit, support_qr=settings.support_qr_path is not None)
 
-    social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans)
+    social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans, talk_open=direct_access.may_chat)
+
+    direct_web.register(application, settings=settings, db=db, check_csrf=check_csrf)
 
     def mine(request, collection_id):
         with db.connection() as con:

@@ -122,14 +122,14 @@ class ViewTests(unittest.TestCase):
 
     def test_every_text_the_scripts_use_is_one_the_admin_can_change(self):
         import re
-        used = set(re.findall(r"\b[wt]\('(\w+)'", "".join((ROOT / "app/static" / name).read_text("utf-8") for name in ("social_view.js", "social.js"))))
+        used = set(re.findall(r"\b[wt]\('(\w+)'", "".join((ROOT / "app/static" / name).read_text("utf-8") for name in ("social_view.js", "social_talk.js", "social.js"))))
         self.assertTrue(used)
         self.assertEqual(used - set(WORDS), set())
         self.assertEqual(set(WORDS) - used, set())
 
     def test_the_pages_hold_no_chinese_text_of_their_own(self):
         import re
-        for name in ("social_view.js", "social.js", "social.html"):
+        for name in ("social_view.js", "social_talk.js", "social.js", "social.html"):
             source = re.sub(r"/\*.*?\*/|<!--.*?-->|(?<!:)//[^\n]*", "", (ROOT / "app/static" / name).read_text("utf-8"), flags=re.S)
             blanks = re.sub(r"\b(?:人数|天数|套餐|价格|用户名|日期|数量)\b", "", source)
             with self.subTest(name=name):

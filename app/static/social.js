@@ -1,4 +1,4 @@
-/* The new app: 动态, 聊天, 我的, an uploader's page and looking at a post. What it looks like is in social_view.js.
+/* The new app: 动态, 聊天, 我的, an uploader's page and looking at a post. What it looks like is in social_view.js, the chat with a person in social_talk.js.
  * One file for every address; a page already seen stays as it was, so going back costs nothing. */
 (() => {
   'use strict';
@@ -58,7 +58,9 @@
   }
 
   // ---- pages ----------------------------------------------------------------------------
-  const PAGES = {posts: () => { if (!s.posts.size) return more(); },
+  const talk = () => s.talk ||= window.PDTalk({api, draw, find: $, view: V});
+  const OF_HER = ['uploader', 'talk'];   // pages that belong to one uploader, without the three buttons
+  const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: slug => talk().open(slug),
     async chat() { s.list = await api('/social/uploaders'); draw('chat', V.uploaders(s.list, s.fold)); },
     async me() {
       s.me = await api('/social/me');
@@ -72,11 +74,13 @@
     const again = s.page === name;
     s.page = name;
     for (const id of Object.keys(PAGES)) $(id).hidden = id !== name;
-    $('tabs').hidden = name === 'uploader';
-    if (name !== 'uploader') light(name);
+    $('tabs').hidden = OF_HER.includes(name);
+    if (!OF_HER.includes(name)) light(name);
     if (!again) scrollTo(0, name === 'posts' ? s.scroll.posts || 0 : 0);
     try { await PAGES[name](...given); return s.page === name; } catch (error) {
       if (error.status === 404 && name === 'uploader') return go('/', true);
+      if (name === 'talk' && error.status === 401) return logIn();
+      if (name === 'talk' && [403, 404].includes(error.status)) return go('/u/' + encodeURIComponent(given[0]), true);
       draw(name, V.failed());
     }
     return false;
@@ -116,8 +120,8 @@
     const [, kind, first, second] = location.pathname.split('/').map(plain);
     if (kind === 'p') { if (!s.page) await open('posts'); return look(first, second); }
     shut();
-    const name = kind === 'u' ? 'uploader' : ['chat', 'me'].includes(kind) ? kind : 'posts';
-    if (await open(name, first)) arrived(name, name === 'uploader' ? {slug: first} : {});
+    const name = kind === 'u' ? 'uploader' : kind === 'chat' && first ? 'talk' : ['chat', 'me'].includes(kind) ? kind : 'posts';
+    if (await open(name, first)) arrived(name, OF_HER.includes(name) ? {slug: first} : {});
     return undefined;
   }
   function go(path, instead = false) {
@@ -238,8 +242,9 @@
 
   // ---- taps ---------------------------------------------------------------------------------
   const DO = {
-    again: () => { s.next = s.posts.size ? s.next : null; $('feedEnd').innerHTML = ''; return s.page === 'posts' ? more() : PAGES[s.page](s.page === 'uploader' ? plain(location.pathname.split('/')[2]) : undefined).catch(error => toast(error.message)); },
+    again: () => { s.next = s.posts.size ? s.next : null; $('feedEnd').innerHTML = ''; return s.page === 'posts' ? more() : PAGES[s.page](OF_HER.includes(s.page) ? plain(location.pathname.split('/')[2]) : undefined).catch(error => toast(error.message)); },
     back: () => back('/chat'), 'close-post': () => back('/'), close, more: unfold, reload: () => location.reload(),
+    'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
     fold(button) { s.fold = $('sOthers').hidden; $('sOthers').hidden = !s.fold; button.setAttribute('aria-expanded', s.fold); },
     nickname: () => show(V.nickname(s.me.user.nickname)), support: () => show(V.support()),
     async logout() { await api('/account/logout', 'POST'); location.reload(); },
@@ -261,8 +266,11 @@
   document.addEventListener('change', event => { if (event.target.name === 'plan') { s.offer.plan = event.target.value; plansAgain(); } });
   document.addEventListener('submit', event => {
     event.preventDefault();
-    api('/social/nickname', 'PUT', {nickname: event.target.elements.nickname.value}).then(async () => { close(); await PAGES.me(); }).catch(wrong);
+    if (event.target.dataset.form === 'talk') return talk().write(event.target.elements.text);
+    return api('/social/nickname', 'PUT', {nickname: event.target.elements.nickname.value}).then(async () => { close(); await PAGES.me(); }).catch(wrong);
   });
+  // With a keyboard Enter sends; on a phone it begins a new line. Not while a word is still being chosen.
+  document.addEventListener('keydown', event => { if (event.target.id === 'sWrite' && event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer:fine)').matches) { event.preventDefault(); event.target.form.requestSubmit(); } });
   addEventListener('popstate', () => { s.inside = Math.max(0, s.inside); close(); route(); });
   addEventListener('resize', () => { if (s.posts.size && fitting() !== s.columns) relay(); if ($('post').open) rest(); });
 

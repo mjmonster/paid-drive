@@ -1,6 +1,6 @@
 # One-to-one chat: design
 
-Status: **the owner agreed to this plan on 2027-01-01. Nothing is built.** Code facts are as of that day.
+Status: **the owner agreed to this plan on 2027-01-01. Step 1 of section 14 is built; the chat is closed to customers.** Code facts are as of that day.
 
 Everything here is **decided**. The phone number (section 12) and opening to customers need the owner's go-ahead first.
 
@@ -313,21 +313,22 @@ The portal shows only the last four digits. The inbox shows nothing.
 | `app/direct_web.py` | Routes for fans and for the inbox |
 | `app/direct_admin.py` | Portal routes |
 
-Fans and uploaders use the same routes for reading and sending. What differs is which side they are on, and the server decides that (Strategy, like `Desk` in the AI chat).
+Fans and uploaders share the code for reading and sending. What differs is which side they are on, and the server decides that (Strategy, like `Desk` in the AI chat).
 
 **Routes:**
 
-| Route | What it does |
-|---|---|
-| `GET /api/direct/{conversation}/messages?after=501` | New messages after the bookmark, and `revision`. Only reads |
-| `POST /api/direct/{conversation}/messages` | Sends `{client_id, text}` and returns the saved message |
-| `POST /api/direct/{conversation}/read` | Moves this side's bookmark forward |
-| `GET /api/direct/unread` | The red number |
-| `GET /api/direct/inbox` | The conversations of the pages this account looks after |
+| Route | What it does | Step |
+|---|---|---|
+| `GET /api/direct/to/{slug}` | The fan's window: her, the fan, and the latest 50 messages. `?before=51` gives older ones. Only reads | 1, built |
+| `POST /api/direct/to/{slug}` | The fan sends `{client_id, text}` and gets the saved message | 1, built |
+| `GET /api/direct/inbox` | The conversations of the pages this account looks after | 2 |
+| `GET` and `POST /api/direct/{conversation}/messages` | The uploader's side of one conversation | 2 |
+| `?after=501` and `revision` on both reads | What is new since the bookmark | 3 |
+| `POST …/read`, `GET /api/direct/unread` | Moves the bookmark; the red number | 4 |
 
-The first message goes to the uploader's page (`POST /api/direct/to/{slug}`), because the conversation does not exist yet.
+A fan names the uploader, never a conversation. The server finds the conversation of whoever is logged in, so there is no number to guess.
 
-**Connecting the red number.** The app refresh (branch `feat/social-refresh`, not merged) has prepared the places:
+**Connecting the red number.** The app has prepared the places:
 
 | Place | What is there | What the chat adds |
 |---|---|---|
@@ -338,11 +339,11 @@ The first message goes to the uploader's page (`POST /api/direct/to/{slug}`), be
 
 Asking again for the total needs its own small route. `GET /api/social` also returns all the app's texts, which is too much to send every 30 seconds.
 
-**To agree with the app refresh.** In its work so far (`app/social_uploaders.py`, not merged), the chat button opens the AI chat. With this plan the bubble opens the conversation with a person, and the AI chat needs a button of its own, for example 「AI 聊天」 on the uploader's page.
+**The two chat buttons (built).** For whoever may chat with a person, the bubble opens that conversation (`talk` in `app/social_uploaders.py`), and the uploader's page has a second button, 「AI 聊天」. For everyone else the bubble opens the AI chat, as before.
 
 ## 14. Build order
 
-Start after the app refresh is merged, because this needs its nicknames and its chat tab. Each step is tested first and can be merged alone. The switch stays off for customers until step 8.
+Each step is tested first and can be merged alone. The switch stays off for customers until step 8.
 
 | Step | What is built | It is done when |
 |---|---|---|
@@ -356,6 +357,8 @@ Start after the app refresh is merged, because this needs its nicknames and its 
 | 8 | A test with your own accounts, then one uploader | The owner has given the go-ahead, and someone is named to answer every day |
 
 After that, in this order: email about unread messages, uploader pictures, voice. Instant delivery only if fans ask for it.
+
+**What step 1 can do:** the accounts named in the portal's 「真人聊天」 tab can write to any uploader, see what they wrote on every phone, and send again after a lost connection. The three limits are in the same tab. Nobody can answer yet, and the switch has no "open for everyone". The red number, plans, the notice, the rules and the phone number come in their own steps.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

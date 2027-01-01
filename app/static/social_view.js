@@ -19,6 +19,7 @@ window.PDSocialView = (() => {
     play: '<path d="M9 6.5v11l9-5.5z"/>', pen: '<path d="M5 19l1-4L16.5 4.5l3 3L9 18z"/>',
     image: '<rect x="3.5" y="4.5" width="17" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="m5 18 5-4.5 3 2.5 3-3 4 3.5"/>',
     bag: '<path d="M5.5 8.5h13l1 11.5h-15z"/><path d="M9 11V7a3 3 0 0 1 6 0v4"/>', mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="m4.5 8 7.5 5.5L19.5 8"/>',
+    send: '<path d="M12 19.5V5M5.5 11.5 12 5l6.5 6.5"/>',
     help: '<path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3" y="13" width="4" height="6.5" rx="1.8"/><rect x="17" y="13" width="4" height="6.5" rx="1.8"/>',
   };
   const ic = (name, cls) => svg(icon[name], cls);
@@ -88,12 +89,34 @@ window.PDSocialView = (() => {
   }
 
   // ---- 聊天 -----------------------------------------------------------------------------
-  const row = (her, n, chats) => `<li class="s-row">${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-m', soon(n))}<span><b>${esc(her.name)}</b>${chats && her.signature ? `<small>${esc(her.signature)}</small>` : ''}</span>`)}${chats && her.chat ? `<a class="s-round s-dark" href="${esc(her.chat)}" aria-label="${t('her_chat')} ${esc(her.name)}">${ic('chat')}</a>` : ''}</li>`;
+  /** The person when they may chat with her, else her AI. */
+  const bubble = her => her.talk ? to(her.talk, 's-round s-dark', ic('chat'), `aria-label="${t('her_chat')} ${esc(her.name)}"`)
+    : her.chat ? `<a class="s-round s-dark" href="${esc(her.chat)}" aria-label="${t('her_chat')} ${esc(her.name)}">${ic('chat')}</a>` : '';
+  const row = (her, n, chats) => `<li class="s-row">${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-m', soon(n))}<span><b>${esc(her.name)}</b>${chats && her.signature ? `<small>${esc(her.signature)}</small>` : ''}</span>`)}${chats ? bubble(her) : ''}</li>`;
   function uploaders({subscribed, more}, open = !subscribed.length) {
     return `<header class="s-head"><h1>${t('chat_title')}</h1>${subscribed.length ? `<span>${t('subscribed_count', {人数: subscribed.length})}</span>` : ''}</header>
       ${subscribed.length ? `<ul class="s-rows">${subscribed.map((her, n) => row(her, n, true)).join('')}</ul>` : `<p class="s-empty">${t('no_subscribed')}</p>`}
       ${more.length ? `<h2 class="s-fold"><button type="button" data-do="fold" aria-expanded="${open}"><span class="s-faces">${more.slice(0, 3).map(her => face(her, 's-face-s', '')).join('')}</span><span>${t('more_uploaders')}</span>${ic('down')}</button></h2>
       <ul class="s-rows" id="sOthers"${open ? '' : ' hidden'}>${more.map(her => row(her, 9)).join('')}</ul>` : ''}`;
+  }
+
+  // ---- the chat with a person --------------------------------------------------------------
+  const GAP = 300;                       // seconds without a word, after which the time is said again
+  function talk({her, longest}) {
+    return `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-s', '')}<b>${esc(her.name)}</b>`)}</header>
+      <div class="s-said" id="sSaid" role="log"></div>
+      <form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`;
+  }
+  /** ``unsent``: what is on its way, or did not arrive, after everything that is saved. */
+  function said({her, me: self, messages, more, unsent: rest}) {
+    const mine = `<span class="s-face s-initial s-face-s s-mine s-tint-${colour(self.username)}" aria-hidden="true">${esc(first(self.nickname))}</span>`, hers = face(her, 's-face-s');
+    const say = (own, text, cls = '', below = '') => `<div class="s-say${own ? ' is-mine' : ''}${cls}">${own ? mine : hers}<div><p>${esc(text)}</p>${below}</div></div>`;
+    const time = (m, n) => !n || m.at - messages[n - 1].at > GAP ? `<p class="s-at">${esc(window.PDPage.beijing(m.at).slice(5))}</p>` : '';
+    return (more ? `<button class="s-quiet" type="button" data-do="talk-older">${t('talk_older')}</button>` : '')
+      + (messages.length || rest.length ? '' : `<p class="s-empty">${t('talk_empty')}</p>`)
+      + messages.map((m, n) => time(m, n) + say(m.mine, m.text)).join('')
+      + rest.map(one => one.state === 'waiting' ? say(true, one.text, ' is-waiting', `<small role="status">${t('talk_sending')}</small>`)
+        : say(true, one.text, ' is-lost', `${one.why ? `<small role="alert">${esc(one.why)}</small>` : ''}${one.state === 'failed' ? `<button type="button" data-do="talk-again" data-id="${esc(one.client_id)}">${t('talk_failed')}</button>` : ''}`)).join('');
   }
 
   // ---- an uploader's page ------------------------------------------------------------------
@@ -102,7 +125,7 @@ window.PDSocialView = (() => {
     const corner = her.mine ? `<button class="s-pill" type="button" data-do="background">${ic('image')}${t('background')}</button>`
       : her.wechat ? `<a class="s-pill" href="${esc(page)}#wechat">${ic('chat', 's-green')}${her.wechat === 'open' ? t('wechat_open') : t('wechat')}</a>` : '';
     const has = her.plan ? t('her_plan_left', {套餐: her.plan.name, 天数: her.plan.days_left}) : her.bought ? t('her_plan_bought') : t('her_plan_none');
-    const buttons = [her.chat ? `<a class="s-btn s-dark" href="${esc(her.chat)}">${ic('chat')}${t('her_chat')}</a>` : '', her.plan || her.bought ? '' : unlock(her, t('her_subscribe'), 's-btn s-orange')].join('');
+    const buttons = [her.talk ? to(her.talk, 's-btn s-dark', ic('chat') + t('her_chat')) : '', her.chat ? `<a class="s-btn ${her.talk ? 's-plainly' : 's-dark'}" href="${esc(her.chat)}">${her.talk ? t('her_ai_chat') : ic('chat') + t('her_chat')}</a>` : '', her.plan || her.bought ? '' : unlock(her, t('her_subscribe'), 's-btn s-orange')].join('');
     return `<div class="s-top" id="sScene">${scene(her, 'display', 's-top-scene', '')}<button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button><div class="s-corner" id="sCorner">${corner}</div></div>
       <div class="s-about">${face(her, 's-face-l', '')}<h1>${esc(her.name)}</h1>${her.signature ? `<p>${esc(her.signature)}</p>` : ''}${her.tags.length ? `<ul class="s-tags">${her.tags.map(tag => `<li>${esc(tag)}</li>`).join('')}</ul>` : ''}
         ${her.waiting ? `<p class="s-note" role="status">${t('background_waiting')}</p>` : ''}
@@ -147,5 +170,5 @@ window.PDSocialView = (() => {
   const failed = () => `<button class="s-failed" type="button" data-do="again">${t('failed')}</button>`;
   const empty = () => `<p class="s-empty">${t('no_posts')}</p>`;
 
-  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
+  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, said, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
 })();
