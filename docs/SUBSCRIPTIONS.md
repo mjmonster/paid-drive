@@ -22,6 +22,22 @@ One switch per uploader in 「订阅」, off as it starts (`subscribing`). It ne
 - **Page B** of an A/B test shows again when it has a 「打开订阅套餐」 button. Until then everyone sees page A, and orders are not counted for B.
 - The words are the page's own, edited in 「编辑」 under 「订阅的文字」.
 
+## When someone paid and has nothing
+
+Customer service has two buttons in the portal (owner, 2027-01-01). Use them in this order.
+
+1. **「核实支付」** in the details of an unpaid order in 「订单」, of any kind. It asks ZPay again and opens the order only on ZPay's yes, with the same checks as always: our merchant, our order, the right amount, a payment not used before. Pressing it twice adds nothing.
+2. **「开通套餐」** beside a user in 「用户」, when ZPay cannot confirm a payment, or as a present. Any plan can be chosen, also one that is not on sale. A reason is required.
+
+A plan opened this way:
+
+- opens the same as a bought one, and renews and adds up with it;
+- is kept in a table of its own, `given_plans`, because every row of `subscriptions` is money. It is no order, no income and no sale in 「订单」, 「数据」 or 「结算」, and not counted among the people who unlocked;
+- is listed in 「订阅」 under 「客服开通」 with who opened it and why, and can be ended there;
+- is refused when it includes the AI chat and the person said they are under 18.
+
+If the payment is confirmed after a plan was opened by hand, the person has both, one after the other. End the one opened by hand.
+
 ## AI replies
 
 - So many a day, new at midnight in Beijing, never saved up. A plan for all uploaders shares them between all; a plan for one uploader has its own.

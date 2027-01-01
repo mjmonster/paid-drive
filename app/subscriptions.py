@@ -72,7 +72,7 @@ def _plan(row) -> dict:
 
 def plans(con) -> list:
     """All of them, in the admin's order."""
-    return [{**_plan(r), "ordered": bool(r["ordered"])} for r in con.execute("SELECT p.*,EXISTS(SELECT 1 FROM subscriptions s WHERE s.plan_id=p.id) ordered FROM plans p ORDER BY p.position,p.rowid")]
+    return [{**_plan(r), "ordered": bool(r["ordered"])} for r in con.execute("SELECT p.*,EXISTS(SELECT 1 FROM subscriptions s WHERE s.plan_id=p.id UNION ALL SELECT 1 FROM given_plans g WHERE g.plan_id=p.id) ordered FROM plans p ORDER BY p.position,p.rowid")]
 
 
 def get_plan(con, plan_id) -> dict | None:
@@ -165,8 +165,8 @@ def reorder(con, ids) -> bool:
 
 
 def delete(con, plan_id) -> bool:
-    """Only one that nobody ever ordered: the others are taken off sale."""
-    return con.execute("DELETE FROM plans WHERE id=? AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE plan_id=plans.id)", (plan_id,)).rowcount > 0
+    """Only one that nobody ever ordered or was given: the others are taken off sale."""
+    return con.execute("DELETE FROM plans WHERE id=? AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE plan_id=plans.id UNION ALL SELECT 1 FROM given_plans WHERE plan_id=plans.id)", (plan_id,)).rowcount > 0
 
 
 # ---- orders -------------------------------------------------------------------------
@@ -201,9 +201,16 @@ def by_reference(con, reference, mode) -> dict | None:
     return _order(row) if row else None
 
 
+def _begins(con, mode, user_id, plan) -> int:
+    """A renewal (the same plan, or the same things for the same uploaders) begins when what they have ends; anything else
+    begins now, beside it."""
+    until = con.execute(f"SELECT MAX(expires_at) FROM {_HELD} WHERE user_id=? AND mode=? AND revoked_at IS NULL AND creator_id IS ? AND (plan_id=? OR (features_json=? AND daily_replies=?))",
+                        (user_id, mode, plan["creator_id"], plan["plan_id"], json.dumps(plan["features"]), plan["daily_replies"])).fetchone()[0]
+    return max(now(), until or 0)
+
+
 def settle(db, order_id, trade_no):
-    """Paid: the time starts, once. Same contract as access.fulfil_order. A renewal (the same plan, or the same things for
-    the same uploaders) begins when what they have ends; anything else begins now, beside it."""
+    """Paid: the time starts, once. Same contract as access.fulfil_order."""
     with db.transaction() as con:
         order = get(con, order_id)
         if order["status"] == "paid":
@@ -212,10 +219,7 @@ def settle(db, order_id, trade_no):
             return
         if trade_taken(con, trade_no):
             raise HTTPException(409, "这笔支付已关联其他订单，请联系微信客服。")
-        until = con.execute("SELECT MAX(expires_at) FROM subscriptions WHERE user_id=? AND mode=? AND status='paid' AND revoked_at IS NULL AND creator_id IS ? "
-                            "AND (plan_id=? OR (features_json=? AND daily_replies=?))",
-                            (order["user_id"], order["mode"], order["creator_id"], order["plan_id"], order["features_json"], order["daily_replies"])).fetchone()[0]
-        starts = max(now(), until or 0)
+        starts = _begins(con, order["mode"], order["user_id"], order)
         con.execute("UPDATE subscriptions SET status='paid',paid_at=?,provider_trade_no=?,starts_at=?,expires_at=? WHERE id=?", (now(), trade_no, starts, starts + order["days"] * DAY, order_id))
         audit(con, "subscription_paid", order["reference"])
         if "companion" in order["features"]:   # in the chat's funnel this is what unlocking her was
@@ -229,14 +233,39 @@ def revoke(con, order_id, on) -> bool:
     return con.execute("UPDATE subscriptions SET revoked_at=? WHERE id=? AND status='paid'", (now() if on else None, order_id)).rowcount > 0
 
 
+# ---- opened by customer service, without a payment ------------------------------------------
+
+def give(con, mode, given_id, user_id, plan, reason, admin) -> bool:
+    """False when it was already done: the browser picks the id, so a repeated send counts once."""
+    if con.execute("SELECT 1 FROM given_plans WHERE id=?", (given_id,)).fetchone():
+        return False
+    starts = _begins(con, mode, user_id, {**plan, "plan_id": plan["id"]})
+    con.execute("INSERT INTO given_plans(id,mode,user_id,plan_id,name,creator_id,days,features_json,daily_replies,reason,given_by,created_at,starts_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (given_id, mode, user_id, plan["id"], plan["name"], plan["creator_id"], plan["days"], json.dumps(plan["features"]), plan["daily_replies"], reason, admin, now(), starts, starts + plan["days"] * DAY))
+    return True
+
+
+def take_back(con, given_id, on) -> bool:
+    return con.execute("UPDATE given_plans SET revoked_at=? WHERE id=?", (now() if on else None, given_id)).rowcount > 0
+
+
+def given(con, mode, q="") -> list:
+    """The latest ones, of one name when asked."""
+    rows = con.execute("SELECT g.*,u.username FROM given_plans g JOIN users u ON u.id=g.user_id WHERE g.mode=? AND instr(lower(u.username),lower(?)) ORDER BY g.created_at DESC,g.rowid DESC LIMIT ?", (mode, q.strip(), PAGE_SIZE))
+    keys = ("id", "username", "name", "creator_id", "days", "reason", "given_by", "created_at", "starts_at", "expires_at")
+    return [{**{key: r[key] for key in keys}, "revoked": bool(r["revoked_at"])} for r in rows]
+
+
 # ---- what someone has -----------------------------------------------------------------
 
-_VALID = "s.mode=? AND s.status='paid' AND s.revoked_at IS NULL AND s.expires_at>?"
+_SAME = "id,user_id,mode,plan_id,name,creator_id,days,features_json,daily_replies,created_at,starts_at,expires_at,revoked_at"
+_HELD = f"(SELECT {_SAME},rowid placed FROM subscriptions WHERE status='paid' UNION ALL SELECT {_SAME},rowid FROM given_plans)"   # paid for or given: what it opens is the same
+_VALID = "s.mode=? AND s.revoked_at IS NULL AND s.expires_at>?"
 
 
 def of_user(con, mode, user_id) -> list:
     """Paid and not over, those that begin later included."""
-    return [_order(r) for r in con.execute(f"SELECT s.* FROM subscriptions s WHERE s.user_id=? AND {_VALID} ORDER BY s.starts_at,s.rowid", (user_id, mode, now()))]
+    return [_order(r) for r in con.execute(f"SELECT s.* FROM {_HELD} s WHERE s.user_id=? AND {_VALID} ORDER BY s.starts_at,s.created_at,s.placed", (user_id, mode, now()))]
 
 
 def active(con, mode, user_id, creator_id) -> list:
@@ -292,4 +321,4 @@ def search(con, mode, q="", offset=0) -> dict:
     rows = con.execute(f"SELECT s.*,u.username {source} ORDER BY s.created_at DESC,s.rowid DESC LIMIT ? OFFSET ?", (*args, PAGE_SIZE, offset))
     keys = ("id", "reference", "username", "name", "creator_id", "days", "amount_cents", "status", "created_at", "paid_at", "starts_at", "expires_at")
     return {"subscriptions": [{**{key: r[key] for key in keys}, "revoked": bool(r["revoked_at"])} for r in rows], "total": total, "paid_cents": paid,
-            "active": con.execute(f"SELECT COUNT(DISTINCT s.user_id) FROM subscriptions s WHERE {_VALID}", (mode, now())).fetchone()[0]}
+            "active": con.execute(f"SELECT COUNT(DISTINCT s.user_id) FROM {_HELD} s WHERE {_VALID}", (mode, now())).fetchone()[0]}

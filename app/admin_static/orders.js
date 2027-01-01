@@ -1,5 +1,5 @@
 /* Admin 「订单」 tab: every order of the site, photos and WeChat as well as the AI chat, with who bought it and from where.
- * Read only. editor.js owns login and the tab bar, and opens this tab with an order number when one is clicked elsewhere. */
+ * The one thing to do here is asking ZPay again about an order nobody heard back about. editor.js owns login and the tab bar, and opens this tab with an order number when one is clicked elsewhere. */
 window.PDOrders = (() => {
   'use strict';
   const {esc} = window.PDPage;
@@ -7,7 +7,7 @@ window.PDOrders = (() => {
   const METHODS = {alipay: '支付宝', demo: '模拟支付（没有真实收款）'};
   const TOLD = {accepted: '确认付款', ignored: '重复或未付款的通知，没有处理', rejected: '没有通过核对', failed: '查询失败'};
   const REASONS = {amount_mismatch: '金额不一致', bad_signature: '签名不正确', trade_conflict: '支付单号已用于别的订单', other_merchant: '不是本站的商户号',
-    reference_mismatch: '订单号不一致', no_trade_no: '没有支付单号', already_paid: '之前已经到账', not_paid: '还没有付款', unreachable: '连不上支付平台', gateway_error: '支付平台没有正常回答'};
+    reference_mismatch: '订单号不一致', no_trade_no: '没有支付单号', already_paid: '之前已经到账', not_paid: '还没有付款', unpaid: '支付平台说还没有付款', unreachable: '连不上支付平台', gateway_error: '支付平台没有正常回答'};
   const s = {root: null, ctx: null, filters: {}, found: null, openId: '', detail: null, asked: 0};
   const yuan = cents => '¥' + (cents / 100).toFixed(2);
   const when = seconds => new Date(seconds * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', hour12: false});
@@ -39,6 +39,20 @@ window.PDOrders = (() => {
     try {
       const detail = await s.ctx.api('/api/orders/' + encodeURIComponent(reference));
       if (s.ctx.active()) { Object.assign(s, {openId: reference, detail}); draw(); }
+    } catch (error) { s.ctx.toast(error.message, true); }
+  }
+
+  /** Asks ZPay about an unpaid order. Only its yes opens anything; the server decides. */
+  async function check(reference) {
+    try {
+      const {outcome, reason, order} = await s.ctx.api(`/api/orders/${encodeURIComponent(reference)}/check`, {method: 'POST'});
+      if (!s.ctx.active()) return;
+      const row = s.found.orders.find(o => o.reference === reference);
+      if (row && row.status !== order.status) { s.found.paid_cents += order.amount_cents; Object.assign(row, {status: order.status, paid_at: order.paid_at}); }
+      if (s.openId === reference) s.detail = order;
+      draw();
+      if (outcome === 'accepted') s.ctx.toast(reason === 'already_paid' ? '这笔订单之前已经到账。' : '支付平台已确认付款，已经开通。');
+      else s.ctx.toast(`没有开通：${REASONS[reason] || reason}。`, true);
     } catch (error) { s.ctx.toast(error.message, true); }
   }
 
@@ -85,7 +99,8 @@ window.PDOrders = (() => {
         ['下单页面', page ? `${link(page)} · ${page.variant === 'b' ? 'B' : 'A'} 页面${page.button ? `，按钮「${esc(page.button)}」` : ''}` : null],
         ['访问权限', ai || o.status !== 'paid' ? null : o.revoked_at ? `已撤销（${when(o.revoked_at)}）` : '有效']])}
       ${block('付款', [['订单号', esc(o.reference)], ['金额', yuan(o.amount_cents)], ['状态', state(o)], ['下单时间', when(o.created_at)], ['付款时间', o.paid_at ? when(o.paid_at) : '—'],
-        ['付款方式', esc(METHODS[o.method] || o.method)], ['支付单号', esc(o.trade_no || '—')]])}
+        ['付款方式', esc(METHODS[o.method] || o.method)], ['支付单号', esc(o.trade_no || '—')],
+        ['没有到账？', o.status === 'pending' && o.method !== 'demo' ? `<span class="cr-tools"><button type="button" class="go" data-od="check" data-id="${esc(o.reference)}">核实支付</button></span><small>向支付平台查询。确认付过款才会开通。</small>` : null]])}
       ${o.tester != null ? block('顾客', [['身份', `后台测试${o.tester ? `：${esc(o.tester)}` : ''}`], ['IP', esc(c.ip || unknown)]])
         : block('顾客', [['账号', o.username ? esc(o.username) : null], ['账号的邮箱', c.account_email ? `${esc(c.account_email)}（未验证）` : null], ['顾客编号', esc(c.number || unknown)], ['邮箱', c.email ? `${esc(c.email)}${ai ? '' : c.email_verified ? '（已验证）' : '（未验证）'}` : gone ? unknown : '没有留'],
           ['下单时填的邮箱', c.email_typed && c.email_typed !== c.email ? esc(c.email_typed) : null],
@@ -100,6 +115,7 @@ window.PDOrders = (() => {
     const {od, id} = event.target.closest('[data-od]')?.dataset || {};
     if (od === 'open') await show(id);
     else if (od === 'close') { Object.assign(s, {openId: '', detail: null}); draw(); }
+    else if (od === 'check') await check(id);
     else if (od === 'more') await load(true);
   });
   document.addEventListener('click', async event => {

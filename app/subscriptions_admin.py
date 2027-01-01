@@ -1,8 +1,10 @@
 """Portal routes of the 「订阅」 tab: the plans, who has one, and what the AI costs."""
-from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from typing import Annotated
 
-from . import account_words, chat_terms, creators, model_usage, subscriptions
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from . import account_words, accounts, chat_terms, companion_visitors as visitors, creators, model_usage, subscriptions
 from .access import audit
 
 
@@ -21,6 +23,13 @@ class Order(Form):
 class Search(Form):
     q: str = Field(default="", max_length=100)
     offset: int = Field(default=0, ge=0)
+
+
+class Gift(Form):
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")   # chosen by the browser, as for payouts
+    user_id: str = Field(max_length=64)
+    plan_id: str = Field(max_length=64)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 _LABELS = {"name": "名称需要 1 到 20 个字。", "creator_id": "请选择UP主。", "days": "天数需要是 1 到 3660 的整数。", "price_cents": "价格需要在 0.01 元到 100 万元之间。",
@@ -113,7 +122,26 @@ def register(application, *, base, settings, db, current_admin):
     def search_subscriptions(payload: Search, request: Request):
         current_admin(request, write=True)
         with db.connection() as con:
-            return subscriptions.search(con, settings.app_mode, payload.q, payload.offset)
+            return {**subscriptions.search(con, settings.app_mode, payload.q, payload.offset), "given": subscriptions.given(con, settings.app_mode, payload.q)}
+
+    @application.post(base + "/given", include_in_schema=False)
+    def give_plan(payload: Gift, request: Request):
+        """Opens a plan for someone without a payment. It is no income and no sale."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            user, plan = accounts.get(con, payload.user_id), subscriptions.get_plan(con, payload.plan_id)
+            if not user or not plan:
+                raise HTTPException(404, "没有找到，可能已经变了，请刷新。")
+            person = visitors.of_user(con, user["id"])
+            if "companion" in plan["features"] and person and person["underage"]:
+                raise HTTPException(409, "AI 聊天只对成年人开放，不能为这个用户开通包含它的套餐。")
+            subscriptions.give(con, settings.app_mode, payload.id, user["id"], plan, payload.reason, session["username"])
+            audit(con, "plan_given", f"{user['id']} {plan['id']} by {session['username']}")
+            return {}
+
+    @application.put(base + "/given/{given_id}/revoked", include_in_schema=False)
+    def take_plan_back(given_id: str, payload: Switch, request: Request):
+        return change(request, "given_plan_ended" if payload.on else "given_plan_restored", given_id, lambda con: subscriptions.take_back(con, given_id, payload.on))
 
     @application.put(base + "/orders/{order_id}/revoked", include_in_schema=False)
     def revoke_subscription(order_id: str, payload: Switch, request: Request):

@@ -221,38 +221,54 @@ def create_app(settings: Settings | None = None):
             return pack, lambda trade_no: pack_orders.settle(db, pack["id"], trade_no)
         return (plan, lambda trade_no: subscriptions.settle(db, plan["id"], trade_no)) if plan else (None, None)
 
-    async def settle_if_paid(order):
-        """Ask ZPay about a pending order; settle it if paid. Fail-soft: gateway
-        trouble leaves it pending so the browser simply polls again."""
+    async def ask_zpay(order) -> tuple:
+        """Ask ZPay about a pending order; settle it if paid. (outcome, reason), as in the payment trail. Fail-soft:
+        gateway trouble leaves it pending."""
         reference = order["reference"]
-        log = lambda outcome, reason=None, **details: payment_log.record("check", outcome, reference, reason, **details)
+
+        def log(outcome, reason=None, **details):
+            payment_log.record("check", outcome, reference, reason, **details)
+            return outcome, reason
+
         try:
             status = await gateway.query(reference)
         except PaymentError as error:
-            log("failed", error.reason)
-            return False
+            return log("failed", error.reason)
         # Same bar as the notify path: our order, our amount, a provider trade number.
         if status.foreign:
-            log("rejected", "other_merchant", trade_no=status.trade_no)
-        elif not status.paid:
-            log("pending", "unpaid")
-        elif status.reference != reference:
-            log("rejected", "reference_mismatch", trade_no=status.trade_no, reply_ref=status.reference)
-        elif status.cents != order["amount_cents"]:
-            log("rejected", "amount_mismatch", trade_no=status.trade_no,
-                paid=money_text(status.cents) if status.cents is not None else None,
-                expected=money_text(order["amount_cents"]))
-        elif not status.trade_no:
-            log("rejected", "no_trade_no")
-        else:
-            try:
-                live_order(reference)[1](status.trade_no)
-            except HTTPException:
-                log("rejected", "trade_conflict", trade_no=status.trade_no)
-                raise
-            log("accepted", trade_no=status.trade_no)
-            return True
-        return False
+            return log("rejected", "other_merchant", trade_no=status.trade_no)
+        if not status.paid:
+            return log("pending", "unpaid")
+        if status.reference != reference:
+            return log("rejected", "reference_mismatch", trade_no=status.trade_no, reply_ref=status.reference)
+        if status.cents != order["amount_cents"]:
+            return log("rejected", "amount_mismatch", trade_no=status.trade_no,
+                       paid=money_text(status.cents) if status.cents is not None else None,
+                       expected=money_text(order["amount_cents"]))
+        if not status.trade_no:
+            return log("rejected", "no_trade_no")
+        try:
+            live_order(reference)[1](status.trade_no)
+        except HTTPException:
+            log("rejected", "trade_conflict", trade_no=status.trade_no)
+            raise
+        return log("accepted", trade_no=status.trade_no)
+
+    async def settle_if_paid(order) -> bool:
+        """For the buyer's browser, which simply asks again."""
+        return (await ask_zpay(order))[0] == "accepted"
+
+    async def check_order(reference) -> tuple:
+        """For customer service: (outcome, reason) for one of our orders, or (None, None). One already paid is not asked about again."""
+        order, _ = live_order(reference)
+        if not order:
+            return None, None
+        if order["status"] == "paid":
+            return "accepted", "already_paid"
+        try:
+            return await ask_zpay(order)
+        except HTTPException:
+            return "rejected", "trade_conflict"
 
     chat_site = companion_talks.Site(db=db, catalog=catalog, model=companion_model, app_mode=settings.app_mode, gateway=gateway,
                                      settle_if_paid=settle_if_paid, limit=limit, support_qr=settings.support_qr_path is not None)
@@ -781,7 +797,7 @@ def create_app(settings: Settings | None = None):
     subscription_web.register(application, settings=settings, db=db, catalog=catalog, gateway=gateway, limit=limit, check_csrf=check_csrf, settle_if_paid=settle_if_paid, shown_variant=shown_variant)
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
-                       check_origin=check_origin, chat_site=chat_site)
+                       check_origin=check_origin, chat_site=chat_site, check_order=check_order)
 
     @application.get("/payment/done", include_in_schema=False)
     def payment_done():

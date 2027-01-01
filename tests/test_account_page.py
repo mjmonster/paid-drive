@@ -253,6 +253,28 @@ class UsersTabTests(AdminHarness):
         self.assertIn('data-us="free"', got["after"])
         self.assertEqual((got["once"], got["sent"]), (0, ["email"]))
 
+    GIVE = """const id = data.found.users[0].id; await b.click('us', {us: 'give', id}); const form = b.find('#usList').innerHTML;
+      const send = async (plan, reason) => { const f = {elements: {plan_id: {value: plan}, reason: {value: reason}}}; await b.fire(document, 'submit', {target: {closest: s => s === '#usGive' ? f : null}}); };
+      const sent = () => calls.filter(c => c[1].endsWith('/given')).map(c => c[2]);"""
+    PLANS = {"GET /api/subscriptions": {"creators": [{"id": "alpha", "name": "阿尔法"}], "plans": [{"id": "p1", "name": "<甲>", "creator_id": "alpha", "days": 30, "on_sale": True}, {"id": "p2", "name": "乙", "creator_id": None, "days": 7, "on_sale": False}]}}
+
+    def test_opening_a_plan_for_someone_asks_which_and_why(self):
+        got = self.tab(self.GIVE + "await send('p2', ' 活动赠送 '); return {form, id, sent: sent(), said, after: b.find('#usList').innerHTML};", **self.PLANS, **{"POST /api/subscriptions/given": {}})
+        for words in ("小明", "&lt;甲&gt;", "阿尔法", "30 天", "全部UP主", "未上架", "核实支付"):
+            self.assertIn(words, got["form"])
+        only, = got["sent"]
+        self.assertRegex(only.pop("id"), r"^[0-9a-f]{32}$")
+        self.assertEqual(only, {"user_id": got["id"], "plan_id": "p2", "reason": "活动赠送"})
+        self.assertIn("已开通", got["said"][-1])
+        self.assertNotIn('id="usGive"', got["after"])
+
+    def test_trying_again_after_a_lost_answer_cannot_open_it_twice(self):
+        got = self.tab(self.GIVE + "data.replies['POST /api/subscriptions/given'] = null; const broken = structuredClone; globalThis.structuredClone = x => { if (x === null) throw new Error('断网'); return broken(x); };"
+                       "await send('p1', '补开'); await send('p1', '补开'); globalThis.structuredClone = broken; return {ids: sent().map(x => x.id), said, form: b.find('#usList').innerHTML};", **self.PLANS)
+        self.assertEqual(len(got["ids"]), 2)
+        self.assertEqual(got["ids"][0], got["ids"][1])
+        self.assertIn('id="usGive"', got["form"])
+
     def test_an_invitation_shows_its_link(self):
         got = self.tab("b.find('#usCreator').value = 'alpha'; await b.click('us', {us: 'invite'}); return {sent: calls.at(-1), shown: b.find('#usUploaders').innerHTML};",
                        **{"POST /api/accounts/invites": {**self.ok(self.call("GET")), "url": "http://testserver/account#invite=abc", "days": 7}})
