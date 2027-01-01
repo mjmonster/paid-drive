@@ -81,6 +81,28 @@ class ButtonsTests(unittest.TestCase):
         self.assertEqual(widths, [[False, "0px"], [True, "30px"], [False, "0px"]])
 
 
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class UnreadTests(unittest.TestCase):
+    def test_the_number_is_shown_up_to_99(self):
+        self.assertEqual(view("return [0, 1, 99, 100, 2500].map(V.unread);"), ["", "1", "99", "99+", "99+"])
+
+    def test_only_the_chat_button_carries_it(self):
+        self.assertEqual(view("return V.nav();").split("s-unread")[0].count('data-tab="chat"'), 1)
+        self.assertEqual(view("return V.nav();").count("s-unread"), 1)
+
+    def test_the_button_shows_and_says_what_the_server_counted(self):
+        for count, shown in ((0, ["", True, "聊天"]), (128, ["99+", False, "聊天，128 条未读消息"])):
+            with self.subTest(count=count):
+                self.assertEqual(run("""
+                  globalThis.innerWidth = 390; globalThis.IntersectionObserver = class { observe() {} };
+                  let said = ''; b.find('#sChatTab').setAttribute = (name, value) => { said = value; };
+                  location.pathname = '/chat';
+                  b.serve({'GET /api/social': {csrf_token: 'c', words: data.words, demo: true, unread: data.count}, 'GET /api/social/uploaders': {subscribed: [], more: []}});
+                  await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social'].map(name => `${data.dir}/${name}.js`));
+                  return [b.find('#sUnread').textContent, b.find('#sUnread').hidden, said];
+                """, words=WORDS, count=count, dir=str(STATIC)), shown)
+
+
 class OutsideStatisticsTests(unittest.TestCase):
     def test_the_new_front_page_keeps_the_outside_statistics_of_the_old_one(self):
         old, new = ((STATIC / name).read_text("utf-8") for name in ("index.html", "social.html"))

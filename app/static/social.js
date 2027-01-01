@@ -91,6 +91,13 @@
     }
   }
 
+  /** The red number on the chat button. */
+  function unread(count) {
+    const shown = V.unread(count);
+    $('sUnread').textContent = shown; $('sUnread').hidden = !shown;
+    $('sChatTab').setAttribute('aria-label', V.w('tab_chat') + (shown ? '，' + V.w('unread', {数量: count}) : ''));
+  }
+
   // ---- statistics (app/social_stats.py): sent and forgotten, never in the way of the page ------
   const report = (path, body) => { fetch('/api/social' + path, {method: 'POST', keepalive: true, headers: {'X-CSRF-Token': s.csrf, 'Content-Type': 'application/json'}, body: JSON.stringify(body)}).catch(() => {}); };
   const note = (step, where) => report('/seen', {step, ...where, ...arrival});
@@ -260,14 +267,16 @@
   addEventListener('resize', () => { if (s.posts.size && fitting() !== s.columns) relay(); if ($('post').open) rest(); });
 
   async function start() {
+    let state;
     try {
-      const state = await api('/social');
+      state = await api('/social');
       Object.assign(s, {csrf: state.csrf_token, demo: state.demo});
       V.words(state.words);
     } catch { await nap(1500); location.reload(); return; }
     document.title = V.w('product');
     $('brand').innerHTML = V.brand();
     if (!$('tabs').children.length) $('tabs').innerHTML = V.nav();
+    unread(state.unread);
     tellStay = VISITS.stay(seconds => report('/stay', {slug: here.slug, seconds}));
     relay();
     new IntersectionObserver(seen => { if (seen[0].isIntersecting && s.page === 'posts' && s.posts.size) more(); }, {rootMargin: '900px'}).observe($('feedEnd'));

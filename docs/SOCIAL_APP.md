@@ -39,4 +39,4 @@ The server sends each picture's size and main colour first, so nothing moves whi
 
 ## Not in it yet
 
-- One-to-one chat. The chat button opens the AI chat, and is not shown for an uploader without one.
+- One-to-one chat. The chat button opens the AI chat, and is not shown for an uploader without one. The red number on 聊天 (up to 99+) is ready and stays hidden until then: the chat gives its count to `social_web.register(unread=…)` and calls `unread()` in `social.js` when it changes.

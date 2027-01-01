@@ -50,6 +50,10 @@ class SwitchTests(SocialHarness):
         self.stage("off")
         self.assertEqual(self.app_state(friend).status_code, 404)
 
+    def test_nothing_is_unread_while_there_is_no_chat_between_people(self):
+        self.stage("on")
+        self.assertEqual(self.app_state().json()["unread"], 0)
+
     def test_a_new_preview_link_ends_the_old_one(self):
         friend = self.other_client()
         friend.get(self.stage("preview")["preview"])

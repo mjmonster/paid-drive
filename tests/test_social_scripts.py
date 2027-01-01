@@ -100,6 +100,13 @@ class ViewTests(unittest.TestCase):
         sub = {"name": "x", "days_left": 6, "expires_at": 1798200000, "features": [], "daily_replies": 0, "creator": her}
         self.assertNotIn("lazy", run("return V.me(data.mine);", mine={"user": {"username": "a", "nickname": "b", "email": None}, "pages": [], "subscriptions": [sub]}))
 
+    def test_the_chat_page_is_a_plain_list_of_faces_without_big_pictures(self):
+        her = {**HER, "avatar": "face", "signature": "晚点见", "background": "/page-media/bg", "chat": "/c/peach/chat"}
+        shown = run("return V.uploaders({subscribed: [data.her], more: [data.her]});", her=her)
+        self.assertNotIn("/page-media/bg", shown)
+        self.assertEqual(shown.count('class="s-row"'), 2)
+        self.assertEqual(shown.count('href="/c/peach/chat"'), 1)   # only who they subscribe to has the chat button here
+
     def test_the_other_uploaders_are_folded_away_only_for_who_subscribes_to_someone(self):
         her = {**HER, "signature": "", "background": None, "chat": None}
         shown = run("return [V.uploaders({subscribed: [], more: [data.her]}), V.uploaders({subscribed: [data.her], more: [data.her]})];", her=her)
@@ -124,6 +131,6 @@ class ViewTests(unittest.TestCase):
         import re
         for name in ("social_view.js", "social.js", "social.html"):
             source = re.sub(r"/\*.*?\*/|<!--.*?-->|(?<!:)//[^\n]*", "", (ROOT / "app/static" / name).read_text("utf-8"), flags=re.S)
-            blanks = re.sub(r"\b(?:人数|天数|套餐|价格|用户名|日期)\b", "", source)
+            blanks = re.sub(r"\b(?:人数|天数|套餐|价格|用户名|日期|数量)\b", "", source)
             with self.subTest(name=name):
                 self.assertEqual(re.findall(r"[\u4e00-\u9fff]+", blanks), [])

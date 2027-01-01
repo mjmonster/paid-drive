@@ -41,7 +41,9 @@ window.PDSocialView = (() => {
 
   /** All three closed; social.js opens one. They are drawn once, so that they can move from one state to the other. */
   const nav = () => [['posts', '/', t('tab_posts')], ['chat', '/chat', t('tab_chat')], ['me', '/me', t('tab_me')]]
-    .map(([name, path, label]) => to(path, 's-tab', `${ic(name)}<span>${label}</span>`, `data-tab="${name}" aria-label="${label}"`)).join('');
+    .map(([name, path, label]) => to(path, 's-tab', `${ic(name)}${name === 'chat' ? '<b class="s-unread" id="sUnread" aria-hidden="true" hidden></b>' : ''}<span>${label}</span>`, `data-tab="${name}" aria-label="${label}"${name === 'chat' ? ' id="sChatTab"' : ''}`)).join('');
+  /** What the red number says; nothing when everything is read. */
+  const unread = count => count > 99 ? '99+' : count > 0 ? String(count) : '';
   const brand = () => `<span class="s-logo" aria-hidden="true"></span><strong>${t('product')}</strong>`;
 
   // ---- 动态 -----------------------------------------------------------------------------
@@ -86,14 +88,12 @@ window.PDSocialView = (() => {
   }
 
   // ---- 聊天 -----------------------------------------------------------------------------
-  const bigCard = (her, n) => `<li class="s-her">${to(uploaderPath(her.slug), 's-her-scene', scene(her, 'thumb', 's-scene', soon(n)), `aria-label="${esc(her.name)}" tabindex="-1"`)}
-    <div class="s-her-bar">${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-m', soon(n))}<span><b>${esc(her.name)}</b><small>${esc(her.signature || '')}</small></span>`)}${her.chat ? `<a class="s-round s-dark" href="${esc(her.chat)}" aria-label="${t('her_chat')} ${esc(her.name)}">${ic('chat')}</a>` : ''}</div></li>`;
-  const smallCard = her => `<li>${to(uploaderPath(her.slug), 's-other', `${scene(her, 'thumb', 's-other-scene')}${face(her, 's-face-o')}<b>${esc(her.name)}</b>`)}</li>`;
+  const row = (her, n, chats) => `<li class="s-row">${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-m', soon(n))}<span><b>${esc(her.name)}</b>${chats && her.signature ? `<small>${esc(her.signature)}</small>` : ''}</span>`)}${chats && her.chat ? `<a class="s-round s-dark" href="${esc(her.chat)}" aria-label="${t('her_chat')} ${esc(her.name)}">${ic('chat')}</a>` : ''}</li>`;
   function uploaders({subscribed, more}, open = !subscribed.length) {
     return `<header class="s-head"><h1>${t('chat_title')}</h1>${subscribed.length ? `<span>${t('subscribed_count', {人数: subscribed.length})}</span>` : ''}</header>
-      ${subscribed.length ? `<ul class="s-hers">${subscribed.map(bigCard).join('')}</ul>` : `<p class="s-empty">${t('no_subscribed')}</p>`}
+      ${subscribed.length ? `<ul class="s-rows">${subscribed.map((her, n) => row(her, n, true)).join('')}</ul>` : `<p class="s-empty">${t('no_subscribed')}</p>`}
       ${more.length ? `<h2 class="s-fold"><button type="button" data-do="fold" aria-expanded="${open}"><span class="s-faces">${more.slice(0, 3).map(her => face(her, 's-face-s', '')).join('')}</span><span>${t('more_uploaders')}</span>${ic('down')}</button></h2>
-      <ul class="s-others" id="sOthers"${open ? '' : ' hidden'}>${more.map(smallCard).join('')}</ul>` : ''}`;
+      <ul class="s-rows" id="sOthers"${open ? '' : ' hidden'}>${more.map(her => row(her, 9)).join('')}</ul>` : ''}`;
   }
 
   // ---- an uploader's page ------------------------------------------------------------------
@@ -147,5 +147,5 @@ window.PDSocialView = (() => {
   const failed = () => `<button class="s-failed" type="button" data-do="again">${t('failed')}</button>`;
   const empty = () => `<p class="s-empty">${t('no_posts')}</p>`;
 
-  return {words: given => { texts = given; }, w, nav, brand, columns, card, viewer, moreLabel, settle, uploaders, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
+  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
 })();
