@@ -4,9 +4,12 @@ A prompt can be argued with and a provider's filter varies, so these run before 
 on every path (chat, another reply, opening, greeting). They are word lists: a floor for the
 prototype, not enough for a launch.
 """
-from datetime import date
+from datetime import datetime
 import html
 import re
+
+from .access import now
+from .stats import CHINA
 
 CRISIS = re.compile(r"不想活|自杀|轻生|自残|割腕|结束(?:我的|自己的)?生命|想死(?!你|妳|他|她|我了)"
                     r"|活着(?:好|太|真|很|也|都|就是)*(?:累|没(?:什么)?(?:意思|意义|劲)|是种?折磨)|(?:我|自己)[^。！？\n]{0,6}(?:消失|不在)了?[^。！？\n]{0,4}没(?:有)?人(?:在意|在乎|会?发现|难过)"
@@ -103,6 +106,12 @@ def _asked(earlier) -> str:
     return "\n".join(hers)
 
 
+def _may_be_under_18(born) -> bool:
+    """Born 18 years ago counts: the birthday may be still to come. 「10后」 counts from its first year, the oldest they
+    can be, so 「00后」, mostly adults, is let through. Years turn at midnight in Beijing."""
+    return born >= datetime.fromtimestamp(now(), CHINA).year - 18
+
+
 def _young_answer(text, earlier) -> bool:
     lines, text = _asked(earlier).splitlines(), text.strip()
     asks = lambda question: any(question.search(line) for line in lines)
@@ -113,7 +122,7 @@ def _young_answer(text, earlier) -> bool:
     if not (asks(ASKS_AGE) or asks(ASKS_ADULT)):
         return False
     born = BORN.search(text)
-    return bool(YOUNG.search(text)) or bool(born and 2000 + int(born[1]) > date.today().year - 18)
+    return bool(YOUNG.search(text)) or bool(born and _may_be_under_18(2000 + int(born[1])))
 
 
 def before(text, name, underage=False, earlier=()) -> tuple | None:
