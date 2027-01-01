@@ -145,7 +145,7 @@ class MessageTests(ChatHarness):
         phone = self.joined()
         shown = self.ok(self.window(phone))
         self.assertEqual((shown["other"]["slug"], shown["me"]["username"], shown["longest"]), ("alpha-collection", "小糖", 500))
-        self.assertEqual(set(shown), {"other", "me", "longest", "messages", "more", "revision"})
+        self.assertEqual(set(shown), {"other", "me", "longest", "messages", "more", "revision", "read_to"})
 
 
 class LimitTests(ChatHarness):
@@ -334,6 +334,112 @@ class NewsTests(InboxHarness):
         self.ok(self.write(self.fan, "还能写"))
 
 
+class UnreadTests(InboxHarness):
+    def setUp(self):
+        super().setUp()
+        self.fan, self.her = self.joined(), self.invited()
+        self.ok(self.subscribe(self.fan, self.plan()))
+        self.ok(self.write(self.fan, "在吗"))
+        self.conversation = self.rows_of(self.her)[0]["id"]
+
+    def says(self, *texts):
+        return [self.ok(self.answer(self.her, self.conversation, text))["id"] for text in texts]
+
+    def has_read(self, phone, to, path="to/alpha-collection"):
+        return phone.web.post(f"/api/direct/{path}/read", json={"to": to}, headers={"X-CSRF-Token": phone.state()["csrf_token"], "Origin": self.settings.app_url})
+
+    def count(self, phone=None):
+        """The red number, which every place has to agree on."""
+        web = (phone or self.fan).web
+        asked = self.ok(web.get("/api/direct/unread"))
+        rows = self.ok(web.get("/api/social/uploaders"))
+        totals = {asked["unread"], self.ok(web.get("/api/social"))["unread"], sum(u["unread"] for group in rows.values() for u in group), sum(t["unread"] for t in asked["by"].values())}
+        self.assertEqual(len(totals), 1, totals)
+        return totals.pop()
+
+    def test_what_she_wrote_is_unread_until_it_was_seen_on_any_phone(self):
+        self.assertEqual(self.count(), 0)          # one's own message is never unread
+        *_, last = self.says("一", "二")
+        other = self.phone()
+        self.ok(other.login("小糖"))
+        self.assertEqual((self.count(), self.count(other)), (2, 2))
+        self.assertEqual(self.ok(self.has_read(self.fan, last))["unread"], 0)
+        self.assertEqual((self.count(), self.count(other)), (0, 0))
+
+    def test_opening_or_asking_alone_reads_nothing(self):
+        self.says("一")
+        self.ok(self.window(self.fan))
+        self.ok(self.window(self.fan, after=0))
+        self.assertEqual(self.count(), 1)
+
+    def test_the_bookmark_only_moves_forward_and_never_past_what_is_there(self):
+        first, second = self.says("一", "二")
+        self.ok(self.has_read(self.fan, second))
+        self.ok(self.has_read(self.fan, first))    # an old request that arrives late
+        self.assertEqual(self.count(), 0)
+        self.ok(self.has_read(self.fan, 10**9))
+        self.assertEqual(self.ok(self.window(self.fan))["read_to"], second)
+        self.says("三")
+        self.assertEqual(self.count(), 1)
+
+    def test_removed_messages_do_not_count(self):
+        first, _ = self.says("一", "二")
+        from app import direct_messages
+        with self.app.state.db.transaction() as con:
+            direct_messages.remove(con, first, "owner")
+        self.assertEqual(self.count(), 1)
+
+    def test_the_list_shows_the_last_message_and_before_it_her_signature(self):
+        rows = lambda: {u["slug"]: (u["last"], u["unread"]) for group in self.ok(self.fan.web.get("/api/social/uploaders")).values() for u in group}
+        self.says("晚点见")
+        self.assertEqual(rows(), {"alpha-collection": ("晚点见", 1), "beta-collection": (None, 0)})
+
+    def test_who_wrote_stays_on_top_after_the_subscription_ended_until_it_is_read(self):
+        last, = self.says("还在吗")
+        self.days = 31
+        self.ok(self.fan.login("小糖"))
+        self.assertEqual(self.slugs(self.fan.web)["subscribed"], ["alpha-collection"])
+        self.ok(self.has_read(self.fan, last))
+        self.assertEqual(self.slugs(self.fan.web)["subscribed"], [])
+
+    def test_only_the_two_sides_move_their_own_bookmark(self):
+        stranger = self.joined("stranger")
+        desk = self.conversation
+        self.assertEqual([self.has_read(who, 1, desk).status_code for who in (stranger, self.fan, self.phone())], [404, 404, 401])
+        last, = self.says("一")
+        self.ok(self.has_read(self.her, last, desk))
+        self.assertEqual(self.count(), 1)          # her reading is not the fan's
+
+    def test_her_inbox_counts_what_she_has_not_seen(self):
+        self.ok(self.write(self.fan, "还在吗"))
+        unread = lambda: self.rows_of(self.her)[0]["unread"]
+        self.assertEqual(unread(), 2)
+        last = self.ok(self.desk_window(self.her, self.conversation))["messages"][-1]["id"]
+        self.ok(self.has_read(self.her, last, self.conversation))
+        self.assertEqual(unread(), 0)
+        self.assertIsNotNone(self.rows_of(self.her)[0]["waiting_since"])   # seen is not answered
+
+    def test_who_has_no_conversation_has_nothing_to_ask_about_and_a_closed_chat_counts_nothing(self):
+        other = self.phone()
+        self.ok(other.register("路人"))
+        state = lambda phone: {key: self.ok(phone.web.get("/api/social"))[key] for key in ("unread", "asks")}
+        self.assertEqual((state(other), state(self.phone())), ({"unread": 0, "asks": False},) * 2)
+        self.says("一")
+        self.assertEqual(state(self.fan), {"unread": 1, "asks": True})
+        self.assertEqual(self.phone().web.get("/api/direct/unread").status_code, 401)
+        self.ok(self.desk("PUT", "/stage", {"stage": "off"}))
+        self.assertEqual(state(self.fan), {"unread": 0, "asks": False})
+
+    def test_reading_what_was_read_writes_nothing(self):
+        last, = self.says("一")
+        self.ok(self.has_read(self.fan, last))
+        from unittest.mock import patch
+        token = self.fan.state()["csrf_token"]
+        with patch.object(type(self.app.state.db), "transaction", side_effect=AssertionError("wrote")):
+            self.ok(self.fan.web.post("/api/direct/to/alpha-collection/read", json={"to": last}, headers={"X-CSRF-Token": token, "Origin": self.settings.app_url}))
+            self.ok(self.fan.web.get("/api/direct/unread"))
+
+
 class InboxTests(InboxHarness):
     def test_who_waits_longest_is_on_top_and_answered_ones_come_last(self):
         her, fans = self.invited(), [self.joined(name) for name in ("first", "second", "third")]
@@ -435,13 +541,14 @@ class WindowTests(unittest.TestCase):
         for (;;) { const [next] = timers.filter(x => x.at <= end).sort((one, two) => one.at - two.at); if (!next) break; clearTimeout(next); clock = next.at; next.fn(); await b.settle(); }
         clock = end; };
       const see = async state => { document.visibilityState = state; await b.fire(document, 'visibilitychange'); };
-      const usual = globalThis.fetch, sent = [], saved = new Map(), asked = []; let news = [], revision = 0, down = false;
+      const usual = globalThis.fetch, sent = [], saved = new Map(), asked = [], read = []; let news = [], revision = 0, down = false;
       globalThis.fetch = async (path, options = {}) => {
         if (!path.includes('/direct/to/')) return usual(path, options);
         const reply = (status, body) => ({ok: status === 200, status, json: async () => structuredClone(body)});
         if (data.closed) return reply(data.closed, {detail: 'x'});
         if (path.includes('after=')) { const after = Number(path.split('after=')[1]); asked.push([(clock - 1798200000000) / 1000, after]); if (down) throw new TypeError('network'); return reply(200, {messages: news.filter(m => m.id > after), more: false, revision}); }
         if (options.method !== 'POST') return path.includes('before=') ? reply(200, {...data.talk, messages: data.older, more: false}) : reply(200, data.talk);
+        if (path.endsWith('/read')) { read.push(JSON.parse(options.body).to); return down ? reply(502, {}) : reply(200, {unread: 7, by: {}}); }
         const body = JSON.parse(options.body), answer = data.answers.shift() ?? 'save';
         sent.push(body);
         if (Array.isArray(answer)) return reply(answer[0], {detail: answer[1]});
@@ -458,7 +565,7 @@ class WindowTests(unittest.TestCase):
     def open(self, script, messages=(), more=False, older=(), answers=(), closed=None):
         page = {**HER, "signature": "", "background": None, "chat": None, "talk": None, "tags": [], "pictures": [], "locked": 0, "plan": None, "bought": False, "wechat": None, "mine": False}
         return run(self.OPEN + script, words=WORDS, dir=str(STATIC), closed=closed, page=page, older=list(older), answers=list(answers),
-                   talk={"other": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500, "messages": list(messages), "more": more, "revision": 0})
+                   talk={"other": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500, "messages": list(messages), "more": more, "revision": 0, "read_to": 0})
 
     def test_both_faces_stand_beside_what_was_said(self):
         shown = self.open("return shown();", [said(1, "在吗"), said(2, "在的<i>", mine=False)])
@@ -570,6 +677,27 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.open(script % 100, [said(1)]), [100, False])
         self.assertEqual(self.open(script % 690, [said(1)]), [1000, True])
 
+    # ---- what was read -------------------------------------------------------------------------
+    def test_what_is_on_screen_is_told_as_read_once_and_the_number_follows(self):
+        got = self.open("await pass(6); return [read, b.find('#sUnread').textContent];", [said(1, mine=False), said(2, mine=False), said(3)])
+        self.assertEqual(got, [[2], "7"])          # up to her last one; the fan's own needs no reading
+
+    def test_what_arrives_while_the_window_is_open_is_read_too(self):
+        self.assertEqual(self.open("news = [{id: 2, mine: false, text: '新', at: 1798200000}]; await pass(3); return read;", [said(1, mine=False)]), [1, 2])
+
+    def test_nothing_is_read_while_the_page_is_hidden(self):
+        got = self.open("document.visibilityState = 'hidden'; news = [{id: 2, mine: false, text: '新', at: 1798200000}]; await pass(10); const before = [...read]; await see('visible'); return [before, read];", [said(1)])
+        self.assertEqual(got, [[], [2]])
+
+    def test_what_is_below_is_read_only_when_it_was_scrolled_to(self):
+        got = self.open("""const box = b.find('#sSaid'); Object.assign(box, {scrollHeight: 1000, clientHeight: 300, scrollTop: 100}); news = [{id: 2, mine: false, text: '新', at: 1798200000}]; await pass(3);
+          const before = [...read]; box.scrollTop = 700; box.onscroll(); await b.settle(); return [before, read];""", [said(1)])
+        self.assertEqual(got, [[], [2]])
+
+    def test_a_reading_that_was_not_told_is_told_later(self):
+        got = self.open("down = true; news = [{id: 2, mine: false, text: '新', at: 1798200000}]; down = false; await pass(3); return read;", [said(1)])
+        self.assertEqual(got, [2])
+
     def test_older_messages_are_put_before_the_others(self):
         shown = self.open("const before = shown(); await b.click('do', {do: 'talk-older'}); return [before, shown()];", [said(51, "新的")], more=True, older=[said(1, "旧的")])
         self.assertIn(WORDS["talk_older"], shown[0])
@@ -598,6 +726,21 @@ class WindowTests(unittest.TestCase):
         row = view("return V.uploaders({subscribed: [data.her], more: []});", her=her)
         self.assertIn('href="/chat/peach"', row)
         self.assertNotIn("/c/peach/chat", row)
+
+    def test_a_row_shows_the_last_message_and_its_own_number(self):
+        her = {**HER, "signature": "签名<i>", "background": None, "chat": None, "talk": "/chat/peach", "last": None, "unread": 0, "has": True}
+        shown = view("return [data.her, {...data.her, last: '<b>晚点见', unread: 120}].map(her => V.uploaders({subscribed: [her], more: []}));", her=her)
+        self.assertIn("签名&lt;i&gt;", shown[0])
+        self.assertNotIn("s-unread", shown[0])
+        self.assertIn("&lt;b&gt;晚点见", shown[1])
+        self.assertNotIn("签名", shown[1])
+        self.assertIn(">99+</b>", shown[1])
+        self.assertIn(WORDS["unread"].replace("{数量}", "120"), shown[1])
+
+    def test_who_wrote_without_a_subscription_is_not_counted_as_subscribed(self):
+        her = {**HER, "signature": "", "background": None, "chat": None, "talk": "/chat/peach", "last": "在吗", "unread": 1}
+        shown = view("return V.uploaders({subscribed: [{...data.her, has: true}, {...data.her, has: false}], more: []});", her=her)
+        self.assertIn(WORDS["subscribed_count"].replace("{人数}", "1"), shown)
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
@@ -660,6 +803,11 @@ class InboxPageTests(unittest.TestCase):
         got = self.visit("/inbox", "await new Promise(r => r()); globalThis.fast.forEach(fn => fn()); await b.settle();", before="globalThis.fast = []; globalThis.setTimeout = (fn, ms) => { if (ms === 30000) fast.push(fn); return 1; }; globalThis.clearTimeout = () => {};")
         self.assertEqual([path for _, path, _ in got["asked"]], ["/direct/inbox", "/direct/inbox"])
 
+    def test_a_row_of_the_inbox_shows_what_was_not_seen(self):
+        shown = self.draw(self.row(unread=3), self.row(2, unread=0))
+        self.assertEqual(shown.count("s-unread"), 1)
+        self.assertIn(">3</b>", shown)
+
     def test_who_has_no_inbox_is_led_away_and_who_is_not_logged_in_logs_in(self):
         self.assertEqual(self.visit("/inbox", status=403)["went"], ["/me"])
         self.assertEqual(self.visit("/inbox/c1", status=404)["went"][0], "/inbox")
@@ -667,6 +815,48 @@ class InboxPageTests(unittest.TestCase):
 
     def test_the_work_of_uploaders_is_no_visit_in_the_statistics(self):
         self.assertEqual([self.visit(path)["told"] for path in ("/inbox", "/inbox/c1")], [[], []])
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class RedNumberTests(unittest.TestCase):
+    """The number on 「聊天」 while someone is anywhere in the app."""
+    def visit(self, script, path="/", asks=True, unread=1):
+        her = {**HER, "signature": "签名", "background": None, "chat": None, "talk": "/chat/peach", "last": "旧的", "unread": 0, "has": True}
+        return run("""
+          globalThis.innerWidth = 390; globalThis.IntersectionObserver = class { observe() {} };
+          b.find('#sTrack').parentElement = {clientWidth: 366}; b.find('#tabs').children = [];
+          let clock = 1798200000000; const timers = []; Date.now = () => clock;
+          globalThis.setTimeout = (fn, ms) => { const timer = {at: clock + ms, fn}; timers.push(timer); return timer; };
+          globalThis.clearTimeout = timer => { const at = timers.indexOf(timer); if (at >= 0) timers.splice(at, 1); };
+          const pass = async seconds => { const end = clock + seconds * 1000; for (;;) { const [next] = timers.filter(x => x.at <= end).sort((one, two) => one.at - two.at); if (!next) break; clearTimeout(next); clock = next.at; next.fn(); await b.settle(); } clock = end; };
+          const go = async path => { location.pathname = path; for (const fn of listeners.popstate) fn(); await b.settle(); };
+          location.pathname = data.path;
+          const replies = {'GET /api/social': {csrf_token: 'c', words: data.words, demo: true, unread: data.unread, asks: data.asks}, 'POST /api/social/seen': {}, 'POST /api/social/stay': {}, 'GET /api/social/posts': {posts: [], next: null},
+            'GET /api/social/me': {user: null, subscriptions: [], pages: [], inbox: null}, 'GET /api/social/uploaders': {subscribed: [data.her], more: []}, 'GET /api/direct/unread': {unread: 0, by: {peach: {last: '旧的', unread: 0}}}};
+          b.serve(replies);
+          await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
+          const number = () => b.find('#sUnread').hidden ? '' : b.find('#sUnread').textContent, asked = () => b.calls.filter(c => c.key === 'GET /api/direct/unread').length;
+          const says = (unread, last) => { replies['GET /api/direct/unread'] = {unread, by: {peach: {last, unread}}}; };
+        """ + script, words=WORDS, dir=str(STATIC), path=path, asks=asks, unread=unread, her=her)
+
+    def test_it_changes_by_itself_on_the_main_pages(self):
+        for path in ("/", "/me", "/chat"):
+            with self.subTest(path=path):
+                self.assertEqual(self.visit("says(3, '新的'); await pass(30); return number();", path), "3")
+
+    def test_the_list_follows_the_number(self):
+        shown = self.visit("says(2, '晚点<b>见'); await pass(30); return b.find('#chat').innerHTML;", "/chat")
+        self.assertIn("晚点&lt;b&gt;见", shown)
+        self.assertIn(">2</b>", shown)
+
+    def test_opening_the_list_brings_the_number_up_to_date(self):
+        self.assertEqual(self.visit("return number();", "/chat", unread=5), "")
+
+    def test_moving_between_the_pages_does_not_put_the_question_off(self):
+        self.assertEqual(self.visit("for (const path of ['/me', '/', '/me', '/']) { await pass(20); await go(path); } return asked();"), 2)
+
+    def test_who_has_no_conversation_asks_nothing(self):
+        self.assertEqual(self.visit("await pass(300); return asked();", asks=False), 0)
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")

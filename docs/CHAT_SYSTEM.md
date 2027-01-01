@@ -1,6 +1,6 @@
 # One-to-one chat: design
 
-Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 3 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
+Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 4 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
 
 Everything here is **decided**. The phone number (section 12) and opening to customers need the owner's go-ahead first.
 
@@ -324,20 +324,11 @@ Fans and uploaders share the code for reading and sending. What differs is which
 | `GET /api/direct/inbox` | The conversations of the pages this account looks after, who waits longest first | 2, built |
 | `GET` and `POST /api/direct/{conversation}/messages` | The uploader's side of one conversation | 2, built |
 | `?after=501` and `revision` on both reads | What is new since the bookmark | 3, built |
-| `POST …/read`, `GET /api/direct/unread` | Moves the bookmark; the red number | 4 |
+| `POST …/read`, `GET /api/direct/unread` | Moves the bookmark of one side; the red number | 4, built |
 
 A fan names the uploader, never a conversation. The server finds the conversation of whoever is logged in, so there is no number to guess.
 
-**Connecting the red number.** The app has prepared the places:
-
-| Place | What is there | What the chat adds |
-|---|---|---|
-| `social_web.register(..., unread=...)` in `app/social_web.py` | A function that always answers 0. `GET /api/social` returns it as `unread` when the app opens | The real total, from `app/direct_messages.py`. `app/main.py` passes it in, so the app's pages need not know the chat's tables (Dependency Inversion) |
-| `unread(count)` in `app/static/social.js` | Draws the number, once, when the app opens | A call each time the total changes. The function is private to that file, so a separate chat script needs a small way in, for example an event (Observer) |
-| `unread` in `app/social_words.py` | The editable text for screen readers | Nothing |
-| The uploader list (`app/social_uploaders.py`, `app/static/social_view.js`) | The signature, and no number per uploader | The last message and the number for each row |
-
-Asking again for the total needs its own small route. `GET /api/social` also returns all the app's texts, which is too much to send every 30 seconds.
+**The red number (built).** `talks` in `app/direct_web.py` gives a fan's conversations with their last message and number. The list and the button both use it, so the button is always the sum of the rows. The app's pages get it handed in by `app/main.py` and do not know the chat's tables (Dependency Inversion). The phone asks `GET /api/direct/unread`, a small route of its own, because `GET /api/social` also returns all the app's texts.
 
 **The two chat buttons (built).** For whoever may chat with a person, the bubble opens that conversation (`talk` in `app/social_uploaders.py`), and the uploader's page has a second button, 「AI 聊天」. For everyone else the bubble opens the AI chat, as before.
 
@@ -368,7 +359,7 @@ After that, in this order: email about unread messages, uploader pictures, voice
 - A request without an answer is given up after 15 seconds, so that one lost request never holds up the next message.
 - Who is reading older messages stays where they are and sees 「有新消息」.
 
-The red number still does not move: that is step 4.
+**What step 4 adds:** the red number on 「聊天」, a number and the last message for each uploader, and a number on each row of the inbox. A message counts as read when it was on screen: the window open, the page not hidden, and scrolled to the end. In the inbox one bookmark serves everyone who answers on that page, and "seen" is not "answered": the fan goes on waiting.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

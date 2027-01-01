@@ -67,7 +67,25 @@
       throw error;
     }
   }
-  const talk = () => s.talk ||= window.PDTalk({api: inWindow, draw, find: $, view: V, poll: poll()});
+  const talk = () => s.talk ||= window.PDTalk({api: inWindow, draw, find: $, view: V, poll: poll(), told: got => { if ('unread' in got) counted(got); }});
+
+  // ---- the red number: brought up to date every half minute while one of the main pages is open -------------
+  const OFTEN = 30000;
+  function counted(got) { Object.assign(s, {counted: Date.now(), asks: true}); unread(got.unread); }
+  async function recount() {
+    const got = await api('/direct/unread');
+    counted(got);
+    if (s.page !== 'chat' || !s.list) return undefined;
+    if (s.list.more.some(her => got.by[her.slug]?.unread)) return PAGES.chat();     // someone wrote who is not on top yet
+    for (const her of s.list.subscribed) Object.assign(her, got.by[her.slug]);
+    draw('chat', V.uploaders(s.list, s.fold));
+    return undefined;
+  }
+  function keepCounting() {
+    if (!s.asks) return;
+    poll().watch(recount, () => OFTEN);
+    if (Date.now() - s.counted >= OFTEN) poll().now();       // going from page to page does not put it off
+  }
   const APART = ['uploader', 'talk', 'inbox'];   // pages with a way back instead of the three buttons
   const enc = encodeURIComponent;
   const inbox = () => draw('inbox', V.inbox(s.inbox, s.inbox.now));
@@ -89,7 +107,11 @@
   }
   const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: (id, desk) => talk().open(desk ? `/direct/${enc(id)}/messages` : '/direct/to/' + enc(id)),
     async inbox() { s.inbox = await api('/direct/inbox'); inbox(); poll().watch(freshInbox, () => INBOX); },
-    async chat() { s.list = await api('/social/uploaders'); draw('chat', V.uploaders(s.list, s.fold)); },
+    async chat() {
+      s.list = await api('/social/uploaders');
+      draw('chat', V.uploaders(s.list, s.fold));
+      if (s.asks) counted({unread: [...s.list.subscribed, ...s.list.more].reduce((sum, her) => sum + (her.unread || 0), 0)});
+    },
     async me() {
       s.me = await api('/social/me');
       if (!s.me.user && !s.posts.size) await more();
@@ -106,7 +128,7 @@
     $('tabs').hidden = APART.includes(name);
     if (!APART.includes(name)) light(name);
     if (!again) scrollTo(0, name === 'posts' ? s.scroll.posts || 0 : 0);
-    try { await PAGES[name](...given); s.opening = false; return s.page === name; } catch (error) {
+    try { await PAGES[name](...given); s.opening = false; if (s.page === name && !APART.includes(name)) keepCounting(); if (name === 'talk' && !given[1]) s.asks = true; return s.page === name; } catch (error) {
       s.opening = false;
       const away = instead(name, error.status, given);
       if (away) return away();
@@ -316,7 +338,7 @@
     let state;
     try {
       state = await api('/social');
-      Object.assign(s, {csrf: state.csrf_token, demo: state.demo});
+      Object.assign(s, {csrf: state.csrf_token, demo: state.demo, asks: state.asks, counted: Date.now()});
       V.words(state.words);
     } catch { await nap(1500); location.reload(); return; }
     document.title = V.w('product');

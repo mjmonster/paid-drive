@@ -41,4 +41,4 @@ The server sends each picture's size and main colour first, so nothing moves whi
 
 ## Not in it yet
 
-- Most of the one-to-one chat with a person (`docs/CHAT_SYSTEM.md`): only named test accounts see it, at `/chat/<uploader>`. For everyone else the chat button opens the AI chat, and is not shown for an uploader without one. The red number on 聊天 (up to 99+) is ready and stays hidden until then: the chat gives its count to `social_web.register(unread=…)` and calls `unread()` in `social.js` when it changes.
+- Most of the one-to-one chat with a person (`docs/CHAT_SYSTEM.md`): only named test accounts see it, at `/chat/<uploader>`. For everyone else the chat button opens the AI chat, and is not shown for an uploader without one. The red number on 聊天 stays hidden for who has no such conversation.

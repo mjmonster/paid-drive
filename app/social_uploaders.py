@@ -21,6 +21,7 @@ class Directory:
     mode: str
     feed: Any            # app/social_posts.py
     chat_open: Any       # (con, collection) -> may fans chat with her AI
+    talks: Any           # (con, user_id) -> {uploader: {last, unread}}, the conversations with people
     talk_open: Any       # (con, user_id, creator_id) -> may this account chat with a person there
 
     def _card(self, con, creator, user_id) -> dict:
@@ -32,10 +33,12 @@ class Directory:
                 "chat": f"/c/{creator['slug']}/chat" if self.chat_open(con, self.catalog.get(creator["id"])) else None}
 
     def listing(self, con, sid, user_id) -> dict:
-        groups = {"subscribed": [], "more": []}
+        """Who wrote something unread stays on top, also after the subscription ended: the red number must lead somewhere."""
+        groups, talks = {"subscribed": [], "more": []}, self.talks(con, user_id)
         for creator in creators.public(con, self.mode):
             has = unlocked(con, sid, creator["id"], self.mode).features or subscriptions.active(con, self.mode, user_id, creator["id"])
-            groups["subscribed" if has else "more"].append(self._card(con, creator, user_id))
+            talk = talks.get(creator["id"], {"last": None, "unread": 0})
+            groups["subscribed" if has or talk["unread"] else "more"].append({**self._card(con, creator, user_id), **talk, "has": bool(has)})
         return groups
 
     def _wechat(self, con, collection, held) -> str | None:

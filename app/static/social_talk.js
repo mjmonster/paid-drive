@@ -3,7 +3,7 @@
  * the first try (client_id) and keeps that name for every try, so the server saves it once. ``path``: where the messages of
  * the open conversation are read and written; everything else is the same for both sides. */
 'use strict';
-window.PDTalk = ({api, draw, find, view, poll}) => {
+window.PDTalk = ({api, draw, find, view, poll, told}) => {
   const BUSY = 3000, QUIET = 15000, CALM = 60000;    // how often to ask while something happens, and after a minute without
   const AGAIN = [1000, 3000];                        // the waits before the second and the third try
   const NEAR = 80;                                   // this close to the end counts as reading the newest
@@ -21,9 +21,21 @@ window.PDTalk = ({api, draw, find, view, poll}) => {
   }
   const said = () => draw('sSaid', view.said({...now, unsent: waiting()}));
   const down = () => { box().scrollTop = box().scrollHeight; find('sNew').hidden = true; };
-  const atEnd = () => box().scrollHeight - box().scrollTop - box().clientHeight < NEAR;
+  const atEnd = () => !(box().scrollHeight - box().scrollTop - box().clientHeight >= NEAR);
   const lively = () => { now.active = Date.now(); };
   const pace = () => Date.now() - now.active > CALM ? QUIET : BUSY;
+
+  /** What the other side wrote counts as read when it was really on screen: this page open, not hidden, and scrolled to the
+   *  end. ``told`` gets the answer, which has the red number. When it fails, the next look for news tries again. */
+  async function seen() {
+    const talk = now, last = talk.messages.filter(m => !m.mine).at(-1)?.id || 0;
+    if (!last || last <= talk.read_to || talk.telling || document.visibilityState === 'hidden' || find('talk').hidden || !atEnd()) return;
+    talk.telling = true;
+    try {
+      told(await inTime(api(talk.path.replace(/\/messages$/, '') + '/read', 'POST', {to: last})));
+      talk.read_to = last;
+    } catch { /* later */ } finally { talk.telling = false; }
+  }
 
   async function open(path) {
     const talk = {...await api(path), path};
@@ -31,8 +43,9 @@ window.PDTalk = ({api, draw, find, view, poll}) => {
     now = talk;
     draw('talk', view.talk(talk));
     said(); down(); lively();
-    box().onscroll = () => { if (atEnd()) find('sNew').hidden = true; };
+    box().onscroll = () => { if (atEnd()) { find('sNew').hidden = true; seen(); } };
     poll.watch(news, pace);
+    seen();
   }
   /** Everything after the bookmark. Only these answers move it: a message of one's own may have a higher id than one from
    *  the other side that has not arrived yet, and jumping to it would skip that one. */
@@ -48,6 +61,7 @@ window.PDTalk = ({api, draw, find, view, poll}) => {
       lively(); said();
       if (end) down(); else { box().scrollTop = top; if (!gone) find('sNew').hidden = false; }
     }
+    seen();
     return got.more ? news() : undefined;
   }
   /** Someone types: who was quiet may get an answer soon. */

@@ -36,13 +36,13 @@ class StayForm(BaseModel):
     seconds: int = Field(ge=1, le=60)
 
 
-def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, talk_open, inbox, unread=lambda con, user_id: 0):
+def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, talk_open, talks, inbox):
     """``inbox``: how many fans wait for an answer of this account, None when it answers for nobody.
-    ``unread``: how many messages from uploaders this account has not read (Strategy; 0 until people can chat).
+    ``talks``: this account's conversations with people, {uploader: {last, unread}}.
     Returns (``home(request)``: the new app's page for whoever may open it, else None; ``is_open(con, request)``)."""
 
     feed = Feed(db, catalog, videos, settings.app_mode)
-    directory = Directory(catalog, settings.app_mode, feed, chat_open, talk_open)
+    directory = Directory(catalog, settings.app_mode, feed, chat_open, talks, talk_open)
 
     def is_open(con, request, key="") -> bool:
         stage = words.stage(con)
@@ -67,8 +67,9 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
     def state(request: Request):
         with db.connection() as con:
             opened(con, request)
+            mine = talks(con, request.state.user)
             return {"csrf_token": request.state.csrf, "words": words.load(con), "demo": settings.app_mode == "demo",
-                    "unread": unread(con, request.state.user) if request.state.user else 0}
+                    "unread": sum(talk["unread"] for talk in mine.values()), "asks": bool(mine)}   # asks: whether the number can change
 
     @application.get(BASE + "/posts", include_in_schema=False)
     def posts(request: Request, after: str | None = Query(default=None, max_length=400)):

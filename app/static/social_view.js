@@ -45,6 +45,8 @@ window.PDSocialView = (() => {
     .map(([name, path, label]) => to(path, 's-tab', `${ic(name)}${name === 'chat' ? '<b class="s-unread" id="sUnread" aria-hidden="true" hidden></b>' : ''}<span>${label}</span>`, `data-tab="${name}" aria-label="${label}"${name === 'chat' ? ' id="sChatTab"' : ''}`)).join('');
   /** What the red number says; nothing when everything is read. */
   const unread = count => count > 99 ? '99+' : count > 0 ? String(count) : '';
+  /** The same number on a face or a button of one conversation. */
+  const mark = count => unread(count) ? `<b class="s-unread" aria-hidden="true">${unread(count)}</b>` : '';
   const brand = () => `<span class="s-logo" aria-hidden="true"></span><strong>${t('product')}</strong>`;
 
   // ---- 动态 -----------------------------------------------------------------------------
@@ -90,11 +92,12 @@ window.PDSocialView = (() => {
 
   // ---- 聊天 -----------------------------------------------------------------------------
   /** The person when they may chat with her, else her AI. */
-  const bubble = her => her.talk ? to(her.talk, 's-round s-dark', ic('chat'), `aria-label="${t('her_chat')} ${esc(her.name)}"`)
+  const bubble = her => her.talk ? to(her.talk, 's-round s-dark', ic('chat') + mark(her.unread), `aria-label="${t('her_chat')} ${esc(her.name)}${her.unread ? '，' + t('unread', {数量: her.unread}) : ''}"`)
     : her.chat ? `<a class="s-round s-dark" href="${esc(her.chat)}" aria-label="${t('her_chat')} ${esc(her.name)}">${ic('chat')}</a>` : '';
-  const row = (her, n, chats) => `<li class="s-row">${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-m', soon(n))}<span><b>${esc(her.name)}</b>${chats && her.signature ? `<small>${esc(her.signature)}</small>` : ''}</span>`)}${chats ? bubble(her) : ''}</li>`;
+  const row = (her, n, chats) => `<li class="s-row">${to(uploaderPath(her.slug), 's-person', `${face(her, 's-face-m', soon(n))}<span><b>${esc(her.name)}</b>${chats && (her.last || her.signature) ? `<small>${esc(her.last || her.signature)}</small>` : ''}</span>`)}${chats ? bubble(her) : ''}</li>`;
   function uploaders({subscribed, more}, open = !subscribed.length) {
-    return `<header class="s-head"><h1>${t('chat_title')}</h1>${subscribed.length ? `<span>${t('subscribed_count', {人数: subscribed.length})}</span>` : ''}</header>
+    const paying = subscribed.filter(her => her.has !== false).length;   // who only wrote something unread is on top too
+    return `<header class="s-head"><h1>${t('chat_title')}</h1>${paying ? `<span>${t('subscribed_count', {人数: paying})}</span>` : ''}</header>
       ${subscribed.length ? `<ul class="s-rows">${subscribed.map((her, n) => row(her, n, true)).join('')}</ul>` : `<p class="s-empty">${t('no_subscribed')}</p>`}
       ${more.length ? `<h2 class="s-fold"><button type="button" data-do="fold" aria-expanded="${open}"><span class="s-faces">${more.slice(0, 3).map(her => face(her, 's-face-s', '')).join('')}</span><span>${t('more_uploaders')}</span>${ic('down')}</button></h2>
       <ul class="s-rows" id="sOthers"${open ? '' : ' hidden'}>${more.map(her => row(her, 9)).join('')}</ul>` : ''}`;
@@ -128,7 +131,7 @@ window.PDSocialView = (() => {
     const of = size => ({数量: Math.max(1, Math.floor(seconds / size))});
     return seconds < 3600 ? t('waited_minutes', of(60)) : seconds < 86400 ? t('waited_hours', of(3600)) : t('waited_days', of(86400));
   }
-  const mail = (c, now) => `<li class="s-row${c.waiting_since ? ' is-waiting' : ''}">${to('/inbox/' + encodeURIComponent(c.id), 's-person', `${side(c.fan)}<span><b>${esc(c.fan.nickname)}</b><small>${esc(c.last)}</small><small>${esc(c.her.name)}</small></span><em>${c.waiting_since ? waited(now - c.waiting_since) : t('answered')}</em>`)}</li>`;
+  const mail = (c, now) => `<li class="s-row${c.waiting_since ? ' is-waiting' : ''}">${to('/inbox/' + encodeURIComponent(c.id), 's-person', `<span class="s-marked">${side(c.fan)}${mark(c.unread)}</span><span><b>${esc(c.fan.nickname)}</b><small>${esc(c.last)}</small><small>${esc(c.her.name)}</small></span><em>${c.waiting_since ? waited(now - c.waiting_since) : t('answered')}</em>`)}</li>`;
   function inbox({conversations, waiting: count, more}, now) {
     return `<header class="s-head s-inbox-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button><h1>${t('inbox_title')}</h1>${count ? `<span>${t('inbox_waiting', {数量: count})}</span>` : ''}</header>
       ${conversations.length ? `<ul class="s-rows s-mails">${conversations.map(c => mail(c, now)).join('')}</ul>` : `<p class="s-empty">${t('inbox_empty')}</p>`}${more ? `<button class="s-failed" type="button" data-do="inbox-more">${t('inbox_more')}</button>` : ''}`;

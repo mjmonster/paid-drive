@@ -36,6 +36,7 @@ img{display:block;object-fit:cover}[hidden]{display:none!important}
 .s-tab.is-on{padding:0 22px 0 18px;background:var(--ink);color:#fff}.s-tab.is-on span{margin-left:8px;opacity:1;transition-delay:0s,0s,.1s}
 .s-tab.is-on .s-ic{animation:s-pop .4s var(--spring)}.s-tab:active{transform:scale(.93)}
 .s-unread{position:absolute;right:-5px;top:-5px;min-width:22px;height:22px;padding:0 6px;border:2px solid #fff;border-radius:11px;background:#d92d20;color:#fff;font-size:12px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+.s-row .s-round,.s-marked{position:relative}.s-marked{flex:none}
 @keyframes s-pop{0%{transform:scale(.72)}60%{transform:scale(1.14)}100%{transform:none}}
 
 /* 动态 */

@@ -96,12 +96,45 @@ def write(con, conversation_id, side, author_id, client_id, text, limits) -> dic
     return _shown(saved, side)
 
 
+# ---- what was read -----------------------------------------------------------------------------
+
+READ_TO = {"fan": "fan_read_to", "uploader": "uploader_read_to"}   # the bookmark of each side
+
+
+def read_to(con, conversation_id, side) -> int:
+    row = con.execute(f"SELECT {READ_TO[side]} FROM direct_conversations WHERE id=?", (conversation_id,)).fetchone()
+    return row[0] if row else 0
+
+
+def reach(con, conversation_id, to) -> int:
+    """The last message up to this id: a number from a phone may be too high, which would hide what comes later."""
+    return con.execute("SELECT COALESCE(MAX(id),0) FROM direct_messages WHERE conversation_id=? AND id<=?", (conversation_id, to)).fetchone()[0]
+
+
+def mark_read(con, conversation_id, side, to):
+    """Forward only, so a slow old request cannot bring a number back."""
+    column = READ_TO[side]
+    con.execute(f"UPDATE direct_conversations SET {column}=? WHERE id=? AND {column}<?", (to, conversation_id, to))
+
+
+def _unread(reader, writer) -> str:
+    """Counted from the messages, never stored: two copies could disagree."""
+    return f"(SELECT COUNT(*) FROM direct_messages n WHERE n.conversation_id=c.id AND n.side='{writer}' AND n.id>c.{READ_TO[reader]} AND n.removed_at IS NULL)"
+
+
+def talks_of(con, user_id) -> dict:
+    """{uploader: {last, unread}} of every conversation this fan has."""
+    return {r["creator_id"]: {"last": r["last"], "unread": r["unread"]} for r in con.execute(
+        f"SELECT c.creator_id,{_unread('fan', 'uploader')} unread,(SELECT m.text FROM direct_messages m WHERE m.conversation_id=c.id AND m.removed_at IS NULL ORDER BY m.id DESC LIMIT 1) last "
+        "FROM direct_conversations c WHERE c.user_id=?", (user_id,))}
+
+
 # ---- the inbox -------------------------------------------------------------------------------
 
 def _inbox(creator_ids) -> str:
     """Every conversation of these uploaders with its last message, and since when the fan waits: their first message after
     the last answer. NULL when the last word is the uploader's. Worked out, so nobody has to tick anything off."""
-    return f"""(SELECT c.id,c.user_id,c.creator_id,m.id last_id,m.side,m.text,m.created_at,
+    return f"""(SELECT c.id,c.user_id,c.creator_id,{_unread("uploader", "fan")} unread,m.id last_id,m.side,m.text,m.created_at,
         CASE m.side WHEN 'fan' THEN (SELECT MIN(f.created_at) FROM direct_messages f WHERE f.conversation_id=c.id AND f.side='fan' AND f.removed_at IS NULL
             AND f.id>COALESCE((SELECT MAX(u.id) FROM direct_messages u WHERE u.conversation_id=c.id AND u.side='uploader' AND u.removed_at IS NULL),0)) END waiting_since
         FROM direct_conversations c JOIN direct_messages m ON m.id=(SELECT MAX(id) FROM direct_messages WHERE conversation_id=c.id AND removed_at IS NULL)
