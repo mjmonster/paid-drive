@@ -160,7 +160,7 @@
 
   async function start() {
     const next = new URLSearchParams(location.search).get('next') || '';
-    s.next = /^\/(?:c\/[A-Za-z0-9_-]+(\/chat)?|chat|me|u\/[A-Za-z0-9_-]+|p\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)?$/.test(next) ? next : '';   // only a page of this site
+    s.next = /^\/(?:c\/[A-Za-z0-9_-]+(\/chat)?|chat(?:\/[A-Za-z0-9_-]+)?|inbox(?:\/[0-9a-f]+)?|me|u\/[A-Za-z0-9_-]+|p\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)?$/.test(next) ? next : '';   // only a page of this site
     s.invite = /^#invite=(.+)/.exec(location.hash || '')?.[1] || '';
     try { s.data = await api(''); } catch (problem) { box.innerHTML = `<p class="fine center">${esc(problem.message)}</p>`; return; }
     if (s.invite) try { s.page = await api('/invite', 'POST', {invite: s.invite}); } catch (problem) { toast(problem.message); }

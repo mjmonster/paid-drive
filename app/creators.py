@@ -70,8 +70,8 @@ def public(con, mode) -> list:
 
 
 def names(con) -> list:
-    """Everyone's id and name, also those not public."""
-    return [{"id": r["id"], "name": _name(r)} for r in con.execute(_LISTING)]
+    """Everyone's id, name, link and face, also those not public. Light: no page is loaded."""
+    return [{"id": r["id"], "name": _name(r), "slug": r["slug"], "avatar": r["avatar"]} for r in con.execute(_LISTING)]
 
 
 def listing(con, mode) -> list:

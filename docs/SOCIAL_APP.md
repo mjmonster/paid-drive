@@ -9,6 +9,8 @@ Built on 2027-01-01 after the owner's design. It stays closed until the admin op
 | `/` | 动态: posts of all uploaders and of the site, newest first | `app/social_posts.py` |
 | `/p/<uploader>/<post>` | One post, over the feed. `-` as the uploader: a post without one | `app/social_posts.py` |
 | `/chat` | 聊天: subscribed uploaders, then the others | `app/social_uploaders.py` |
+| `/chat/<uploader>` | The chat with a person, for test accounts | `app/direct_*.py`, `app/static/social_talk.js` |
+| `/inbox`, `/inbox/<conversation>` | Where uploader accounts answer, while the chat is being tested | the same |
 | `/u/<uploader>` | Her page: background, signature, latest pictures | `app/social_uploaders.py`, `app/backgrounds.py` |
 | `/me` | 我的: nickname, subscriptions, account | `app/nicknames.py` |
 | `/c/<uploader>` | Her page from before, unchanged, with a way back | `app/page.py` |
@@ -39,4 +41,4 @@ The server sends each picture's size and main colour first, so nothing moves whi
 
 ## Not in it yet
 
-- One-to-one chat. The chat button opens the AI chat, and is not shown for an uploader without one. The red number on 聊天 (up to 99+) is ready and stays hidden until then: the chat gives its count to `social_web.register(unread=…)` and calls `unread()` in `social.js` when it changes.
+- Most of the one-to-one chat with a person (`docs/CHAT_SYSTEM.md`): only named test accounts see it, at `/chat/<uploader>`. For everyone else the chat button opens the AI chat, and is not shown for an uploader without one. The red number on 聊天 stays hidden for who has no such conversation.

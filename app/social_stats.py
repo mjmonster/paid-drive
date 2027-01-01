@@ -8,8 +8,8 @@ from . import creators, gallery, page as pages, stats
 from .companion_rules import plain
 
 SITE = ""     # the page a visit belongs to when it is no uploader's: 动态, 聊天, 我的, a post without one
-STEPS = ("posts", "post", "uploader", "chat", "me", "plans", "pay")   # in the order people take them
-HERS = ("uploader",)        # steps that need to say whose page it was
+STEPS = ("posts", "post", "uploader", "chat", "talk", "me", "plans", "pay")   # in the order people take them
+HERS = ("uploader", "talk")        # steps that need to say whose page it was
 VISITS = {"plans": None, "pay": "pay_tap"}   # what it is among the visits; every other step is a view
 TOP = 20
 

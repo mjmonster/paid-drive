@@ -36,12 +36,13 @@ class StayForm(BaseModel):
     seconds: int = Field(ge=1, le=60)
 
 
-def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, unread=lambda con, user_id: 0):
-    """``unread``: how many messages from uploaders this account has not read (Strategy; 0 until people can chat).
+def register(application, *, settings, db, catalog, videos, static, check_csrf, limit, chat_open, talk_open, talks, inbox):
+    """``inbox``: how many fans wait for an answer of this account, None when it answers for nobody.
+    ``talks``: this account's conversations with people, {uploader: {last, unread}}.
     Returns (``home(request)``: the new app's page for whoever may open it, else None; ``is_open(con, request)``)."""
 
     feed = Feed(db, catalog, videos, settings.app_mode)
-    directory = Directory(catalog, settings.app_mode, feed, chat_open)
+    directory = Directory(catalog, settings.app_mode, feed, chat_open, talks, talk_open)
 
     def is_open(con, request, key="") -> bool:
         stage = words.stage(con)
@@ -66,8 +67,9 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
     def state(request: Request):
         with db.connection() as con:
             opened(con, request)
+            mine = talks(con, request.state.user)
             return {"csrf_token": request.state.csrf, "words": words.load(con), "demo": settings.app_mode == "demo",
-                    "unread": unread(con, request.state.user) if request.state.user else 0}
+                    "unread": sum(talk["unread"] for talk in mine.values()), "asks": bool(mine)}   # asks: whether the number can change
 
     @application.get(BASE + "/posts", include_in_schema=False)
     def posts(request: Request, after: str | None = Query(default=None, max_length=400)):
@@ -99,7 +101,7 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
         with db.connection() as con:
             opened(con, request)
             user = user_of(con, request)
-            return {"user": user and described(user), **(directory.mine(con, user["id"]) if user else {"subscriptions": [], "pages": []})}
+            return {"user": user and described(user), **(directory.mine(con, user["id"]) if user else {"subscriptions": [], "pages": []}), "inbox": inbox(con, user["id"]) if user else None}
 
     @application.put(BASE + "/nickname", include_in_schema=False)
     def put_nickname(payload: NicknameForm, request: Request):
@@ -186,6 +188,9 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
         return Response(status_code=204)
 
     @application.get("/chat", include_in_schema=False)
+    @application.get("/chat/{slug}", include_in_schema=False)
+    @application.get("/inbox", include_in_schema=False)
+    @application.get("/inbox/{conversation_id}", include_in_schema=False)
     @application.get("/me", include_in_schema=False)
     @application.get("/u/{slug}", include_in_schema=False)
     @application.get("/p/{slug}/{post_id}", include_in_schema=False)

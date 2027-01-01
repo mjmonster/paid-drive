@@ -491,6 +491,44 @@ CREATE TABLE IF NOT EXISTS social_settings (
     preview_key TEXT,
     updated_at INTEGER NOT NULL
 );
+-- The chat with a person (docs/CHAT_SYSTEM.md). The AI chat has tables of its own, companion_*, and neither reads the other's.
+CREATE TABLE IF NOT EXISTS direct_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    stage TEXT NOT NULL,
+    limits_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS direct_testers (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    added_at INTEGER NOT NULL
+);
+-- One for each fan and uploader (app/direct_messages.py). read_to: the last message each side has seen. revision goes up when an older message is removed.
+CREATE TABLE IF NOT EXISTS direct_conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    fan_read_to INTEGER NOT NULL DEFAULT 0,
+    uploader_read_to INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (user_id, creator_id)
+);
+-- AUTOINCREMENT: an id is never used twice, also after old messages were deleted. side: whose bubble it is; author_id: the account that typed it.
+CREATE TABLE IF NOT EXISTS direct_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES direct_conversations(id) ON DELETE CASCADE,
+    side TEXT NOT NULL CHECK(side IN ('fan','uploader')),
+    author_id TEXT NOT NULL REFERENCES users(id),
+    client_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('text','image','voice')),
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    removed_at INTEGER,
+    removed_by TEXT,
+    UNIQUE (conversation_id, author_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_conversation ON direct_messages(conversation_id, id);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_author ON direct_messages(author_id, created_at);
 -- The background of an uploader's page (app/backgrounds.py): on show, and waiting for the admin.
 CREATE TABLE IF NOT EXISTS uploader_backgrounds (
     creator_id TEXT PRIMARY KEY,

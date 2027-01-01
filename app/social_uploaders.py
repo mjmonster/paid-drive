@@ -20,20 +20,25 @@ class Directory:
     catalog: Any
     mode: str
     feed: Any            # app/social_posts.py
-    chat_open: Any       # (con, collection) -> may fans chat with her
+    chat_open: Any       # (con, collection) -> may fans chat with her AI
+    talks: Any           # (con, user_id) -> {uploader: {last, unread}}, the conversations with people
+    talk_open: Any       # (con, user_id, creator_id) -> may this account chat with a person there
 
-    def _card(self, con, creator) -> dict:
+    def _card(self, con, creator, user_id) -> dict:
         page = pages.load(con, self.catalog.get(creator["id"]))
         picture = backgrounds.shown(con, creator["id"]) or page["cover"].get("image")
         return {"name": creator["name"], "slug": creator["slug"], "avatar": creator["avatar"], "signature": plain(page["profile"]["bio"]),
                 "background": f"/page-media/{picture}" if picture else None,
+                "talk": f"/chat/{creator['slug']}" if self.talk_open(con, user_id, creator["id"]) else None,
                 "chat": f"/c/{creator['slug']}/chat" if self.chat_open(con, self.catalog.get(creator["id"])) else None}
 
     def listing(self, con, sid, user_id) -> dict:
-        groups = {"subscribed": [], "more": []}
+        """Who wrote something unread stays on top, also after the subscription ended: the red number must lead somewhere."""
+        groups, talks = {"subscribed": [], "more": []}, self.talks(con, user_id)
         for creator in creators.public(con, self.mode):
             has = unlocked(con, sid, creator["id"], self.mode).features or subscriptions.active(con, self.mode, user_id, creator["id"])
-            groups["subscribed" if has else "more"].append(self._card(con, creator))
+            talk = talks.get(creator["id"], {"last": None, "unread": 0})
+            groups["subscribed" if has or talk["unread"] else "more"].append({**self._card(con, creator, user_id), **talk, "has": bool(has)})
         return groups
 
     def _wechat(self, con, collection, held) -> str | None:
@@ -52,7 +57,7 @@ class Directory:
         mine = user_id is not None and creator["id"] in uploaders.pages_of(con, user_id)
         page = pages.load(con, collection)
         pictures, locked = self.feed.latest(con, sid, creator, LATEST)
-        return {**self._card(con, creator), "tags": page["profile"]["tags"], "pictures": pictures, "locked": locked,
+        return {**self._card(con, creator, user_id), "tags": page["profile"]["tags"], "pictures": pictures, "locked": locked,
                 "plan": {"name": last["name"], "days_left": days_left(last)} if last else None, "bought": bool(held.purchases),
                 "sells": how_sold(con, collection, page), "wechat": self._wechat(con, collection, held),
                 "mine": mine, **({"waiting": backgrounds.is_waiting(con, creator["id"])} if mine else {})}
@@ -62,5 +67,5 @@ class Directory:
         known = {c["id"]: c for c in creators.public(con, self.mode)}
         running = sorted(subscriptions.of_user(con, self.mode, user_id), key=lambda s: s["expires_at"])
         return {"subscriptions": [{"name": s["name"], "days_left": days_left(s), "expires_at": s["expires_at"], "features": s["features"], "daily_replies": s["daily_replies"],
-                                   "creator": self._card(con, known[s["creator_id"]]) if s["creator_id"] in known else None} for s in running],
+                                   "creator": self._card(con, known[s["creator_id"]], user_id) if s["creator_id"] in known else None} for s in running],
                 "pages": [{"name": known[i]["name"], "slug": known[i]["slug"]} for i in uploaders.pages_of(con, user_id) if i in known]}
