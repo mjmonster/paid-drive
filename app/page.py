@@ -16,7 +16,7 @@ import json
 import re
 import uuid
 
-from .access import now
+from .access import audit, now
 
 SHORT, LINE, RICH = 40, 200, 3000
 SUPPORT_TEXT = "遇到付款或访问问题，可通过微信联系我们，并提供订单和付款信息。"
@@ -27,11 +27,13 @@ HIGHLIGHT_ICONS = ("tag", "chat")
 SUBSCRIBE_DEFAULT = {"eyebrow": "订阅会员", "title": "订阅后，看全部付费动态", "text": "付一次用一段时间，不会自动续费。", "button": "查看订阅套餐", "lock_button": "订阅后查看",
                      "sheet_title": "选择订阅套餐", "sheet_text": "付款后立即生效，不会自动续费。", "done": "订阅成功", "chat_button": "订阅后聊天", "chat_text": "订阅后，每天都能和她聊。"}
 # The editor's own words for posts with a publishing time; visitors never get them.
-SCHEDULE_DEFAULT = {"button": "定时发布", "title": "定时发布", "text": "到时间后自动出现在主页，之前只有后台能看到。时间按北京时间。", "save": "确定", "now": "立即发布", "cancel": "取消",
+SCHEDULE_DEFAULT = {"button": "定时发布", "title": "定时发布", "text": "到时间后自动出现在主页，之前只有后台能看到。时间按北京时间，请选整点或半点。", "save": "确定", "now": "立即发布", "cancel": "取消",
                     "badge": "待发布", "queue": "等待发布的动态"}
 PEERS_DEFAULT = {"title": "其他UP主", "note": "点一下，去他们主页看看"}
 MAX_PAGE_BYTES = 2 * 1024 * 1024  # an admin page save: many posts, any number of pictures each
 MAX_PRICE_CENTS = 100_000_000
+EDITED_LABEL = "已编辑"
+LOOK_EVERY = 1800   # seconds between two looks for posts that are due; the editor offers the same times (editor.js)
 LAST_MOMENT = 4_102_444_800   # the year 2100: a publishing time beyond it was sent in milliseconds
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -122,7 +124,7 @@ def seed(collection) -> dict:
                   "desc": "付款后可反复查看和下载。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
                   "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
-        "feed": {"title": "最新动态", "note": "", "lock_button": "解锁查看"},
+        "feed": {"title": "最新动态", "note": "", "lock_button": "解锁查看", "edited_label": EDITED_LABEL},
         "checkout": {"title": "解锁全部内容", "subtitle": "付款后可反复查看和下载。", "note": "付款后立即解锁"},
         # Level 1 (content only); off until the admin sets content_price_cents.
         "content_price_cents": None,
@@ -192,17 +194,31 @@ def _moment(value, number):
 
 
 def is_out(post) -> bool:
-    """Whether anyone but the admin may know of this post: at once, or from its publishing time on.
-    The one rule for it (a Specification), asked on every read, so no job has to run at that moment."""
-    return (post.get("publish_at") or 0) <= now()
+    """Whether anyone but the admin may know of this post. The one rule for it (a Specification);
+    the timer below ends the wait."""
+    return not post.get("waiting")
 
 
-def by_time(posts, before) -> list:
-    """The posts of a save, latest on top. ``before`` are the saved ones: a post that is new, or whose schedule
-    was dropped, comes out now. Posts from before there were times have none; they stay below, in the admin's order."""
-    known = {post["id"]: post.get("publish_at") for post in before}
-    dated = [post if post["publish_at"] or known.get(post["id"], 0) is None else {**post, "publish_at": now()} for post in posts]
-    return sorted(dated, key=lambda post: -(post["publish_at"] or 0))
+def _said(post) -> list:
+    """What a reader gets from a post: its words and pictures, not how it is labelled, locked or previewed."""
+    pictures = [{k: v for k, v in entry.items() if k != "preview"} if isinstance(entry, dict) else {"item": entry} for entry in post.get("items", [])]
+    return [post.get("text") or "", post.get("hidden_text") or "", pictures]
+
+
+def settled(posts, before) -> list:
+    """The posts of a save, each with its time and whether it was edited, latest on top. ``before`` are the saved
+    ones: a post that is new, or whose schedule was dropped, comes out now. Posts from before there were times have
+    none; they stay below, in the admin's order. Edited means changed after it came out."""
+    known, result = {post["id"]: post for post in before}, []
+    for post in posts:
+        old, at = known.get(post["id"]), post["publish_at"]
+        if not at and (old is None or old.get("publish_at")):
+            at = now()
+        edited = None
+        if old and is_out(old) and is_out(post):
+            edited = old.get("edited_at") if _said(old) == _said(post) else now()
+        result.append({**post, "publish_at": at, "edited_at": edited})
+    return sorted(result, key=lambda post: -(post["publish_at"] or 0))
 
 
 def previews(content) -> tuple[set, set]:
@@ -297,7 +313,7 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                       "text": _rich(post.get("text"), RICH, "动态正文"), "locked": locked,
                       "hidden_text": _rich(post.get("hidden_text"), RICH, "付费正文"), "items": list(items),
                       "note": _plain(post.get("note"), SHORT, "上锁动态小字"), "pinned": post.get("pinned") is True,
-                      "publish_at": _moment(post.get("publish_at"), number)})
+                      "publish_at": (moment := _moment(post.get("publish_at"), number)), "waiting": (moment or 0) > now()})
     # The pinned post keeps its place here; the page shows it in its own section on top (render.js).
     if sum(post["pinned"] for post in posts) > 1:
         raise ValueError("只能置顶一条动态。")
@@ -329,7 +345,8 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                   "count_text": _plain(offer.get("count_text"), SHORT, "价格卡人数文字"),
                   "dock_button": _plain(offer.get("dock_button"), 12, "底栏按钮") or "解锁"},
         "feed": {"title": _plain(feed.get("title"), SHORT, "动态标题"), "note": _plain(feed.get("note"), SHORT, "动态备注"),
-                 "lock_button": _plain(feed.get("lock_button"), 16, "上锁动态按钮") or "解锁查看"},
+                 "lock_button": _plain(feed.get("lock_button"), 16, "上锁动态按钮") or "解锁查看",
+                 "edited_label": _plain(feed.get("edited_label", EDITED_LABEL), 12, "编辑过的标记")},
         "content_price_cents": content_price,
         "checkout_content": {"title": _plain(checkout_content.get("title"), SHORT, "内容付款弹窗标题") or "解锁付费内容",
                              "subtitle": _plain(checkout_content.get("subtitle"), LINE, "内容付款弹窗说明"),
@@ -406,7 +423,7 @@ def load(con, collection) -> dict:
     if not row:
         return seed(collection)
     content = json.loads(row["content_json"])
-    return {**content, "subscribe": _subscribe(content.get("subscribe")), "schedule": _schedule(content.get("schedule"))}   # pages saved before there were any
+    return {**content, "feed": {"edited_label": EDITED_LABEL, **content["feed"]}, "subscribe": _subscribe(content.get("subscribe")), "schedule": _schedule(content.get("schedule"))}   # pages saved before there were any
 
 
 def store(con, collection_id, content):
@@ -494,6 +511,29 @@ def _seed_image(pages_root, relative):
     if not mime:
         raise ValueError(f"page image must be JPG, PNG, WebP or GIF up to 5 MB: {relative}")
     return mime, data
+
+
+def publish_due(db) -> int:
+    """Bring out every waiting post whose time has come; how many. Safe to repeat, and late is no problem."""
+    count = 0
+    with db.transaction() as con:
+        for row in con.execute("SELECT collection_id,content_json FROM pages").fetchall():
+            content = json.loads(row["content_json"])
+            due = [post for post in content["posts"] if post.get("waiting") and post["publish_at"] <= now()]
+            if not due:
+                continue
+            for post in due:
+                post["waiting"] = False
+                audit(con, "post_published", f"{row['collection_id']} {post['id']}")
+            store(con, row["collection_id"], content)
+            count += len(due)
+    return count
+
+
+def until_next_look() -> int:
+    """Seconds to the next full or half hour by the clock (Beijing's is a whole number of hours from UTC),
+    so a post planned for 20:00 is out at 20:00 and not up to half an hour later."""
+    return LOOK_EVERY - now() % LOOK_EVERY
 
 
 def import_seed(db, collection, content_root) -> bool:

@@ -1,20 +1,23 @@
 """Posts with a publishing time (定时发布).
 
-Nothing runs in the background: whether a post is out is worked out from its time on every
-visit, so a restart can neither miss nor repeat one.
+A timer looks at :00 and :30, and once when the site starts, so a restart misses nothing.
 """
+from contextlib import contextmanager
+from dataclasses import replace
 import json
+import time
 from unittest.mock import patch
 
 from app import companion, page as pages
 from app.access import now
+from app.db import Database
 from test_creators import CreatorHarness
 from test_page_admin import ADMIN
 
 HOUR = 3600
 
 
-class ScheduledPostTests(CreatorHarness):
+class PostHarness(CreatorHarness):
     def schedule(self, at, **post):
         post = {"id": "later", "time": "", "text": "明天的秘密", "locked": False, "hidden_text": "", "items": [], "publish_at": at, **post}
         return self.edit("alpha-collection", lambda c: c["posts"].insert(0, post))
@@ -27,9 +30,15 @@ class ScheduledPostTests(CreatorHarness):
     def ids(self, client=None):
         return [post["id"] for post in self.seen(client)["page"]["posts"]]
 
+    @contextmanager
     def at(self, moment):
-        return patch("app.page.now", return_value=moment)
+        """The site at that moment, just after the timer has looked."""
+        with patch("app.page.now", return_value=moment):
+            pages.publish_due(Database(self.settings.database_path))
+            yield
 
+
+class ScheduledPostTests(PostHarness):
     def test_a_post_appears_by_itself_when_its_time_comes(self):
         out = now() + HOUR
         self.assertEqual(self.schedule(out).status_code, 200)
@@ -94,7 +103,7 @@ class ScheduledPostTests(CreatorHarness):
 
     def test_the_opening_message_quotes_the_latest_post_that_is_out(self):
         page = {"profile": {"name": "小阿"}, "contact": {}, "posts": [
-            {"locked": False, "text": "明天的秘密", "publish_at": now() + HOUR}, {"locked": False, "text": "今天风很大", "publish_at": None}]}
+            {"locked": False, "text": "明天的秘密", "waiting": True}, {"locked": False, "text": "今天风很大", "publish_at": None}]}
         self.assertEqual(companion.opening({"opening": "刚发了「{最新动态}」"}, page), "刚发了「今天风很大」")
 
     def test_every_scheduling_button_and_label_is_edited_per_page(self):
@@ -149,3 +158,84 @@ class ScheduledPostTests(CreatorHarness):
     def test_posts_from_before_there_were_times_keep_the_order_the_admin_gives_them(self):
         self.edit("alpha-collection", lambda c: c["posts"].reverse())
         self.assertEqual(self.ids(), ["p-paid-1", "p-free"])
+
+    def test_a_post_waits_for_the_timer(self):
+        out = now() + HOUR
+        self.schedule(out)
+        with patch("app.page.now", return_value=out + 60):
+            self.assertNotIn("later", self.ids())
+        with self.at(out + 60):
+            self.assertIn("later", self.ids())
+        self.assertEqual(self.ids()[0], "later")   # and it stays out
+
+    def test_the_timer_looks_on_the_hour_and_the_half_hour(self):
+        for moment, seconds in ((1893499200, 1800), (1893499201, 1799), (1893500999, 1), (1893501000, 1800)):   # 20:00:00, 20:00:01, 20:29:59, 20:30:00
+            with self.subTest(moment=moment), patch("app.page.now", return_value=moment):
+                self.assertEqual(pages.until_next_look(), seconds)
+
+    def test_a_post_that_came_due_while_the_site_was_down_is_out_when_it_starts(self):
+        out = now() + HOUR
+        self.schedule(out)
+        with patch("app.page.now", return_value=out + 5):
+            self.start_app(replace(self.settings, run_background_jobs=True))
+            for _ in range(100):
+                if "later" in self.ids():
+                    return
+                time.sleep(0.02)
+        self.fail("the site started without publishing it")
+
+    def test_saving_an_old_copy_of_the_page_after_the_release_does_not_hide_it_again(self):
+        out = now() + HOUR
+        self.schedule(out)
+        copy = self.client.get(ADMIN + "/api/page", params={"slug": "alpha-collection"}).json()["content"]
+        with self.at(out):
+            self.call("PUT", "/api/page?slug=alpha-collection", {"content": copy})
+            self.assertEqual(self.ids()[0], "later")
+
+
+class EditedLabelTests(PostHarness):
+    """「已编辑」 on a post whose words or pictures changed after it came out."""
+
+    def edited(self):
+        return {post["id"]: bool(post.get("edited_at")) for post in self.seen()["page"]["posts"]}
+
+    def change(self, post_id="p-free", **changes):
+        response = self.edit("alpha-collection", lambda c: next(p for p in c["posts"] if p["id"] == post_id).update(changes))
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_changing_the_words_or_pictures_marks_that_post_only(self):
+        for changes in ({"text": "改了"}, {"items": ["image-1"]}):
+            with self.subTest(changes=changes):
+                self.change(**changes)
+                self.assertEqual(self.edited(), {"p-free": True, "p-paid-1": False})
+                self.execute("DELETE FROM pages WHERE collection_id='alpha'")
+
+    def test_paid_words_count_too_and_the_mark_stays(self):
+        self.change("p-paid-1", hidden_text="新的付费正文")
+        self.change("p-paid-1", note="小字")
+        self.assertEqual(self.edited(), {"p-free": False, "p-paid-1": True})
+
+    def test_pinning_the_time_label_and_preview_marks_are_not_edits(self):
+        self.change("p-paid-1", pinned=True, time="昨天", items=[{"item": "image-4", "preview": True}, "image-5"])
+        self.assertEqual(self.edited(), {"p-free": False, "p-paid-1": False})
+
+    def test_a_post_changed_before_it_came_out_is_not_marked(self):
+        out = now() + HOUR
+        self.schedule(out)
+        self.change("later", text="又改了")
+        with self.at(out):
+            self.assertFalse(self.edited()["later"])
+
+    def test_the_mark_is_the_servers_to_give(self):
+        self.change(edited_at=5)
+        self.assertFalse(self.edited()["p-free"])
+
+    def test_the_label_is_editable_and_old_pages_get_the_usual_one(self):
+        self.edit("alpha-collection", lambda c: None)
+        old = json.loads(self.rows("SELECT content_json FROM pages WHERE collection_id='alpha'")[0]["content_json"])
+        old["feed"].pop("edited_label", None)
+        self.execute("UPDATE pages SET content_json=? WHERE collection_id='alpha'", (json.dumps(old),))
+        self.assertEqual(self.seen()["page"]["feed"]["edited_label"], "已编辑")
+        for words in ("改过", ""):   # empty: no label
+            self.edit("alpha-collection", lambda c: c["feed"].update(edited_label=words))
+            self.assertEqual(self.seen()["page"]["feed"]["edited_label"], words)

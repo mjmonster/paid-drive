@@ -168,7 +168,8 @@ h1{font-size:21px;font-weight:700;letter-spacing:-.01em}
 .post-ava .avatar-initial{font-size:14px}
 .post-meta{display:flex;flex-direction:column;gap:1px;padding-top:1px;flex:1;min-width:0}
 .post-name{font-size:13px;font-weight:600;color:#2b4a80}
-.post-time{font-size:11px;color:var(--sub-2)}
+.post-when{display:flex;flex-wrap:wrap;gap:0 6px}
+.post-time,.post-edited{font-size:11px;color:var(--sub-2)}
 .post-lock{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--warm);background:#fff4ed;border:1px solid #ffe3d2;border-radius:999px;padding:2px 8px}
 .post-lock.open{color:#047a3b;background:#e8f8ee;border-color:#c6efd6}
 .post-lock svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}

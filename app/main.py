@@ -123,11 +123,23 @@ def create_app(settings: Settings | None = None):
             if not worked:
                 await asyncio.sleep(2)
 
+    async def post_worker():
+        """Scheduled posts: a look at the start, for what came due while the site was down, then every half hour."""
+        while True:
+            try:
+                await asyncio.to_thread(pages.publish_due, db)
+                wait = pages.until_next_look()
+            except Exception:   # e.g. a locked database: soon again, not half an hour later
+                logging.getLogger("paiddrive.posts").exception("post worker")
+                wait = 60
+            await asyncio.sleep(wait)
+
     @asynccontextmanager
     async def lifespan(application):
         workers = []
         if settings.run_background_jobs:
             workers.append(asyncio.create_task(video_worker()))
+            workers.append(asyncio.create_task(post_worker()))
             if settings.email_enabled:
                 workers.append(asyncio.create_task(mail_worker()))
         try:

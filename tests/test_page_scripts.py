@@ -120,7 +120,7 @@ class EditorScriptTests(CreatorHarness):
         self.assertEqual((post["publish_at"], post["time"]), (None, "刚刚"))
 
     def test_a_time_gone_by_or_missing_is_refused_and_the_window_stays_open(self):
-        for when in ("2020-01-01T20:00", ""):
+        for when in ("2020-01-01T20:00", "", "2030-01-01T20:10"):   # the timer looks at :00 and :30 only
             with self.subTest(when=when):
                 self.assertEqual(self.open(self.SCHEDULE + """
                   await plan('0', data.when);
@@ -143,6 +143,18 @@ class EditorScriptTests(CreatorHarness):
         for page in (visitor, buyer):
             self.assertNotIn("元旦快乐", page)
             self.assertNotIn("schedule.", page)
+
+    def test_an_edited_post_carries_the_label_unless_it_is_emptied(self):
+        for label, marks in (("改过", 1), ("", 0)):
+            with self.subTest(label=label):
+                self.edit("alpha-collection", lambda c: (c["posts"][0].update(text="改了" + label), c["feed"].update(edited_label=label)))
+                edit, visitor = self.open("""
+                  const edit = b.find('#app').innerHTML;
+                  await b.click('view', {view: 'visitor'});
+                  return [edit, b.find('#app').innerHTML];
+                """)
+                self.assertEqual(visitor.count('class="post-edited"'), marks)
+                self.assertIn('data-field="feed.edited_label"', edit)
 
     def test_arrows_move_only_posts_without_a_time_past_each_other(self):
         def three(content):

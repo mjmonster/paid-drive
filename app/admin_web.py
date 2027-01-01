@@ -375,7 +375,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
                 raise HTTPException(422, str(error)) from None
             if clean["price_cents"] is None and creators.status(con, collection["id"]) == "active":
                 raise HTTPException(422, "已启用的主页必须有价格。要清空价格，请先在「UP主」里停用。")
-            clean["posts"] = pages.by_time(clean["posts"], pages.load(con, collection)["posts"])
+            clean["posts"] = pages.settled(clean["posts"], pages.load(con, collection)["posts"])
             pages.store(con, collection["id"], clean)
             audit(con, "page_edited", f"{collection['id']} by {session['username']}")
         return {"content": clean}

@@ -177,7 +177,7 @@
     if (!entry.preview) copy.preview = true;
     return copy;
   }
-  // Posts with a time are sorted by it when saved (page.py by_time); a new one gets its time then.
+  // Posts with a time are sorted by it when saved (page.py settled); a new one gets its time then.
   const timed = post => Boolean(post.publish_at || !post.id);
   // The post an arrow swaps with, among those without a time. The pinned one is shown apart, so the arrows step over it.
   function neighbour(i, step) {
@@ -585,6 +585,7 @@
   // ---- publishing time -----------------------------------------------------
   // The window works in Beijing time, like the statistics, wherever the admin is.
   let scheduling = 0;
+  const HALF_HOUR = 1800;   // the server looks for due posts at :00 and :30 (page.py LOOK_EVERY)
   const JUST_NOW = '刚刚';   // the label a new post starts with
   const timeLabel = seconds => seconds ? beijing(seconds).slice(5) : JUST_NOW;
   function openScheduleWindow(i) {
@@ -608,10 +609,12 @@
       if (button.dataset.editSchedule === 'save') {
         at = Date.parse($('#scheduleAt').value + ':00+08:00') / 1000;
         if (!(at > Date.now() / 1000)) { $('#scheduleMessage').textContent = '请选择一个还没到的时间。'; return; }
+        if (at % HALF_HOUR) { $('#scheduleMessage').textContent = '请选整点或半点，例如 20:00 或 20:30。'; return; }
       }
       // The label follows the time until the admin writes their own.
       if (['', JUST_NOW, timeLabel(post.publish_at)].includes(post.time || '')) post.time = timeLabel(at);
       post.publish_at = at;
+      post.waiting = at !== null;
       setDirty(true);
       draw();
       toast(at ? `将在 ${beijing(at)} 发布。保存后生效。` : '保存后立即发布。');

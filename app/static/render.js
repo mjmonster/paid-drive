@@ -34,7 +34,7 @@ window.PDPage = (() => {
 
   // Unix seconds as Beijing time, "2030-01-01 20:00", whatever clock this computer keeps.
   const beijing = seconds => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 16).replace('T', ' ');
-  const isOut = p => (p.publish_at || 0) <= Date.now() / 1000;   // the server's rule (page.py is_out), for the editor
+  const isOut = p => !p.waiting;   // the server's rule (page.py is_out), for the editor
 
   function avatar(view, ctx, lazy = false) {
     const id = view.profile.avatar;
@@ -311,7 +311,7 @@ window.PDPage = (() => {
 
   function post(v, ctx, p, i) {
     const showPaid = !p.locked || ctx.unlocked || ctx.editing;
-    const head = `<div class="post-head"><div class="post-ava">${avatar(v, ctx)}</div><div class="post-meta"><span class="post-name">${esc(v.profile.name)}</span>${text('span', 'post-time', `posts.${i}.time`, p.time, {placeholder: '时间，如 今天 08:42'})}</div>${p.locked ? `<span class="post-lock ${showPaid ? 'open' : ''}">${showPaid ? check : lock}${p.locked && ctx.editing ? '付费' : showPaid ? '已解锁' : '付费'}</span>` : ''}</div>`;
+    const head = `<div class="post-head"><div class="post-ava">${avatar(v, ctx)}</div><div class="post-meta"><span class="post-name">${esc(v.profile.name)}</span><span class="post-when">${text('span', 'post-time', `posts.${i}.time`, p.time, {placeholder: '时间，如 今天 08:42'})}${p.edited_at && !blank(v.feed.edited_label) ? `<span class="post-edited">${esc(v.feed.edited_label)}</span>` : ''}</span></div>${p.locked ? `<span class="post-lock ${showPaid ? 'open' : ''}">${showPaid ? check : lock}${p.locked && ctx.editing ? '付费' : showPaid ? '已解锁' : '付费'}</span>` : ''}</div>`;
     const wait = ctx.editing && !isOut(p) ? `<p class="schedule-mark"><span class="edit-badge">${esc(v.schedule.badge)} ${beijing(p.publish_at)}</span></p>` : '';
     const body = show(ctx, p.text) ? text('p', 'post-text', `posts.${i}.text`, p.text, {rich: true, placeholder: '写点什么'}) : '';
     let paid = '';
@@ -351,7 +351,7 @@ window.PDPage = (() => {
       </section>` : ''}
       ${latest || !pinned || ctx.editing ? `<section class="section">
         <div class="section-head">${text('h2', '', 'feed.title', v.feed.title, {placeholder: '动态标题'})}${text('span', '', 'feed.note', v.feed.note, {placeholder: '备注'})}</div>
-        ${ctx.editing ? queue(v) : ''}
+        ${ctx.editing ? `<p class="fine">发布后改过正文或图片的动态显示：${text('span', 'inline-edit', 'feed.edited_label', v.feed.edited_label, {placeholder: '留空=不显示'})}</p>${queue(v)}` : ''}
         <div class="timeline" data-posts>${latest || '<p class="empty-feed">还没有动态。</p>'}</div>
       </section>` : ''}
       ${ctx.editing ? supportCard(v, ctx) : ''}
