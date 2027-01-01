@@ -32,6 +32,10 @@ window.PDPage = (() => {
   // for tiles and small pictures, "display" (1600px) for full-width ones. Originals stay for downloads.
   const sized = (url, size) => url ? `${url}${url.includes('?') ? '&' : '?'}size=${size}` : '';
 
+  // Unix seconds as Beijing time, "2030-01-01 20:00", whatever clock this computer keeps.
+  const beijing = seconds => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  const isOut = p => !p.waiting;   // the server's rule (page.py is_out), for the editor
+
   function avatar(view, ctx, lazy = false) {
     const id = view.profile.avatar;
     const initial = esc((view.profile.name || '·').trim().slice(0, 1));
@@ -147,6 +151,22 @@ window.PDPage = (() => {
       ${line('eyebrow', '价格卡小标签')}${line('title', '价格卡标题')}${line('text', '价格卡说明')}${line('button', '价格卡按钮')}${line('lock_button', '上锁动态按钮')}
       ${line('sheet_title', '套餐弹窗标题')}${line('sheet_text', '套餐弹窗说明')}${line('done', '付款成功标题')}${line('chat_text', 'AI 聊天说明')}${line('chat_button', 'AI 聊天按钮')}
     </div></section>`;
+  }
+
+  // Editor-only: the words of the buttons and marks for posts with a publishing time.
+  function scheduleWords(v) {
+    const line = (name, label) => `<p class="fine">${label}：${text('span', 'inline-edit', 'schedule.' + name, v.schedule[name], {placeholder: label})}</p>`;
+    return `<section class="section"><div class="contact-card checkout-preview"><span class="edit-badge">定时发布的文字（只有后台能看到）</span>
+      ${line('button', '动态上的按钮')}${line('title', '弹窗标题')}${line('text', '弹窗说明')}${line('save', '确定按钮')}${line('now', '立即发布按钮')}${line('cancel', '取消按钮')}
+      ${line('badge', '动态上的标记')}${line('queue', '等待列表标题')}
+    </div></section>`;
+  }
+  // Editor-only: what is still to come, soonest first.
+  function queue(v) {
+    const waiting = v.posts.filter(p => !isOut(p)).sort((a, b) => a.publish_at - b.publish_at);
+    if (!waiting.length) return '';
+    return `<div class="schedule-queue"><b>${esc(v.schedule.queue)}（${waiting.length}）</b><ol>${waiting.map(p =>
+      `<li><time>${beijing(p.publish_at)}</time><span>${(p.text || '').replace(/<[^>]*>/g, ' ')}</span></li>`).join('')}</ol></div>`;
   }
 
   function offer(v, ctx) {
@@ -291,7 +311,8 @@ window.PDPage = (() => {
 
   function post(v, ctx, p, i) {
     const showPaid = !p.locked || ctx.unlocked || ctx.editing;
-    const head = `<div class="post-head"><div class="post-ava">${avatar(v, ctx)}</div><div class="post-meta"><span class="post-name">${esc(v.profile.name)}</span>${text('span', 'post-time', `posts.${i}.time`, p.time, {placeholder: '时间，如 今天 08:42'})}</div>${p.locked ? `<span class="post-lock ${showPaid ? 'open' : ''}">${showPaid ? check : lock}${p.locked && ctx.editing ? '付费' : showPaid ? '已解锁' : '付费'}</span>` : ''}</div>`;
+    const head = `<div class="post-head"><div class="post-ava">${avatar(v, ctx)}</div><div class="post-meta"><span class="post-name">${esc(v.profile.name)}</span><span class="post-when">${text('span', 'post-time', `posts.${i}.time`, p.time, {placeholder: '时间，如 今天 08:42'})}${p.edited_at && !blank(v.feed.edited_label) ? `<span class="post-edited">${esc(v.feed.edited_label)}</span>` : ''}</span></div>${p.locked ? `<span class="post-lock ${showPaid ? 'open' : ''}">${showPaid ? check : lock}${p.locked && ctx.editing ? '付费' : showPaid ? '已解锁' : '付费'}</span>` : ''}</div>`;
+    const wait = ctx.editing && !isOut(p) ? `<p class="schedule-mark"><span class="edit-badge">${esc(v.schedule.badge)} ${beijing(p.publish_at)}</span></p>` : '';
     const body = show(ctx, p.text) ? text('p', 'post-text', `posts.${i}.text`, p.text, {rich: true, placeholder: '写点什么'}) : '';
     let paid = '';
     if (showPaid) {
@@ -305,7 +326,7 @@ window.PDPage = (() => {
       const [above, behind] = p.locked_count ? ['', lockedGrid(previews, p.locked_count, p.locked_videos, ctx, i, v)] : [grid(previews, ctx, i, v), ''];
       paid = above + `<div class="locked">${behind}<div class="locked-mask">${sellsPosts(v, ctx) ? `<button class="lock-btn" type="button" ${buyPosts(v, ctx)}>${lock}${esc(subscribing(v, ctx) ? v.subscribe.lock_button : v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
-    return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${head}${body}${paid}</article>`;
+    return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${wait}${head}${body}${paid}</article>`;
   }
 
   function render(v, ctx) {
@@ -322,6 +343,7 @@ window.PDPage = (() => {
       ${ctx.editing ? checkoutCard(v, ctx) : ''}
       ${ctx.editing ? checkoutContentCard(v, ctx) : ''}
       ${ctx.editing ? subscribeWords(v) : ''}
+      ${ctx.editing ? scheduleWords(v) : ''}
       ${ctx.wechat || ctx.editing ? contact(v, ctx) : ''}
       ${pinned ? `<section class="section">
         <div class="section-head"><h2>置顶</h2></div>
@@ -329,6 +351,7 @@ window.PDPage = (() => {
       </section>` : ''}
       ${latest || !pinned || ctx.editing ? `<section class="section">
         <div class="section-head">${text('h2', '', 'feed.title', v.feed.title, {placeholder: '动态标题'})}${text('span', '', 'feed.note', v.feed.note, {placeholder: '备注'})}</div>
+        ${ctx.editing ? `<p class="fine">发布后改过正文或图片的动态显示：${text('span', 'inline-edit', 'feed.edited_label', v.feed.edited_label, {placeholder: '留空=不显示'})}</p>${queue(v)}` : ''}
         <div class="timeline" data-posts>${latest || '<p class="empty-feed">还没有动态。</p>'}</div>
       </section>` : ''}
       ${ctx.editing ? supportCard(v, ctx) : ''}
@@ -340,5 +363,5 @@ window.PDPage = (() => {
     </div>`;
   }
 
-  return {render, yuan, esc, sized, badgeIcons};
+  return {render, yuan, esc, sized, badgeIcons, beijing, isOut};
 })();

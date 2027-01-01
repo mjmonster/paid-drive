@@ -7,7 +7,7 @@ from test_accounts_admin import AdminHarness
 from test_page_admin import ADMIN
 from test_page_scripts import NODE, ROOT
 
-FILES = {"render": "static/render.js", "app": "static/app.js", "subscribe": "static/subscribe.js", "account": "static/account.js", "users": "admin_static/users.js"}
+FILES = {"render": "static/render.js", "app": "static/app.js", "subscribe": "static/subscribe.js", "visits": "static/visits.js", "account": "static/account.js", "users": "admin_static/users.js"}
 
 
 def run(script, **data):
@@ -26,7 +26,7 @@ def run(script, **data):
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
 class PublicPageTests(AdminHarness):
-    OPEN = "location.pathname = '/c/alpha-collection'; b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, ...(data.more || {})}); await b.load(data.files.render, data.files.subscribe, data.files.app);"
+    OPEN = "location.pathname = '/c/alpha-collection'; b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, ...(data.more || {})}); await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);"
 
     def page(self, script, web=None, **data):
         return run(self.OPEN + script, page=self.view(web or self.other_client()), **data)
@@ -122,6 +122,11 @@ class AccountPageTests(AdminHarness):
         return run("Object.assign(location, {pathname: '/account', hash: data.hash, search: data.search}); b.serve({'GET /api/account': data.account, ...data.replies}); await b.load(data.files.render, data.files.subscribe, data.files.account);"
                    "const shown = () => b.find('#account').innerHTML; const sent = path => b.calls.filter(c => c.key === path).map(c => c.body);" + script,
                    account=phone.state(), hash=hash, search=search, replies=replies)
+
+    def test_the_way_back_is_on_top_and_leads_to_where_they_came_from(self):
+        shown = self.page("return shown();", search="?next=/me")
+        self.assertTrue(shown.startswith('<p class="acct-back"><a href="/me">'), shown[:80])
+        self.assertEqual(shown.count("返回"), 1)
 
     def registered(self):
         phone = self.phone()

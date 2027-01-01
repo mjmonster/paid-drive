@@ -18,6 +18,7 @@
   <script src="__BASE__/stats.js" defer></script>
   <script src="__BASE__/users.js" defer></script>
   <script src="__BASE__/plans.js" defer></script>
+  <script src="__BASE__/social.js" defer></script>
   <script src="/assets/companion_look.js" defer></script>
   <script src="__BASE__/companion-look-editor.js" defer></script>
   <script src="__BASE__/companion-choose-editor.js" defer></script>
@@ -55,6 +56,7 @@
           <button type="button" data-view="content">只买内容的人看到的</button>
           <button type="button" data-view="buyer">买家看到的（含微信）</button>
           <button type="button" data-view="creators">UP主</button>
+          <button type="button" data-view="social">新版</button>
           <button type="button" data-view="orders">订单</button>
           <button type="button" data-view="users">用户</button>
           <button type="button" data-view="plans">订阅</button>
@@ -81,6 +83,17 @@
     <div class="video-actions">
       <button class="btn btn-ghost" type="button" data-edit-video="cancel">取消</button>
       <button class="btn btn-primary" type="button" data-edit-video="choose" id="videoChoose">选择视频</button>
+    </div>
+  </dialog>
+  <dialog id="scheduleDialog" class="video-dialog" aria-labelledby="scheduleTitle">
+    <h2 id="scheduleTitle"></h2>
+    <p class="video-note" id="scheduleText"></p>
+    <input class="text-input" type="datetime-local" step="1800" id="scheduleAt" aria-labelledby="scheduleTitle">
+    <p class="schedule-message" id="scheduleMessage" role="alert"></p>
+    <div class="video-actions">
+      <button class="btn btn-ghost" type="button" data-edit-schedule="cancel"></button>
+      <button class="btn btn-ghost" type="button" data-edit-schedule="now"></button>
+      <button class="btn btn-primary" type="button" data-edit-schedule="save"></button>
     </div>
   </dialog>
   <input type="file" id="videoInput" accept="video/mp4,video/quicktime,.mp4,.mov" hidden>

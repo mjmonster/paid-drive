@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -123,11 +123,23 @@ def create_app(settings: Settings | None = None):
             if not worked:
                 await asyncio.sleep(2)
 
+    async def post_worker():
+        """Scheduled posts: a look at the start, for what came due while the site was down, then every half hour."""
+        while True:
+            try:
+                await asyncio.to_thread(pages.publish_due, db)
+                wait = pages.until_next_look()
+            except Exception:   # e.g. a locked database: soon again, not half an hour later
+                logging.getLogger("paiddrive.posts").exception("post worker")
+                wait = 60
+            await asyncio.sleep(wait)
+
     @asynccontextmanager
     async def lifespan(application):
         workers = []
         if settings.run_background_jobs:
             workers.append(asyncio.create_task(video_worker()))
+            workers.append(asyncio.create_task(post_worker()))
             if settings.email_enabled:
                 workers.append(asyncio.create_task(mail_worker()))
         try:
@@ -245,6 +257,8 @@ def create_app(settings: Settings | None = None):
     chat_site = companion_talks.Site(db=db, catalog=catalog, model=companion_model, app_mode=settings.app_mode, gateway=gateway,
                                      settle_if_paid=settle_if_paid, limit=limit, support_qr=settings.support_qr_path is not None)
 
+    social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans)
+
     def mine(request, collection_id):
         with db.connection() as con:
             return unlocked(con, request.state.sid, collection_id, settings.app_mode)
@@ -269,7 +283,9 @@ def create_app(settings: Settings | None = None):
             request.state.sid, request.state.csrf, request.state.user = sid, csrf, session["user_id"] if session else None
         # Limit large request bodies before JSON/form processing.
         body_limit = 16384
-        if in_admin and (path.endswith("/api/uploads") or path.endswith("/poster")):
+        if in_admin and (path.endswith(("/api/uploads", "/api/social/pictures", "/poster"))):
+            body_limit = pages.MAX_UPLOAD_BYTES
+        elif path.startswith(social_web.BASE + "/uploaders/") and path.endswith("/background"):
             body_limit = pages.MAX_UPLOAD_BYTES
         elif in_admin and path.endswith("/api/videos"):
             body_limit = float("inf")   # the route checks the login first, then counts the bytes as they arrive
@@ -352,6 +368,7 @@ def create_app(settings: Settings | None = None):
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
             subscribe = subscriptions.offered(con, settings.app_mode, request.state.user, current["id"])
+            social = {"back": social_words.load(con)["back"]} if social_open(con, request) else None
             user, words = request.state.user and accounts.get(con, request.state.user), account_words.load(con)
             account = {"name": user["username"] if user else None, "open": account_words.is_open(con), "required": account_words.login_required(con, request.state.user), **{key: words[key] for key in ("entry", "mine", "top_entry", "top_mine", "save_prompt", "kept")}}
         for_sale = creators.for_sale(current, content)
@@ -372,7 +389,7 @@ def create_app(settings: Settings | None = None):
         return {
             "site": {"name": "PaidDrive", "mode": settings.app_mode, "support_qr_url": "/support-qr",
                      "support_is_placeholder": settings.support_qr_path is None,
-                     "email_enabled": settings.email_enabled, "mail_mode": settings.mail_mode},
+                     "email_enabled": settings.email_enabled, "mail_mode": settings.mail_mode, "social": social},
             "csrf_token": request.state.csrf, "collection": public,
             "access": {"unlocked": opened, "purchase_id": purchase["id"] if purchase else None,
                        "order_reference": purchase["reference"] if purchase else None,
@@ -789,6 +806,9 @@ def create_app(settings: Settings | None = None):
         return FileResponse(STATIC / "companion_chat.html", media_type="text/html", headers={"X-Robots-Tag": "noindex, nofollow"})
 
     @application.get("/")
+    def front(request: Request, preview: str = ""):
+        return social_home(request, preview[:100]) or page()
+
     @application.get("/c/{slug}")
     @application.get("/payment/return")
     @application.get("/recover")

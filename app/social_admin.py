@@ -1,0 +1,99 @@
+"""Portal routes of the 「新版」 tab: the new app's switch, its texts, and posts without an uploader."""
+import uuid
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import backgrounds, creators, gallery, page as pages, social_words as words
+from .access import audit, now
+
+
+class Form(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class StageForm(Form):
+    stage: str = Field(max_length=20)
+
+
+class WordsForm(Form):
+    words: dict[str, str]
+
+
+class DecisionForm(Form):
+    ok: bool
+
+
+class GalleryForm(Form):
+    text: str = Field(max_length=pages.RICH)
+    pictures: list[str] = Field(max_length=gallery.MOST)
+    publish_at: int | None = Field(default=None, gt=0, lt=pages.LAST_MOMENT)
+
+
+def register(application, *, base, db, current_admin, limit):
+    base += "/api/social"
+
+    def overview(con) -> dict:
+        key, names = words.preview_key(con), {c["id"]: c["name"] for c in creators.names(con)}
+        return {"stage": words.stage(con), "preview": f"/?preview={key}" if key else None, "words": words.load(con),
+                "backgrounds": [{**waiting, "name": names.get(waiting["creator_id"], waiting["creator_id"])} for waiting in backgrounds.waiting(con)],
+                "fields": [{"name": t.name, "group": t.group, "label": t.label, "usual": t.usual, "longest": t.longest} for t in words.TEXTS]}
+
+    def change(request, event, reference, work, answer=overview):
+        """One change in one transaction, with who made it. ``work`` answers False when there was nothing to change."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                if work(con) is False:
+                    raise HTTPException(404, "没有找到，可能已经变了，请刷新。")
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, event, f"{reference} by {session['username']}")
+            return answer(con)
+
+    @application.get(base, include_in_schema=False)
+    def get_social(request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            return overview(con)
+
+    @application.put(base + "/stage", include_in_schema=False)
+    def put_stage(payload: StageForm, request: Request):
+        return change(request, "social_stage", payload.stage, lambda con: words.switch(con, payload.stage))
+
+    @application.put(base + "/words", include_in_schema=False)
+    def put_words(payload: WordsForm, request: Request):
+        return change(request, "social_words", "", lambda con: words.store(con, payload.words))
+
+    @application.put(base + "/backgrounds/{creator_id}", include_in_schema=False)
+    def decide_background(creator_id: str, payload: DecisionForm, request: Request):
+        return change(request, "background_" + ("agreed" if payload.ok else "refused"), creator_id, lambda con: backgrounds.decide(con, creator_id, payload.ok))
+
+    # ---- posts without an uploader ------------------------------------------------------
+    def posts(con) -> dict:
+        return {"posts": gallery.listing(con), "now": now()}
+
+    @application.get(base + "/gallery", include_in_schema=False)
+    def get_gallery(request: Request):
+        current_admin(request)
+        with db.connection() as con:
+            return posts(con)
+
+    @application.post(base + "/gallery", include_in_schema=False)
+    def add_post(payload: GalleryForm, request: Request):
+        return change(request, "gallery_added", "", lambda con: gallery.add(con, payload.text, payload.pictures, payload.publish_at), posts)
+
+    @application.put(base + "/gallery/{post_id}", include_in_schema=False)
+    def change_post(post_id: str, payload: GalleryForm, request: Request):
+        return change(request, "gallery_changed", post_id, lambda con: gallery.change(con, post_id, payload.text, payload.pictures, payload.publish_at), posts)
+
+    @application.delete(base + "/gallery/{post_id}", include_in_schema=False)
+    def remove_post(post_id: str, request: Request):
+        return change(request, "gallery_removed", post_id, lambda con: gallery.remove(con, post_id), posts)
+
+    @application.post(base + "/pictures", include_in_schema=False)
+    async def upload(request: Request):
+        current_admin(request, write=True)
+        limit("admin-upload:" + (request.client.host if request.client else "unknown"), 120, 3600)
+        media_id = pages.keep_picture(db, gallery.NOBODY, "public", await request.body())
+        return {"id": media_id, "src": f"/page-media/{media_id}"}

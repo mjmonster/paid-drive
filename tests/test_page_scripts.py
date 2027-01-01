@@ -19,7 +19,7 @@ def run(script, **data):
               "(async () => {%s})().then(r => process.stdout.write(JSON.stringify(r), () => process.exit(0)), e => {console.error(e); process.exit(1);})"
               % (json.dumps(str(ROOT / "tests/browser_stub.js")), script))
     files = {name: str(ROOT / "app" / path) for name, path in (
-        ("render", "static/render.js"), ("app", "static/app.js"), ("subscribe", "static/subscribe.js"), ("creators", "admin_static/creators.js"),
+        ("render", "static/render.js"), ("app", "static/app.js"), ("subscribe", "static/subscribe.js"), ("visits", "static/visits.js"), ("creators", "admin_static/creators.js"),
         ("settlements", "admin_static/settlements.js"), ("orders", "admin_static/orders.js"), ("stats", "admin_static/stats.js"),
         ("editor", "admin_static/editor.js"))}
     out = subprocess.run([NODE, "-e", source], input=json.dumps({"files": files, "base": ADMIN, **data}),
@@ -100,6 +100,74 @@ class EditorScriptTests(CreatorHarness):
         posts = self.pictures("await b.click('edit', {edit: 'toggle-lock', i: '0'}); return saved();", ["image-1", "image-2"], post=0)
         self.assertEqual((posts[0]["locked"], posts[0]["items"]), (True, ["image-1", "image-2"]))
 
+    # 2030-01-01 20:00 in Beijing is 12:00 UTC, whatever clock the admin's computer keeps.
+    SCHEDULE = PICTURES + """
+      const press = button => b.click('edit-schedule', {editSchedule: button});
+      const plan = async (i, when) => { await b.click('edit', {edit: 'schedule', i}); b.find('#scheduleAt').value = when; await press('save'); };
+    """
+
+    def test_a_post_is_scheduled_in_beijing_time_and_labelled_with_it(self):
+        post = self.open(self.SCHEDULE + "await b.click('edit', {edit: 'add-post'}); await plan('0', '2030-01-01T20:00'); return (await saved())[0];")
+        self.assertEqual((post["publish_at"], post["time"]), (1893499200, "01-01 20:00"))
+
+    def test_a_label_the_admin_wrote_is_kept(self):
+        self.edit("alpha-collection", lambda c: c["posts"][0].update(time="元旦"))
+        post = self.open(self.SCHEDULE + "await plan('0', '2030-01-01T20:00'); return (await saved())[0];")
+        self.assertEqual(post["time"], "元旦")
+
+    def test_a_scheduled_post_can_be_published_now(self):
+        post = self.open(self.SCHEDULE + "await plan('0', '2030-01-01T20:00'); await b.click('edit', {edit: 'schedule', i: '0'}); await press('now'); return (await saved())[0];")
+        self.assertEqual((post["publish_at"], post["time"]), (None, "刚刚"))
+
+    def test_a_time_gone_by_or_missing_is_refused_and_the_window_stays_open(self):
+        for when in ("2020-01-01T20:00", "", "2030-01-01T20:10"):   # the timer looks at :00 and :30 only
+            with self.subTest(when=when):
+                self.assertEqual(self.open(self.SCHEDULE + """
+                  await plan('0', data.when);
+                  return [b.find('#scheduleDialog').open, b.find('#scheduleMessage').textContent !== '', b.find('#saveBtn').disabled];
+                """, when=when), [True, True, True])
+
+    def test_scheduled_posts_are_marked_in_the_editor_and_missing_from_the_previews(self):
+        def later(content):
+            content["posts"][0].update(text="元旦快乐", publish_at=1893499200)
+            content["schedule"].update(badge="还没发", queue="排队中", button="定个时间")
+        self.assertEqual(self.edit("alpha-collection", later).status_code, 200)
+        edit, visitor, buyer = self.open("""
+          const views = [b.find('#app').innerHTML];
+          for (const view of ['visitor', 'buyer']) { await b.click('view', {view}); views.push(b.find('#app').innerHTML); }
+          return views;
+        """)
+        self.assertIn("还没发 2030-01-01 20:00", edit)
+        self.assertIn("排队中", edit)
+        self.assertIn('data-field="schedule.button"', edit)
+        for page in (visitor, buyer):
+            self.assertNotIn("元旦快乐", page)
+            self.assertNotIn("schedule.", page)
+
+    def test_an_edited_post_carries_the_label_unless_it_is_emptied(self):
+        for label, marks in (("改过", 1), ("", 0)):
+            with self.subTest(label=label):
+                self.edit("alpha-collection", lambda c: (c["posts"][0].update(text="改了" + label), c["feed"].update(edited_label=label)))
+                edit, visitor = self.open("""
+                  const edit = b.find('#app').innerHTML;
+                  await b.click('view', {view: 'visitor'});
+                  return [edit, b.find('#app').innerHTML];
+                """)
+                self.assertEqual(visitor.count('class="post-edited"'), marks)
+                self.assertIn('data-field="feed.edited_label"', edit)
+
+    def test_arrows_move_only_posts_without_a_time_past_each_other(self):
+        def three(content):
+            content["posts"].append({"id": "timed", "text": "", "locked": False, "items": [], "publish_at": 1700000000})
+        self.edit("alpha-collection", three)
+        posts = self.open(self.PICTURES + """
+          await b.click('edit', {edit: 'down', i: '0'});   // the one with a time: stays
+          await b.click('edit', {edit: 'up', i: '1'});     // the first without: nothing above it to pass
+          await b.click('edit', {edit: 'down', i: '1'});
+          return saved();
+        """)
+        self.assertEqual([p["id"] for p in posts], ["timed", "p-paid-1", "p-free"])
+
     def test_pinning_a_post_unpins_the_other_and_a_second_click_unpins_it(self):
         for clicks, expected in (("0", [True, False]), ("01", [False, True]), ("011", [False, False])):
             with self.subTest(clicks=clicks):
@@ -109,9 +177,11 @@ class EditorScriptTests(CreatorHarness):
                 """, clicks=clicks), expected)
 
     def test_reordering_steps_over_the_pinned_post(self):
-        page = self.admin_page()["content"]["posts"]
-        third = {**page[0], "id": "p-3", "items": []}
-        self.edit("alpha-collection", lambda c: (c["posts"][1].update(pinned=True), c["posts"].append(third)))
+        content = self.admin_page()["content"]   # stored directly: saved before posts had times, which is when arrows apply
+        content["posts"][1]["pinned"] = True
+        content["posts"].append({**content["posts"][0], "id": "p-3", "items": []})
+        self.edit("alpha-collection", lambda c: None)
+        self.execute("UPDATE pages SET content_json=? WHERE collection_id='alpha'", (json.dumps(content),))
         order = self.open(self.PICTURES + "await b.click('edit', {edit: 'down', i: '0'}); return (await saved()).map(p => p.id);")
         self.assertEqual(order, ["p-3", "p-paid-1", "p-free"])
 
@@ -371,6 +441,15 @@ class StatsScriptTests(CreatorHarness):
                 self.assertIn(f'停留时长</span><span class="stat-value">{shown}<', html)
                 self.assertIn(f'很快离开</span><span class="stat-value">{"—" if seconds is None else "25.0%"}<', html)
 
+    def test_the_tab_shows_the_steps_of_the_new_app_and_its_best_posts(self):
+        stats = self.stats()
+        self.assertNotIn("新版：", self.open("return b.find('#app').innerHTML;", stats=stats))   # nobody used it: nothing to show
+        stats["app"] = {"visitors": 4, "steps": [{"step": "posts", "visitors": 4, "times": 9}, {"step": "plans", "visitors": 1, "times": 1}],
+                        "posts": [{"by": "桃桃", "text": "<b>海边", "visitors": 3, "plans": 1, "pay": 0}, {"by": None, "text": None, "visitors": 1, "plans": 0, "pay": 0}]}
+        html = self.open("return b.find('#app').innerHTML;", stats=stats)
+        for text in ("新版：", "看动态", "打开订阅窗口", "25.0%", "&lt;b&gt;海边", "已删除"):
+            self.assertIn(text, html)
+
     def test_source_names_from_links_are_escaped(self):
         stats = self.stats()
         stats["sources"][0]["label"] = "<img src=x>"
@@ -381,7 +460,7 @@ class StatsScriptTests(CreatorHarness):
           Object.assign(location, {pathname: data.path, search: data.search, host: 'shop.example'});
           document.referrer = data.referrer;
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           return b.calls.find(c => c.key === 'POST /api/stats/event').body;
         """, page=self.visit("beta-collection").json(), search=search, referrer=referrer, path=path)
 
@@ -409,7 +488,7 @@ class StayScriptTests(CreatorHarness):
           const show = async state => { document.visibilityState = state; await b.fire(document, 'visibilitychange'); };
           location.pathname = '/c/beta-collection';
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, 'POST /api/stats/stay': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
         """ + script + """
           await b.settle();
           return b.calls.filter(c => c.key === 'POST /api/stats/stay').map(c => c.body);
@@ -444,7 +523,7 @@ class ScrollCueTests(CreatorHarness):
           b.find('#scrollCue').rect = {left: 370, right: 416, top: 856, bottom: 914};
           b.find('#app ' + data.button).rect = {left: 30, right: 400, top: data.top, bottom: data.top + 44};
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           return b.find('#scrollCue').classList.contains('is-on');
         """, page=self.visit("beta-collection").json(), top=pay_top, button=button)
 
@@ -453,6 +532,40 @@ class ScrollCueTests(CreatorHarness):
 
     def test_the_cue_steps_aside_for_a_buyers_zip_button_too(self):
         self.assertFalse(self.cue_shown(816, ".owned-card .btn"))
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class NewAppLinkTests(CreatorHarness):
+    """The new app leads here for what is sold on this page, and has a way back."""
+    def arrive(self, hash="", social={"back": "回去"}, path="/c/beta-collection", **page_has):
+        page = {**self.visit("beta-collection").json(), **page_has}
+        page["site"]["social"] = social
+        return run("""
+          Object.assign(location, {pathname: data.path, hash: data.hash});
+          let back = '';
+          for (const top of ['#app .cover-top', '#app .bpage', '#app .return-recovery']) b.find(top).insertAdjacentHTML = (where, html) => { back += html; };
+          window.PDBPage = {render: () => '', layout() {}};
+          b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
+          return {modal: b.find('#modalContent').innerHTML, back};
+        """, page=page, hash=hash, path=path)
+
+    def test_a_link_for_her_wechat_or_her_posts_opens_the_payment_window(self):
+        for hash in ("#wechat", "#buy"):
+            with self.subTest(hash=hash):
+                self.assertIn("去支付宝付款", self.arrive(hash)["modal"])
+        self.assertEqual(self.arrive()["modal"], "")
+
+    def test_there_is_a_way_back_only_while_the_new_app_is_open(self):
+        self.assertIn('href="/u/beta-collection"', self.arrive()["back"])
+        self.assertNotIn("/u/", self.arrive(social=None)["back"])
+
+    def test_every_kind_of_page_has_the_way_back_in_the_admins_word(self):
+        for path, more, to in (("/c/beta-collection", {}, "/u/beta-collection"), ("/c/beta-collection", {"variant": "b", "bpage": {"texts": [], "offers": []}}, "/u/beta-collection"), ("/payment/return", {}, "/")):
+            with self.subTest(path=path, more=more):
+                back = self.arrive(path=path, **more)["back"]
+                self.assertIn(f'href="{to}"', back)
+                self.assertIn('aria-label="回去"', back)
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
@@ -466,7 +579,7 @@ class ParkedOrderTests(CreatorHarness):
           location.pathname = '/c/beta-collection';
           b.store.set('paiddrive.pendingOrder', 'o1');
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/orders/o1/refresh': data.order, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           await b.fire(document, 'visibilitychange');
           await b.click('action', {action: 'purchase', tier: 'wechat'});
           return {modal: b.find('#modalContent').innerHTML, bootstraps: b.calls.filter(c => c.key === 'GET /api/bootstrap').length};
@@ -498,7 +611,7 @@ class CheckoutEmailTests(CreatorHarness):
           window.open = () => ({close() {}, location: {}});
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {},
             'POST /api/orders': {id: 'o1', reference: 'R1', status: 'pending', collection_slug: 'alpha-collection', pay_url: 'https://pay/1'}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           await b.click('action', {action: 'purchase', tier: 'wechat'});
           const shown = b.find('#modalContent').innerHTML;
           const form = {dataset: {form: 'checkout', tier: 'wechat'}, elements: {email: {value: data.email}}, reportValidity: () => true, querySelector: () => b.find("#payButton")};

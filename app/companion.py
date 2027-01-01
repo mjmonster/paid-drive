@@ -13,6 +13,7 @@ import re
 
 from . import companion_rules as rules
 from .access import now
+from .page import is_out
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ TEMPLATE = {
 
 def starter(page) -> dict:
     """A first draft from what everyone can already read on her page."""
-    posts = [rules.plain(p["text"]) for p in page["posts"] if not p["locked"]]
+    posts = [rules.plain(p["text"]) for p in page["posts"] if not p["locked"] and is_out(p)]
     facts = "\n".join(filter(None, [rules.plain(page["profile"]["bio"]), *posts]))
     return {**{f.name: "" for f in FIELDS}, **TEMPLATE, "facts": facts[:next(f.longest for f in FIELDS if f.name == "facts")]}
 
@@ -158,7 +159,7 @@ def switch(con, creator_id, to) -> bool:
 
 def opening(persona, page) -> str:
     """What a fan reads before anyone has typed. The post it mentions is checked like anything else the AI says."""
-    latest = next((rules.plain(p["text"]) for p in page["posts"] if not p["locked"] and rules.plain(p["text"])), "")
+    latest = next((rules.plain(p["text"]) for p in page["posts"] if not p["locked"] and is_out(p) and rules.plain(p["text"])), "")
     latest = " ".join(latest.split())
     text = persona["opening"].replace(LATEST_POST, latest if len(latest) <= 40 else latest[:40] + "…")
     if not text or (LATEST_POST in persona["opening"] and not latest) or rules.has_paid(text, page) or rules.after(text, page):

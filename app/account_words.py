@@ -50,7 +50,7 @@ class AccountWords(BaseModel):
     panel_all: _words(16) = "查看全部和设置"
     save_prompt: _words(24) = "注册账号，换手机也能看"
     kept: _words(60) = "已存入你的账号，换手机登录后也能看到。"
-    back: _words(12) = "返回主页"
+    back: _words(12) = "返回"
     register_title: _words(20) = "注册账号"
     register_text: _words(120) = "不需要手机号。注册后，换手机登录也能看到已购内容。"
     quick_button: _words(16) = "同意协议，一键注册"

@@ -20,17 +20,10 @@
     toastTimer: null, pollTimer: null, pollCount: 0, previousFocus: null, returnRecovery: false,
     player: false, videoLink: '',
   };
-  const arrival = cameFrom();   // read now: the page tidies its address before it reports the visit
+  const VISITS = window.PDVisits, arrival = VISITS.arrival();   // read now: the page tidies its address before it reports the visit
   const modal = $('#modal');
   const modalContent = $('#modalContent');
 
-  // What brought the visitor here: the link's ?src= tag and the site (host only) that linked to us.
-  function cameFrom() {
-    let referrer = null;
-    try { referrer = new URL(document.referrer).hostname; } catch { /* opened directly, or the app does not say */ }
-    if (location.pathname === '/payment/return' || (referrer && document.referrer.split('/')[2] === location.host)) referrer = null;
-    return {src: new URLSearchParams(location.search).get('src')?.slice(0, 100) ?? null, referrer};
-  }
   function getSlug() {
     const match = location.pathname.match(/^\/c\/([^/]+)/);
     if (!match) return null;
@@ -139,6 +132,7 @@
     if (state.data.variant === 'b' && state.data.bpage) { renderB(); return; }
     const ctx = context();
     $('#app').innerHTML = window.PDPage.render(state.data.page, ctx);
+    drawWayBack();
     drawChatEntrance();
     drawAccountEntrance();
     updateScrollCue();
@@ -184,6 +178,25 @@
     try { wanted = JSON.parse(sessionStorage.getItem('pd-buy')); sessionStorage.removeItem('pd-buy'); } catch { /* nothing to resume */ }
     if (wanted?.slug === state.slug && wanted.tier === 'plans') { if (!mustLogIn() && !unlocked()) showPlans(); return; }
     if (wanted?.slug === state.slug && !mustLogIn() && !owns(wanted.tier) && state.data.page.for_sale) showCheckout(wanted.tier);
+  }
+
+  /** The new app (social.js) leads here for what is sold on this page: her WeChat, or her posts when she sells them once. */
+  function openWanted() {
+    const wanted = {'#wechat': 'wechat', '#buy': state.data.page.content_price_cents ? 'content' : 'wechat'}[location.hash || ''];
+    if (!wanted) return false;
+    history.replaceState(null, '', location.pathname);
+    const {subscribe, for_sale} = state.data.page;
+    if (owns(wanted)) { if (wechat()) scrollToContact(); return true; }
+    if (!for_sale) return true;
+    if (subscribe?.on && !(wanted === 'wechat' && subscribe.wechat_alone)) showPlans();
+    else if (mustLogIn()) goLogIn(wanted);
+    else showCheckout(wanted);
+    return true;
+  }
+  /** Back to the new app, while it is open. */
+  function drawWayBack(top = '#app .cover-top') {
+    const app = state.data.site.social;
+    if (app) $(top)?.insertAdjacentHTML('afterbegin', `<a class="to-app" href="${state.slug ? '/u/' + encodeURIComponent(state.slug) : '/'}" aria-label="${esc(app.back)}">${icons.left}</a>`);
   }
 
   // The way into her AI chat, a page of its own: a button beside her avatar and, if the admin placed it, the small box.
@@ -235,6 +248,7 @@
     window.PDBPage.layout($('#app'), state.data.bpage, id => '/page-media/' + encodeURIComponent(id));
     if (state.data.account?.open) $('#app .b-support')?.insertAdjacentHTML('beforeend', ` · <a href="${esc(accountUrl())}">${esc(state.data.account.name ? state.data.account.mine : state.data.account.entry)}</a>`);
     if (state.data.account?.open || state.data.account?.name) $('#app .bpage')?.insertAdjacentHTML('afterbegin', `<p class="b-account">${accountButton('')}</p>`);
+    drawWayBack('#app .bpage');
     updateScrollCue();
   }
 
@@ -247,6 +261,7 @@
       <div class="stack"><button class="btn btn-primary btn-block" type="button" data-action="support">${esc(supportLabel())}</button>
       <button class="text-button" type="button" data-action="retry">重新检查当前浏览器</button></div>
       <p class="fine">返回链接本身不能证明购买成功。确认付款结果前，请勿重复支付。</p></section></div>`;
+    drawWayBack('#app .return-recovery');
   }
 
   // ---- modal plumbing ------------------------------------------------------
@@ -596,28 +611,10 @@
     request('/api/stats/event', {method: 'POST', body: {collection_id: state.data.collection.id, kind, ...arrival}}).catch(() => {});
   }
 
-  // Time on the page, for the same statistics: seconds it is on screen and in use. Reported every 30 s
-  // and on leaving, because apps such as WeChat may close a page without telling it.
-  const STAY_REPORT = 30, STAY_IDLE_MS = 120000;
-  let stayed = 0, lastTouch = 0;
+  // Time on the page, for the same statistics.
   function measureStay() {
-    const touched = () => { lastTouch = Date.now(); };
-    touched();
-    for (const type of ['pointerdown', 'touchmove', 'scroll', 'keydown']) document.addEventListener(type, touched, {passive: true, capture: true});
-    setInterval(() => {
-      if (document.visibilityState !== 'visible' || Date.now() - lastTouch > STAY_IDLE_MS) return;
-      stayed += 1;
-      if (stayed >= STAY_REPORT) reportStay();
-    }, 1000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') reportStay(); else touched(); });
-    window.addEventListener('pagehide', reportStay);
-  }
-  function reportStay() {
-    if (!stayed) return;
-    const seconds = stayed;
-    stayed = 0;
     // keepalive: the browser still sends it while the page closes.
-    request('/api/stats/stay', {method: 'POST', keepalive: true, body: {collection_id: state.data.collection.id, seconds}}).catch(() => {});
+    VISITS.stay(seconds => request('/api/stats/stay', {method: 'POST', keepalive: true, body: {collection_id: state.data.collection.id, seconds}}).catch(() => {}));
   }
 
   // ---- events --------------------------------------------------------------
@@ -741,7 +738,7 @@
         if (pendingOrder()) { showPending(); startPolling(); }
         else if (bought()) showSuccess();
       }
-      else resumeBuying();
+      else if (!openWanted()) resumeBuying();
     } catch (error) {
       $('#loadingState').hidden = true;
       $('#app').setAttribute('aria-busy', 'false');

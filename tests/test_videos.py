@@ -409,7 +409,7 @@ class VideoPageTests(VideoHarness):
       location.pathname = '/c/alpha-collection';
       Object.defineProperty(globalThis, 'navigator', {value: {userAgent: data.agent || 'Safari'}, configurable: true});
       b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, [`POST /api/videos/${data.video}/link`]: {url: 'http://t/video/x?token=abc', minutes: 30}});
-      await b.load(data.files.render, data.files.subscribe, data.files.app);
+      await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
       const html = b.find('#app').innerHTML;
       const player = Object.assign(b.find('video'), {log: [], play() { this.log.push('play'); return Promise.resolve(); },
         pause() { this.log.push('pause'); }, removeAttribute(n) { this.log.push('drop ' + n); }, load() { this.log.push('load'); }});

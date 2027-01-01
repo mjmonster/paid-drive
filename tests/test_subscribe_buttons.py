@@ -15,7 +15,7 @@ class HerPageTests(SwitchHarness):
     OPEN = """location.pathname = '/c/alpha-collection'; const opened = []; window.open = () => { const tab = {closed: false, location: {}, close() { this.closed = true; }}; opened.push(tab); return tab; };
       const waits = []; const timer = globalThis.setTimeout; globalThis.setTimeout = (fn, ms) => { if (ms === 3000) { waits.push(fn); return 1; } return timer(fn, 0); };
       b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, 'POST /api/subscriptions': data.order, 'POST /api/subscriptions/s1/refresh': {...data.order, status: data.confirmed ? 'paid' : 'pending', expires_at: 1800000000}});
-      await b.load(data.files.render, data.files.subscribe, data.files.app); const app = () => b.find('#app').innerHTML, sheet = () => b.find('#modalContent').innerHTML;"""
+      await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app); const app = () => b.find('#app').innerHTML, sheet = () => b.find('#modalContent').innerHTML;"""
     ORDER = {"id": "s1", "reference": "2026", "status": "pending", "name": "<会员>", "days": 30, "amount_cents": 1990, "starts_at": None, "expires_at": None, "pay_url": "https://pay.example/submit.php?x=1"}
 
     def page(self, script, phone=None, order=None, **data):
