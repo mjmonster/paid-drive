@@ -87,7 +87,7 @@ class CreatorOrder(BaseModel):
 
 
 def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
-             limit, check_origin, chat_site):
+             limit, check_origin, chat_site, check_order):
     base = settings.admin_path
     if not base:
         return
@@ -317,6 +317,17 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         if not found:
             raise HTTPException(404, "未找到这笔订单。")
         return found
+
+    @application.post(base + "/api/orders/{reference}/check", include_in_schema=False)
+    async def check_payment(reference: str, request: Request):
+        """Customer service asks ZPay about an order whose payment we never heard of. Only ZPay's yes opens anything."""
+        session = current_admin(request, write=True)
+        outcome, reason = await check_order(reference)
+        if not outcome:
+            raise HTTPException(404, "未找到这笔订单。")
+        with db.transaction() as con:
+            audit(con, "payment_checked", f"{reference} {outcome} by {session['username']}")
+            return {"outcome": outcome, "reason": reason, "order": orders.detail(con, settings.app_mode, reference)}
 
     @application.get(base + "/api/earnings", include_in_schema=False)
     def get_earnings(request: Request):

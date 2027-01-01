@@ -407,6 +407,7 @@ p.cp-ready{max-width:none;font-size:14px}
 .us-text{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;line-height:1.6}
 /* 「订阅」 */
 .us-form{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
+#usGive{margin-bottom:10px}
 .us-form small,.us .stats-table small{font-weight:400;color:var(--sub)}
 .us-form .acct-tick{display:flex;font-weight:400;margin:0}
 .us-form .acct-tick input{width:20px;height:20px;margin:0}

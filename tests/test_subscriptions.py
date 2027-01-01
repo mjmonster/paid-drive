@@ -180,8 +180,8 @@ class AccessTests(PlanHarness):
         self.assertEqual([(s["name"], s["creator"]) for s in phone.me["subscriptions"]], [("全站会员", None)])
 
 
-class LiveSubscriptionTests(test_app.IsolatedProject):
-    """The real site: nothing opens before ZPay confirms, and one payment counts once."""
+class LiveHarness(test_app.IsolatedProject):
+    """The real site, with a plan on sale and someone logged in. ``answer``: what ZPay says when asked."""
     notify = test_app.LivePaymentTests.notify
 
     def notification(self, order, trade="provider-payment-1"):
@@ -216,6 +216,10 @@ class LiveSubscriptionTests(test_app.IsolatedProject):
 
     def terms(self):
         return self.rows("SELECT status,starts_at,expires_at FROM subscriptions ORDER BY rowid")
+
+
+class LiveSubscriptionTests(LiveHarness):
+    """Nothing opens before ZPay confirms, and one payment counts once."""
 
     def test_it_is_charged_at_its_price_and_opens_when_zpay_confirms(self):
         order = self.place()

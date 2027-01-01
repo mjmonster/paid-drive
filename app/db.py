@@ -419,6 +419,25 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     revoked_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, expires_at);
+-- Plans customer service opened without a payment, with the plan as it was then. Never in `subscriptions`: every row there is money.
+CREATE TABLE IF NOT EXISTS given_plans (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    plan_id TEXT NOT NULL REFERENCES plans(id),
+    name TEXT NOT NULL,
+    creator_id TEXT REFERENCES creators(id),
+    days INTEGER NOT NULL,
+    features_json TEXT NOT NULL,
+    daily_replies INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    given_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    starts_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_given_plans_user ON given_plans(user_id, expires_at);
 -- AI replies used of a subscription's daily ones, per Beijing day. scope = the uploader, or '' for a plan of all uploaders.
 CREATE TABLE IF NOT EXISTS daily_replies (
     user_id TEXT NOT NULL REFERENCES users(id),

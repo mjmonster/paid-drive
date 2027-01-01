@@ -3,7 +3,7 @@
 window.PDUsers = (() => {
   'use strict';
   const {esc} = window.PDPage;
-  const s = {root: null, ctx: null, data: null, found: null, q: '', armed: '', link: null, given: null};
+  const s = {root: null, ctx: null, data: null, found: null, q: '', armed: '', link: null, given: null, giving: null};   // giving: {id, user, plans, creators} while a plan is being opened for someone
   const el = id => document.querySelector('#' + id);
   const when = seconds => new Date(seconds * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai', hour12: false});
   const tool = (action, label, data = {}, cls = '') => {
@@ -12,7 +12,7 @@ window.PDUsers = (() => {
   };
 
   async function open(root, ctx) {
-    Object.assign(s, {root, ctx, data: null, found: null, q: '', armed: '', link: null, given: null});
+    Object.assign(s, {root, ctx, data: null, found: null, q: '', armed: '', link: null, given: null, giving: null});
     root.innerHTML = '<p class="stats-loading">正在加载…</p>';
     try {
       const [data, found] = await Promise.all([ctx.api('/api/accounts'), search()]);
@@ -50,11 +50,24 @@ window.PDUsers = (() => {
     el('usList').innerHTML = `<h2 class="stats-title">用户 <small>${total} 个</small></h2>
       <form class="cr-add" id="usFind"><input name="q" type="search" maxlength="254" autocomplete="off" value="${esc(s.q)}" aria-label="查找用户" placeholder="用户名或邮箱"><button class="btn btn-primary" type="submit">查找</button></form>
       ${s.given ? `<p class="us-given">「${esc(s.given.username)}」的新密码，只显示这一次：<strong>${esc(s.given.password)}</strong></p>` : ''}
+      ${giving()}
       ${users.length ? `<table class="stats-table"><thead><tr>${['用户名', '邮箱', '已购', '注册时间', '最近登录', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${users.map(u =>
         `<tr><th scope="row">${esc(u.username)}${u.disabled ? ' <span class="cr-status">已停用</span>' : ''}</th><td>${esc(u.email || '没有留')}</td><td>${u.purchases}</td><td>${when(u.created_at)}</td><td>${when(u.last_login_at)}</td>
-        <td class="cr-tools">${tool('reset', '重置密码', {id: u.id})}${u.email ? tool('free', '清除邮箱', {id: u.id}) : ''}${u.disabled ? tool('enable', '恢复', {id: u.id}) : tool('disable', '停用', {id: u.id}, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的用户。</p>'}
+        <td class="cr-tools">${tool('give', '开通套餐', {id: u.id}, 'go')}${tool('reset', '重置密码', {id: u.id})}${u.email ? tool('free', '清除邮箱', {id: u.id}) : ''}${u.disabled ? tool('enable', '恢复', {id: u.id}) : tool('disable', '停用', {id: u.id}, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的用户。</p>'}
       ${users.length < total ? `<button class="btn btn-ghost" type="button" data-us="more">再显示一些（还有 ${total - users.length} 个）</button>` : ''}
       <p class="stats-note">邮箱是用户自己填的，没有验证过，一个邮箱只能用于一个账号。如果有人填了别人的邮箱，核对后可以清除。重置密码前，请先核对订单号等购买信息，确认是本人。重置或停用后，这个账号在所有设备上都会退出；停用不会删除任何内容。</p>`;
+  }
+
+  /** Opening a plan without a payment. The id is chosen once, so sending again after a lost answer opens it once. */
+  function giving() {
+    if (!s.giving) return '';
+    const {user: who, plans, creators} = s.giving, whose = id => id ? creators.find(c => c.id === id)?.name || id : '全部UP主';
+    return `<form id="usGive" class="cp-settings us-form"><h3>为「${esc(who.username)}」开通套餐</h3>
+      <p class="stats-note">不收款，不计入收入。如果这位顾客已经付款，请先到「订单」里打开那笔订单，点「核实支付」：查到付款就会自动开通，不用在这里再开一次。</p>
+      ${plans.length ? `<label>套餐<select name="plan_id">${plans.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(whose(p.creator_id))} · ${p.days} 天${p.on_sale ? '' : '（未上架）'}</option>`).join('')}</select></label>
+      <label>原因<small> 必填，只有后台能看到</small><input name="reason" maxlength="200" required placeholder="例如：付款了但没有开通，支付单号…"></label>
+      <p class="lk-save"><button class="btn btn-primary" type="submit">开通</button><button class="btn btn-ghost" type="button" data-us="give-close">取消</button></p>`
+        : '<p class="stats-note">还没有套餐，请先在「订阅」里新建一个。</p><p class="lk-save"><button class="btn btn-ghost" type="button" data-us="give-close">关闭</button></p>'}</form>`;
   }
 
   function words() {
@@ -77,6 +90,11 @@ window.PDUsers = (() => {
     'copy-link': () => copy(s.link.url),
     remove: ({id, page}) => changed(`/api/accounts/uploaders/${encodeURIComponent(id)}/${encodeURIComponent(page)}`, 'DELETE', undefined, '已取消关联。'),
     cancel: ({id}) => changed('/api/accounts/invites/' + encodeURIComponent(id), 'DELETE', undefined, '已撤回。'),
+    async give({id}) {
+      const {plans, creators} = await s.ctx.api('/api/subscriptions');
+      s.giving = {id: crypto.randomUUID().replaceAll('-', ''), user: s.found.users.find(u => u.id === id), plans, creators};
+    },
+    'give-close': () => { s.giving = null; },
     async reset({id}) { s.given = await s.ctx.api(user(id) + '/password', {method: 'POST'}); },
     async free({id}) { await changed(user(id) + '/email', 'DELETE', undefined, '已清除邮箱。'); s.found = await search(); },
     async disable({id}) { await changed(user(id) + '/active', 'PUT', {on: false}, '已停用。'); s.found = await search(); },
@@ -96,10 +114,18 @@ window.PDUsers = (() => {
     if (chosen && el('usCreator')) el('usCreator').value = chosen;
   });
   document.addEventListener('submit', async event => {
-    const find = event.target.closest('#usFind'), form = event.target.closest('#usWordsForm');
-    if (!find && !form) return;
+    const find = event.target.closest('#usFind'), form = event.target.closest('#usWordsForm'), gift = event.target.closest('#usGive');
+    if (!find && !form && !gift) return;
     event.preventDefault();
     try {
+      if (gift) {
+        const {id, user: who} = s.giving;
+        await s.ctx.api('/api/subscriptions/given', {method: 'POST', body: {id, user_id: who.id, plan_id: gift.elements.plan_id.value, reason: gift.elements.reason.value.trim()}});
+        s.giving = null;
+        s.ctx.toast(`已开通。在「订阅」里可以查看和停止。`);
+        redraw();
+        return;
+      }
       if (find) { s.q = find.elements.q.value.trim(); s.found = await search(); s.given = null; redraw(); return; }
       s.data = await s.ctx.api('/api/accounts/words', {method: 'PUT', body: Object.fromEntries(s.data.fields.map(({name}) => [name, form.elements[name].value.trim()]))});
       s.ctx.toast('已保存，立刻生效。');
