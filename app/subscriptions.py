@@ -13,13 +13,14 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing import Annotated
 
-from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, stats
+from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, direct_settings, stats
 from .access import audit, now, trade_taken
 from .payments import new_reference
 
 DAY = 86400
 # What a plan can open. A new feature of the site is one line here, and then a tick box on every plan.
-FEATURES = {"posts": "付费动态", "companion": "AI 聊天", "wechat": "微信"}
+PERSON = "person"
+FEATURES = {"posts": "付费动态", "companion": "AI 聊天", PERSON: "真人聊天", "wechat": "微信"}
 
 
 def _words(longest, shortest=0):
@@ -54,7 +55,8 @@ class Plan(BaseModel):
 # What the admin's form starts from: never an empty page. The prices are only a start.
 TEMPLATES = [Plan(name="内容会员", creator_id=None, days=30, price_cents=1990, features=["posts"], ).model_dump(),
              Plan(name="内容 + AI 会员", creator_id=None, days=30, price_cents=2990, features=["posts", "companion"], daily_replies=50, badge="推荐").model_dump(),
-             Plan(name="微信会员", creator_id=None, days=30, price_cents=1990, features=["wechat"]).model_dump()]
+             Plan(name="微信会员", creator_id=None, days=30, price_cents=1990, features=["wechat"]).model_dump(),
+             Plan(name="真人聊天会员", creator_id=None, days=30, price_cents=4990, features=["posts", PERSON]).model_dump()]
 
 
 # ---- plans --------------------------------------------------------------------------
@@ -80,8 +82,20 @@ def get_plan(con, plan_id) -> dict | None:
     return _plan(row) if row else None
 
 
-def on_sale(con, creator_id) -> list:
-    return [p for p in map(_plan, con.execute("SELECT * FROM plans WHERE on_sale=1 AND (creator_id IS NULL OR creator_id=?) ORDER BY position,rowid", (creator_id,)))]
+def on_sale(con, creator_id, user_id=None) -> list:
+    """What her page offers to this account. A plan with the chat with a person only to who could use it there."""
+    return [p for p in map(_plan, con.execute("SELECT * FROM plans WHERE on_sale=1 AND (creator_id IS NULL OR creator_id=?) ORDER BY position,rowid", (creator_id,)))
+            if PERSON not in p["features"] or direct_settings.sold_to(con, user_id, creator_id)]
+
+
+def may_buy(con, plan, user_id) -> bool:
+    return plan["on_sale"] and (PERSON not in plan["features"] or direct_settings.sold_to(con, user_id, plan["creator_id"]))
+
+
+def holders(con, mode, feature, creator_id) -> int:
+    """How many accounts have this feature for this uploader now."""
+    return con.execute(f"SELECT COUNT(DISTINCT s.user_id) FROM {_HELD} s,json_each(s.features_json) f WHERE {_VALID} AND s.starts_at<=? AND f.value=? AND (s.creator_id IS NULL OR s.creator_id=?)",
+                       (mode, now(), now(), feature, creator_id)).fetchone()[0]
 
 
 def _known_creator(con, plan):
@@ -129,7 +143,7 @@ def offered(con, mode, user_id, creator_id) -> dict:
     """What her page shows about subscriptions, beside its words (app/page.py)."""
     if not subscribing(con, creator_id):
         return {"on": False, "wechat_alone": True, "plans": [], "mine": []}
-    return {"on": True, "wechat_alone": wechat_alone(con, creator_id), "plans": on_sale(con, creator_id), "mine": [brief(s) for s in of_user(con, mode, user_id) if s["creator_id"] in (None, creator_id)] if user_id else []}
+    return {"on": True, "wechat_alone": wechat_alone(con, creator_id), "plans": on_sale(con, creator_id, user_id), "mine": [brief(s) for s in of_user(con, mode, user_id) if s["creator_id"] in (None, creator_id)] if user_id else []}
 
 
 _COLUMNS = ("name", "creator_id", "days", "price_cents", "original_cents", "features_json", "daily_replies", "badge", "note", "button")

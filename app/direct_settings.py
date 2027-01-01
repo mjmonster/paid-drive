@@ -59,6 +59,37 @@ def set_banned(con, words):
     con.execute("UPDATE direct_settings SET banned=? WHERE id=1", ("\n".join(line.strip() for line in words.splitlines() if line.strip()),))
 
 
+# ---- the uploaders who take part ---------------------------------------------------------------
+
+def answering(con, creator_id) -> int:
+    """How many accounts answer for her."""
+    return con.execute("SELECT COUNT(*) FROM uploader_pages WHERE creator_id=?", (creator_id,)).fetchone()[0]
+
+
+def uploader_on(con, creator_id) -> bool:
+    """Switched on, and someone is there to answer: when the last one is removed she is closed by itself."""
+    row = con.execute("SELECT is_on FROM direct_uploaders WHERE creator_id=?", (creator_id,)).fetchone()
+    return bool(row and row["is_on"]) and answering(con, creator_id) > 0
+
+
+def switch_uploader(con, creator_id, on):
+    if on and not answering(con, creator_id):
+        raise ValueError("还没有人能替她回复。请先在「用户」里邀请一个UP主账号。")
+    con.execute("INSERT INTO direct_uploaders(creator_id,is_on,updated_at) VALUES(?,?,?) ON CONFLICT(creator_id) DO UPDATE SET is_on=excluded.is_on,updated_at=excluded.updated_at", (creator_id, on, now()))
+
+
+def is_open_to(con, user_id) -> bool:
+    """Whether the chat is there for this account at all. While it is a test: for the test accounts."""
+    return bool(user_id) and stage(con) == "test" and is_tester(con, user_id)
+
+
+def sold_to(con, user_id, creator_id) -> bool:
+    """Whether a plan with the chat may be shown to them on her page (None: a plan for all, which needs one uploader who
+    takes part). Nobody pays for a chat they cannot open."""
+    return is_open_to(con, user_id) and (uploader_on(con, creator_id) if creator_id else any(
+        uploader_on(con, r["creator_id"]) for r in con.execute("SELECT creator_id FROM direct_uploaders WHERE is_on=1").fetchall()))
+
+
 # ---- test accounts ------------------------------------------------------------------------
 
 def is_tester(con, user_id) -> bool:

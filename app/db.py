@@ -523,6 +523,12 @@ CREATE TABLE IF NOT EXISTS direct_people (
     muted_reason TEXT,
     muted_by TEXT
 );
+-- Which uploaders take part in the chat with a person (app/direct_settings.py).
+CREATE TABLE IF NOT EXISTS direct_uploaders (
+    creator_id TEXT PRIMARY KEY REFERENCES creators(id),
+    is_on INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- One for each fan and uploader (app/direct_messages.py). read_to: the last message each side has seen. revision goes up when an older message is removed.
 CREATE TABLE IF NOT EXISTS direct_conversations (
     id TEXT PRIMARY KEY,

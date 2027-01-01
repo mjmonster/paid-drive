@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_settings as chat, direct_terms as terms
+from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_settings as chat, direct_terms as terms, subscriptions
 from .access import audit
 
 
@@ -14,6 +14,10 @@ class Form(BaseModel):
 
 class StageForm(Form):
     stage: str = Field(max_length=20)
+
+
+class Switch(Form):
+    on: bool
 
 
 class BannedForm(Form):
@@ -32,13 +36,17 @@ class TesterForm(Form):
     username: str = Field(max_length=40)
 
 
-def register(application, *, base, db, current_admin):
+def register(application, *, base, settings, db, current_admin):
     base += "/api/direct"
 
     def overview(con) -> dict:
-        names = {c["id"]: c["name"] for c in creators.names(con)}
+        names, plans = {c["id"]: c["name"] for c in creators.names(con)}, subscriptions.plans(con)
         return {"stage": chat.stage(con), "testers": chat.testers(con), "limits": chat.limits(con).model_dump(),
                 "terms": {"id": terms.fingerprint(terms.load(con)), **terms.load(con).model_dump()}, "fields": terms.FIELDS,
+                "uploaders": [{"id": c["id"], "name": c["name"], "on": chat.uploader_on(con, c["id"]), "answering": chat.answering(con, c["id"]), **messages.figures(con, c["id"]),
+                               "subscribers": subscriptions.holders(con, settings.app_mode, subscriptions.PERSON, c["id"]),
+                               "plans": sum(subscriptions.PERSON in p["features"] and p["on_sale"] and p["creator_id"] in (None, c["id"]) for p in plans)}
+                              for c in creators.names(con) if creators.status(con, c["id"]) != "removed"],
                 "banned": chat.banned(con), "people": people.restricted(con), "cases": [{**case, "uploader": names.get(case["creator_id"])} for case in cases.listing(con)]}
 
     def change(request, event, reference, work):
@@ -62,6 +70,15 @@ def register(application, *, base, db, current_admin):
     @application.put(base + "/stage", include_in_schema=False)
     def put_stage(payload: StageForm, request: Request):
         return change(request, "direct_stage", payload.stage, lambda con: chat.switch(con, payload.stage))
+
+    @application.put(base + "/uploaders/{creator_id}", include_in_schema=False)
+    def switch_uploader(creator_id: str, payload: Switch, request: Request):
+        """Her chat, for who has a plan with it. Off: what was said can still be read."""
+        def switch(con):
+            if creators.status(con, creator_id) in (None, "removed"):
+                return False
+            chat.switch_uploader(con, creator_id, payload.on)
+        return change(request, "direct_uploader_on" if payload.on else "direct_uploader_off", creator_id, switch)
 
     @application.put(base + "/limits", include_in_schema=False)
     def put_limits(payload: chat.Limits, request: Request):

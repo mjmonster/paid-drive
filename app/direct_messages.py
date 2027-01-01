@@ -4,6 +4,7 @@ One conversation for each pair, begun by the fan's first message. The id of a me
 ids only go up. Functions take an open connection.
 """
 import re
+from statistics import median
 import uuid
 
 from .access import now
@@ -174,6 +175,24 @@ def inbox(con, creator_ids, offset=0) -> dict:
     rows = con.execute(f"SELECT * FROM {_inbox(creator_ids)} ORDER BY urgent DESC,waiting_since IS NULL,waiting_since,CASE WHEN waiting_since IS NULL THEN -last_id ELSE last_id END LIMIT ? OFFSET ?",
                        (*creator_ids, PAGE_SIZE + 1, offset)).fetchall()
     return {"conversations": [dict(r) for r in rows[:PAGE_SIZE]], "more": len(rows) > PAGE_SIZE}
+
+
+def figures(con, creator_id, days=30) -> dict:
+    """How long her fans wait. ``waiting``: now; ``long``: for more than a day; ``talking``: conversations with a message in
+    the last ``days``; ``usual_wait``: seconds from a fan's first unanswered message to the answer, the middle one of them
+    all, because one forgotten fan would distort an average."""
+    since, began, waits, last = now() - days * DAY, None, [], None
+    for r in con.execute("SELECT m.conversation_id,m.side,m.created_at FROM direct_messages m JOIN direct_conversations c ON c.id=m.conversation_id WHERE c.creator_id=? AND m.created_at>=? ORDER BY m.conversation_id,m.id", (creator_id, since)):
+        if r["conversation_id"] != last:
+            last, began = r["conversation_id"], None
+        if r["side"] == "fan":
+            began = r["created_at"] if began is None else began
+        elif began is not None:
+            waits.append(r["created_at"] - began)
+            began = None
+    now_waiting, too_long = con.execute(f"SELECT COUNT(*),COALESCE(SUM(waiting_since<?),0) FROM {_inbox([creator_id])} WHERE waiting_since IS NOT NULL", (now() - DAY, creator_id)).fetchone()
+    talking = con.execute("SELECT COUNT(DISTINCT c.id) FROM direct_conversations c JOIN direct_messages m ON m.conversation_id=c.id WHERE c.creator_id=? AND m.created_at>=?", (creator_id, since)).fetchone()[0]
+    return {"waiting": now_waiting, "long": too_long, "talking": talking, "usual_wait": median(waits) if waits else None}
 
 
 def pair(con, conversation_id, creator_ids) -> dict | None:

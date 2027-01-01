@@ -14,10 +14,10 @@ window.PDDirect = (() => {
     root.innerHTML = '<p class="stats-loading">正在加载…</p>';
     try { s.data = await ctx.api('/api/direct'); } catch (error) { if (ctx.active()) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
     if (!ctx.active()) return;
-    root.innerHTML = `<div class="stats us">${['Cases', 'Stage', 'Testers', 'People', 'Limits', 'Banned', 'Terms'].map(name => `<section id="ds${name}"></section>`).join('')}</div>`;
+    root.innerHTML = `<div class="stats us">${['Cases', 'Uploaders', 'Stage', 'Testers', 'People', 'Limits', 'Banned', 'Terms'].map(name => `<section id="ds${name}"></section>`).join('')}</div>`;
     lists(); limits(); banned(); terms();
   }
-  const lists = () => { cases(); stage(); testers(); people(); };
+  const lists = () => { cases(); uploaders(); stage(); testers(); people(); };
 
   function cases() {
     const all = s.data.cases, who = c => c.kind === 'report' ? (c.by_side === 'fan' ? `${c.username} 举报了 ${c.uploader}` : `${c.uploader} 举报了 ${c.username}`) : `${c.username}，在和 ${c.uploader} 的聊天里`;
@@ -29,17 +29,24 @@ window.PDDirect = (() => {
       ${all.some(mutable) ? '<label class="di-why">禁言原因（粉丝会看到）<input class="text-input" id="diWhy" maxlength="40" value="违反聊天规则"></label>' : ''}
       <p class="stats-note">点「查看消息」会显示这条消息和前后各 10 条，并记录是谁看的。没有人举报的聊天，这里看不到。UP主账号有问题时，请在「用户」里取消关联。可能想伤害自己的消息，粉丝当时已经看到求助电话，收件箱里也会排在最前面。</p>`;
   }
+  const wait = seconds => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} 分钟` : seconds < 86400 ? `${Math.round(seconds / 360) / 10} 小时` : `${Math.round(seconds / 8640) / 10} 天`;
+  function uploaders() {
+    el('dsUploaders').innerHTML = `<h2 class="stats-title">哪些UP主可以聊</h2><table class="stats-table"><thead><tr>${['UP主', '能聊的订阅', '在等回复', '通常多久回复', '近 30 天在聊', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${s.data.uploaders.map(u =>
+      `<tr><th scope="row">${esc(u.name)} <span class="cr-status${u.on ? ' active' : ''}">${u.on ? '已打开' : '未打开'}</span>${u.answering ? '' : '<br><small>没有人回复：先在「用户」里邀请UP主账号</small>'}${u.on && !u.plans ? '<br><small class="us-warn">没有上架包含「真人聊天」的套餐</small>' : ''}</th>
+      <td>${u.subscribers}</td><td>${u.waiting}${u.long ? `<br><small class="us-warn">${u.long} 人超过一天</small>` : ''}</td><td>${u.usual_wait == null ? '—' : wait(u.usual_wait)}</td><td>${u.talking}</td><td class="cr-tools">${u.on ? tool('leave', '关闭', u.id, 'danger') : tool('join', '打开', u.id, 'go')}</td></tr>`).join('')}</tbody></table>
+      <p class="stats-note">只有打开的UP主，才会卖和显示「真人聊天」。关闭后，以前的消息还能看，但粉丝不能再发，已经付的钱由客服处理。最后一个UP主账号被取消关联时，会自动当作关闭。通常多久回复，是从粉丝第一条没回复的消息算起，取中间值。</p>`;
+  }
   function stage() {
     const on = s.data.stage === 'test';
     el('dsStage').innerHTML = `<h2 class="stats-title">真人聊天</h2><p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '测试中' : '未开放'}</span><span class="cr-tools"><button type="button" class="${on ? 'danger' : 'go'}" data-di="${on ? 'off' : 'test'}">${on ? '停止测试' : '开始测试'}</button></span></p>
-      <p class="stats-note">测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。「新版」需要先开放，或者用预览链接打开。UP主账号在「我的」里打开「收件箱」回复。现在还不能对所有人开放：套餐里的「真人聊天」还没有做好。</p>`;
+      <p class="stats-note">测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。「新版」需要先开放，或者用预览链接打开。UP主账号在「我的」里打开「收件箱」回复。现在还不能对所有人开放。</p>`;
   }
   function testers() {
     const all = s.data.testers;
     el('dsTesters').innerHTML = `<h2 class="stats-title">测试账号 <small>${all.length} 个</small></h2>
       <form class="cr-add" id="diTester"><input name="username" maxlength="40" autocomplete="off" required aria-label="用户名" placeholder="用户名"><button class="btn btn-primary" type="submit">添加</button></form>
       ${all.length ? `<table class="stats-table"><tbody>${all.map(t => `<tr><th scope="row">${esc(t.username)}</th><td class="cr-tools"><button type="button" class="danger" data-di="remove" data-id="${esc(t.user_id)}">移除</button></td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">还没有。先在网站上注册一个账号，再把用户名填在这里。</p>'}
-      <p class="stats-note">不要用UP主账号测试自己的主页：自己不能和自己聊天。移除后，写过的消息还在，重新添加就能看到。</p>`;
+      <p class="stats-note">测试账号也需要包含「真人聊天」的套餐：在「订阅」里新建并上架，测试账号就能看到和购买，顾客看不到；或者在「用户」里直接开通。不要用UP主账号测试自己的主页：自己不能和自己聊天。移除后，写过的消息还在，重新添加就能看到。</p>`;
   }
   function people() {
     const all = s.data.people;
@@ -71,8 +78,9 @@ window.PDDirect = (() => {
     if (s.ctx.active()) { lists(); part(); }
   }
   const one = encodeURIComponent;
-  const ARMED = {message: '删除后，双方都看不到这条消息。再点一次确认。', mute: '这位粉丝不能再给任何UP主发消息。再点一次确认。', close: '处理完后，不能再查看这件事的消息。再点一次确认。', unmute: '解除后，马上可以发消息。再点一次确认。', adult: '请先确认对方已满 18 岁。再点一次确认。'};
+  const ARMED = {leave: '关闭后，已经订阅的粉丝也不能再发消息。再点一次确认。', message: '删除后，双方都看不到这条消息。再点一次确认。', mute: '这位粉丝不能再给任何UP主发消息。再点一次确认。', close: '处理完后，不能再查看这件事的消息。再点一次确认。', unmute: '解除后，马上可以发消息。再点一次确认。', adult: '请先确认对方已满 18 岁。再点一次确认。'};
   const DO = {
+    join: id => change('PUT', '/uploaders/' + one(id), {on: true}, '已打开。'), leave: id => change('PUT', '/uploaders/' + one(id), {on: false}, '已关闭。'),
     test: () => change('PUT', '/stage', {stage: 'test'}, '测试开始了。'), off: () => change('PUT', '/stage', {stage: 'off'}, '测试已停止。'),
     remove: id => change('DELETE', '/testers/' + one(id), undefined, '已移除。'),
     async look(id) { s.look = {id, ...await s.ctx.api(`/api/direct/cases/${one(id)}/look`, {method: 'POST'})}; cases(); },

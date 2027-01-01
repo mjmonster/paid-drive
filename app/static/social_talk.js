@@ -41,7 +41,7 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
     const talk = {...await api(path), path};
     if (!talk.messages) {                            // the notice comes first, or the chat is closed
       now = talk;
-      draw('talk', talk.notice ? view.notice(talk) : view.closed(talk));
+      draw('talk', talk.notice ? view.notice(talk) : talk.offer ? view.offer(talk) : view.closed(talk));
       return;
     }
     talk.after = talk.messages.at(-1)?.id || 0;
@@ -127,5 +127,5 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
   }
   const report = (id, reason) => api(now.path.replace(/\/messages$/, '') + '/report', 'POST', {message_id: Number(id), reason});
   const again = id => send(waiting().find(one => one.client_id === id), now.path);
-  return {open, older, write, again, typing, down, agree, report, notice: () => now.notice};
+  return {open, older, write, again, typing, down, agree, report, notice: () => now.notice, other: () => now?.other, offers: () => Boolean(now?.offer)};
 };

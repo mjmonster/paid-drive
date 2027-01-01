@@ -18,10 +18,21 @@ class ChatHarness(UploaderHarness):
         """The portal's 「真人聊天」 tab."""
         return self.client.request(method, ADMIN + "/api/direct" + path, json=body, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url})
 
-    def joined(self, name="小糖", agreed=True):
+    def chat_plan(self, **changes) -> str:
+        """A plan with 「真人聊天」, by itself."""
+        return self.plan(**{"name": "真人聊天", "creator_id": None, "days": 3660, "features": ["person"], **changes})
+
+    def give(self, name, plan):
+        user = self.rows("SELECT id FROM users WHERE username=?", (name,))[0]["id"]
+        self.ok(self.admin("POST", "/given", {"id": uuid.uuid4().hex, "user_id": user, "plan_id": plan, "reason": "test"}))
+
+    def joined(self, name="小糖", agreed=True, plan=True):
+        """A test account; ``plan``: with one that includes the chat, for every uploader and for years."""
         phone = self.phone()
         self.ok(phone.register(name))
         self.ok(self.desk("POST", "/testers", {"username": name}))
+        if plan:
+            self.give(name, self.chat_plan(on=False))
         if agreed:
             self.ok(self.agree(phone))
         return phone
@@ -33,6 +44,11 @@ class ChatHarness(UploaderHarness):
         return phone.web.post("/api/direct" + path, json=body, headers={"X-CSRF-Token": phone.state()["csrf_token"], "Origin": self.settings.app_url})
 
     def begin_test(self):
+        """The test runs, and both uploaders take part: each has someone who answers."""
+        self.ok(self.phone().register("helper"))
+        self.execute("INSERT INTO uploader_pages(user_id,creator_id,created_at) SELECT users.id,creators.id,1 FROM users,creators WHERE username='helper'")
+        for creator in ("alpha", "beta"):
+            self.ok(self.desk("PUT", f"/uploaders/{creator}", {"on": True}))
         self.ok(self.desk("PUT", "/stage", {"stage": "test"}))
 
     def window(self, phone, slug="alpha-collection", **params):
@@ -73,6 +89,7 @@ class WhoMayChatTests(ChatHarness):
         self.begin_test()
         her = self.invited("alpha", "taotao")
         self.ok(self.desk("POST", "/testers", {"username": "taotao"}))
+        self.give("taotao", self.chat_plan(on=False))
         self.assertEqual((self.window(her).status_code, self.window(her, "beta-collection").status_code), (403, 200))
 
     def test_an_uploader_who_is_not_shown_is_not_found(self):
@@ -225,17 +242,19 @@ class AnsweringTests(InboxHarness):
         self.assertEqual(seen[1], [("在吗", False), ("在的呀", True), ("太好了", False)])
 
     def test_her_window_names_the_fan_by_nickname_only_and_says_how_long_they_subscribe(self):
-        fan, her = self.joined("login_name"), self.invited()
+        fan, her = self.joined("login_name", plan=False), self.invited()
+        self.give("login_name", self.chat_plan(days=30, on=False))
+        self.ok(self.subscribe(fan, self.plan(days=90)))      # without the chat: says nothing about it
         self.ok(self.write(fan))
         conversation = self.rows_of(her)[0]["id"]
-        before = self.ok(self.desk_window(her, conversation))
-        self.assertIsNone(before["other"]["days_left"])
-        self.ok(self.subscribe(fan, self.plan()))
         shown = self.desk_window(her, conversation)
         self.assertEqual(self.ok(shown)["other"]["days_left"], 30)
         self.assertEqual(self.ok(shown)["me"]["slug"], "alpha-collection")
         for answer in (shown, self.inbox(her)):
             self.assertNotIn("login_name", answer.text)
+        self.days = 31
+        self.ok(her.login("taotao"))
+        self.assertIsNone(self.ok(self.desk_window(her, conversation))["other"]["days_left"])
 
     def test_only_who_looks_after_the_page_reads_and_answers(self):
         fan, her, other_page = self.joined(), self.invited(), self.invited("beta", "beibei")
@@ -345,8 +364,8 @@ class NewsTests(InboxHarness):
 class UnreadTests(InboxHarness):
     def setUp(self):
         super().setUp()
-        self.fan, self.her = self.joined(), self.invited()
-        self.ok(self.subscribe(self.fan, self.plan()))
+        self.fan, self.her = self.joined(plan=False), self.invited()
+        self.give("小糖", self.chat_plan(creator_id="alpha", days=30, on=False))
         self.ok(self.write(self.fan, "在吗"))
         self.conversation = self.rows_of(self.her)[0]["id"]
 
@@ -508,7 +527,7 @@ class WayInTests(ChatHarness):
         self.ok(other.register("路人"))
         self.assertEqual([self.uploader(web=p.web)["talk"] for p in (phone, other, self.phone())], ["/chat/alpha-collection", None, None])
         self.ok(self.subscribe(phone, self.plan()))
-        listed, = self.ok(phone.web.get("/api/social/uploaders"))["subscribed"]
+        listed = self.ok(phone.web.get("/api/social/uploaders"))["subscribed"][0]
         self.assertEqual(listed["talk"], "/chat/alpha-collection")
 
     def test_the_window_has_an_address_of_the_app_and_login_leads_back_to_it(self):
@@ -518,9 +537,10 @@ class WayInTests(ChatHarness):
 
     def test_opening_it_is_a_step_in_the_statistics(self):
         phone = self.phone()
-        self.assertEqual(self.post("/api/social/seen", {"step": "talk", "slug": "alpha-collection"}, phone.web).status_code, 204)
-        shown = self.ok(self.client.get(ADMIN + "/api/stats"))["app"]["steps"]
-        self.assertEqual(next(s["visitors"] for s in shown if s["step"] == "talk"), 1)
+        for step in ("talk_offer", "talk"):
+            self.assertEqual(self.post("/api/social/seen", {"step": step, "slug": "alpha-collection"}, phone.web).status_code, 204)
+        shown = {s["step"]: s["visitors"] for s in self.ok(self.client.get(ADMIN + "/api/stats"))["app"]["steps"]}
+        self.assertEqual((shown["talk_offer"], shown["talk"]), (1, 1))
         self.assertRegex((STATIC.parent / "admin_static/stats.js").read_text("utf-8"), r"talk: \['")
 
 
@@ -573,11 +593,11 @@ class WindowTests(unittest.TestCase):
       const write = async text => { b.find('#sWrite').value = text; b.fire(document, 'submit', {target: {dataset: {form: 'talk'}, elements: {text: b.find('#sWrite')}}}); await b.settle(); };   // not waited for: it may be waiting itself
     """
 
-    def open(self, script, messages=(), more=False, older=(), answers=(), closed=None, first=None, later=None, agreeing=200, **extra):
+    def open(self, script, messages=(), more=False, older=(), answers=(), closed=None, first=None, later=None, agreeing=200, plans=(), **extra):
         page = {**HER, "signature": "", "background": None, "chat": None, "talk": None, "tags": [], "pictures": [], "locked": 0, "plan": None, "bought": False, "wechat": None, "mine": False}
         who = {"other": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500}
         whole = {**who, "messages": list(messages), "more": more, "revision": 0, "read_to": 0, **extra}
-        return run(self.OPEN + script, words=WORDS, dir=str(STATIC), closed=closed, page=page, older=list(older), answers=list(answers), agreeing=agreeing,
+        return run(self.OPEN + script, words=WORDS, dir=str(STATIC), closed=closed, page=page, older=list(older), answers=list(answers), agreeing=agreeing, plans=list(plans),
                    talk={**who, **first} if first else whole, later={**who, **later} if later else whole)
 
     def test_both_faces_stand_beside_what_was_said(self):
@@ -711,6 +731,32 @@ class WindowTests(unittest.TestCase):
     def test_who_is_too_young_goes_back_and_is_not_asked_again_on_this_visit(self):
         got = self.open("await b.click('do', {do: 'talk-leave'}); const first = [...went]; location.pathname = '/chat/peach'; for (const fn of listeners.popstate) await fn(); await b.settle(); return [first, went, agreed];", first=self.NOTICE)
         self.assertEqual(got, [["/u/peach"], ["/u/peach", "/u/peach"], []])
+
+    PLANS = [{"id": "p1", "name": "只看图", "creator_id": "x", "features": ["posts"], "price_cents": 1990, "original_cents": None, "days": 30, "badge": "", "note": "", "includes": ["付费动态"]},
+             {"id": "p2", "name": "能聊天", "creator_id": "x", "features": ["posts", "person"], "price_cents": 4990, "original_cents": None, "days": 30, "badge": "", "note": "", "includes": ["付费动态", "真人聊天"]}]
+    SHOP = "const shop = globalThis.fetch; globalThis.fetch = async (path, options) => path.startsWith('/api/subscriptions') ? {ok: true, status: 200, json: async () => ({plans: data.plans, mine: []})} : path === '/api/social/me' ? {ok: true, status: 200, json: async () => ({user: {}, subscriptions: [], pages: []})} : shop(path, options);"
+
+    def test_who_has_no_plan_is_offered_those_with_the_chat_and_only_those(self):
+        got = self.open("const page = b.find('#talk').innerHTML;" + self.SHOP + "await b.click('do', {do: 'talk-plans'}); return [page, b.find('#window').innerHTML, b.calls.filter(c => c.key.includes('/seen')).map(c => c.body.step), asked.length];", first={"offer": True}, plans=self.PLANS)
+        self.assertIn(WORDS["talk_offer_title"], got[0])
+        self.assertNotIn("sWrite", got[0])
+        self.assertIn("能聊天", got[1])
+        self.assertNotIn("只看图", got[1])
+        self.assertEqual(got[2], ["talk_offer", "plans"])      # its own step: seen, and not subscribed yet
+        self.assertEqual(got[3], 0)
+
+    def test_after_it_ended_the_messages_stay_and_the_field_becomes_a_way_to_renew(self):
+        got = self.open("return [shown(), b.find('#talk').innerHTML];", [said(1, "旧消息")], ended=True, renew=True)
+        self.assertIn("旧消息", got[0])
+        self.assertIn(WORDS["refused_ended"], got[1])
+        self.assertIn('data-do="talk-plans"', got[1])
+        self.assertNotIn("sWrite", got[1])
+        self.assertNotIn('data-do="talk-plans"', self.open("return b.find('#talk').innerHTML;", [said(1)], ended=True, renew=False))
+
+    def test_an_uploader_who_takes_part_no_more_is_read_only(self):
+        shown = self.open("return b.find('#talk').innerHTML;", [said(1)], off=True)
+        self.assertIn(WORDS["refused_off"], shown)
+        self.assertNotIn("sWrite", shown)
 
     def test_help_comes_at_once_also_when_the_message_was_refused(self):
         for answer in ({"help": True}, [403, "不能发言", {"help": True}]):
@@ -936,7 +982,7 @@ class PortalTabTests(ChatHarness):
     def tab(self, script):
         return run("""b.serve({}); await b.load(data.files.render, data.direct); const calls = [], said = [];
           const api = async (path, options = {}) => { calls.push([options.method || 'GET', path, options.body ?? null]); return structuredClone(data.overview); };
-          await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); await b.settle(); const html = () => ['Stage', 'Testers', 'Cases', 'People', 'Limits', 'Banned', 'Terms'].map(name => b.find('#ds' + name).innerHTML).join('');
+          await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); await b.settle(); const html = () => ['Uploaders', 'Stage', 'Testers', 'Cases', 'People', 'Limits', 'Banned', 'Terms'].map(name => b.find('#ds' + name).innerHTML).join('');
           const submit = (id, values) => b.fire(document, 'submit', {target: {id, elements: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, {value: v}]))}});""" + script,
                    overview=self.ok(self.desk("GET")), direct=str(STATIC.parent / "admin_static/direct.js"))
 
@@ -975,6 +1021,14 @@ class PortalTabTests(ChatHarness):
                        "for (const more of [{di: 'message', id: 'k1', message: '5'}, {di: 'mute', id: 'u9'}, {di: 'close', id: 'k1'}, {di: 'unmute', id: 'u9'}, {di: 'adult', id: 'u9'}]) { const n = calls.length; await b.click('di', more); const once = calls.length - n; await b.click('di', more); sent.push([once, calls.slice(n)[0]]); } return sent;")
         self.assertEqual(got, [[0, ["POST", "/api/direct/cases/k1/remove", {"message_id": 5}]], [0, ["POST", "/api/direct/people/u9/mute", {"reason": "骚扰"}]], [0, ["POST", "/api/direct/cases/k1/close", None]],
                                [0, ["DELETE", "/api/direct/people/u9/mute", None]], [0, ["POST", "/api/direct/people/u9/adult", None]]])
+
+    def test_each_uploader_is_switched_here_and_shows_how_long_fans_wait(self):
+        got = self.tab("data.overview.uploaders = [{id: 'x', name: '桃桃<i>', on: true, answering: 1, waiting: 3, long: 2, talking: 9, usual_wait: 5400, subscribers: 12, plans: 1}, {id: 'y', name: '乙', on: false, answering: 0, waiting: 0, long: 0, talking: 0, usual_wait: null, subscribers: 0, plans: 0}];"
+                       "await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); const shown = b.find('#dsUploaders').innerHTML; await b.click('di', {di: 'join', id: 'y'}); await b.click('di', {di: 'leave', id: 'x'}); const once = calls.filter(c => c[0] === 'PUT').length; await b.click('di', {di: 'leave', id: 'x'}); return [shown, once, calls.filter(c => c[0] === 'PUT')];")
+        for words in ("桃桃&lt;i&gt;", "1.5 小时", "2 人超过一天", "没有人回复"):
+            self.assertIn(words, got[0])
+        self.assertEqual(got[1], 1)
+        self.assertEqual(got[2], [["PUT", "/api/direct/uploaders/y", {"on": True}], ["PUT", "/api/direct/uploaders/x", {"on": False}]])
 
     def test_the_notice_and_the_words_are_saved(self):
         terms = self.ok(self.desk("GET"))["terms"]

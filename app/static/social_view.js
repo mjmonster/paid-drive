@@ -111,15 +111,18 @@ window.PDSocialView = (() => {
     : `<span class="s-person">${side(who)}<span><b>${esc(who.nickname)}</b><small>${who.days_left ? t('fan_plan', {天数: who.days_left}) : t('fan_no_plan')}</small></span></span>`;
   const head = other => `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${person(other)}</header>`;
   /** In place of the field: why nobody writes here. */
-  const shut = (other, closed, muted) => closed ? t('refused_minor') : muted ? t('talk_muted', {原因: muted}) : '';
-  function talk({other, longest, closed, muted}) {
+  const shut = ({closed: young, muted, ended, off, renew}) => young ? t('refused_minor') : off ? t('refused_off') : muted ? t('talk_muted', {原因: muted})
+    : ended ? t('refused_ended') + (renew ? `<button class="s-btn s-orange s-small" type="button" data-do="talk-plans">${t('talk_renew')}</button>` : '') : '';
+  function talk({other, longest, ...state}) {
+    const why = shut(state);
     return `${head(other)}
       <div class="s-said" id="sSaid" role="log"></div><button class="s-new" id="sNew" type="button" data-do="talk-down" hidden>${t('talk_new')}</button>
-      ${closed || muted ? `<p class="s-shut" role="status">${shut(other, closed, muted)}</p>` : `<form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`}`;
+      ${why ? `<div class="s-shut" role="status">${why}</div>` : `<form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`}`;
   }
   /** Before the first message, and again when a word of it changed. */
   const notice = ({other, notice: n}) => `${head(other)}<div class="s-notice"><h1>${esc(n.title)}</h1><p>${esc(n.text)}</p><button class="s-quiet" type="button" data-do="talk-agreement">${esc(n.link)}</button>
       <button class="s-btn s-dark" type="button" data-do="talk-agree">${esc(n.enter)}</button><button class="s-btn s-plainly" type="button" data-do="talk-leave">${esc(n.leave)}</button></div>`;
+  const offer = ({other}) => `${head(other)}<div class="s-notice s-offer">${face(other, 's-face-l', '')}<h1>${t('talk_offer_title')}</h1><p>${t('talk_offer_text')}</p><button class="s-btn s-orange" type="button" data-do="talk-plans">${t('talk_offer_button')}</button></div>`;
   const closed = ({other}) => `${head(other)}<div class="s-notice"><p>${t('talk_minor')}</p></div>`;
   /** ``unsent``: what is on its way, or did not arrive, after everything that is saved. */
   function said({me: self, other, messages, more, unsent: rest}) {
@@ -200,5 +203,5 @@ window.PDSocialView = (() => {
   const failed = () => `<button class="s-failed" type="button" data-do="again">${t('failed')}</button>`;
   const empty = () => `<p class="s-empty">${t('no_posts')}</p>`;
 
-  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, notice, closed, terms, report, help, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
+  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, notice, offer, closed, terms, report, help, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
 })();

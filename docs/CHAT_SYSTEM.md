@@ -1,6 +1,6 @@
 # One-to-one chat: design
 
-Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 5 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
+Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 6 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
 
 Everything here is **decided**. The phone number (section 12) and opening to customers need the owner's go-ahead first.
 
@@ -371,6 +371,16 @@ After that, in this order: email about unread messages, uploader pictures, voice
 - **Under 18:** the chat closes for both sides, and the fan no longer counts as waiting.
 - **Old conversations** are deleted by a look at the start of the site and every six hours. One with an open case waits.
 - **Removed messages** stay in the database, visible only in their case, until the conversation is deleted.
+
+**What step 6 adds:** the chat is sold. `PERSON` in `app/subscriptions.py` is the tick box 「真人聊天」, and `standing` in `app/direct_access.py` answers the whole table of section 10, except the phone number.
+
+- **A plan with the chat is invisible to customers during the test.** `on_sale` leaves it out for everyone but the test accounts, who see it, buy it and use it like customers later. Nobody can pay for a chat they cannot open.
+- **Test accounts need such a plan too,** bought, or opened in 「用户」.
+- **Each uploader is switched on** in 「真人聊天」, and only with an account that answers. When the last one is removed, she counts as switched off. A plan with the chat is offered only on the pages of uploaders who take part.
+- **Before paying,** the page says that the chat is for people over 18. It does not say who answers: that is in the notice.
+- **After it ended,** the messages stay, and the field becomes 「续订」. The uploader may still answer.
+- **「哪些UP主可以聊」** shows for each uploader how many can chat, how many wait, how many for more than a day, and the usual time to an answer over 30 days: the middle one, because one forgotten fan would distort an average.
+- **「数据」** has a new step, 「想聊天，还没订阅」, before the plans and the payment.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

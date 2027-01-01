@@ -45,7 +45,7 @@ def talks(con, mode, user_id) -> dict:
     """{uploader: {last, unread}}: the conversations this fan can open now. The list and the red number both come from
     here, so the number is always the sum of the rows."""
     found = messages.talks_of(con, user_id) if user_id else {}
-    return {c["id"]: found[c["id"]] for c in creators.public(con, mode) if c["id"] in found and access.may_chat(con, user_id, c["id"])} if found else {}
+    return {c["id"]: found[c["id"]] for c in creators.public(con, mode) if c["id"] in found and access.may_chat(con, mode, user_id, c["id"])} if found else {}
 
 
 def waiting(con, user_id) -> int | None:
@@ -104,14 +104,14 @@ def register(application, *, settings, db, catalog, check_csrf):
         her = next((c for c in creators.public(con, settings.app_mode) if c["slug"] == slug), None)
         if not her:
             raise HTTPException(404, "未找到这位UP主。")
-        stands = access.standing(con, user_id, her["id"])
+        stands = access.standing(con, settings.app_mode, user_id, her["id"])
         if stands == access.NONE:
             raise HTTPException(403, "现在还不能和她聊天。")
         return {**her, "stands": stands}
 
     def ready(her):
         """For what an open window does. 428: the window has to be opened again, which shows what comes first."""
-        if her["stands"] in (access.NOTICE, access.MINOR):
+        if her["stands"] in access.FIRST:
             raise HTTPException(428, "请重新打开聊天。")
 
     @application.post(BASE + "/agree", include_in_schema=False)
@@ -139,9 +139,12 @@ def register(application, *, settings, db, catalog, check_csrf):
             shown = {"other": card(her), "me": {"username": me["username"], "nickname": nicknames.shown(me)}, "longest": chat.limits(con).longest}
             if her["stands"] == access.MINOR:
                 return {**shown, "closed": True}
+            if her["stands"] == access.OFFER:
+                return {**shown, "offer": True}
             if her["stands"] == access.NOTICE:
                 return {**shown, "notice": terms.shown(terms.load(con))}
-            return {**shown, **said(con, messages.of_fan(con, me["id"], her["id"]), "fan", before, after), **({"muted": people.muted(con, me["id"])} if her["stands"] == access.MUTED else {})}
+            return {**shown, **said(con, messages.of_fan(con, me["id"], her["id"]), "fan", before, after),
+                    **{access.MUTED: {"muted": people.muted(con, me["id"])}, access.ENDED: {"ended": True, "renew": access.for_sale(con, me["id"], her["id"])}, access.OFF: {"off": True}}.get(her["stands"], {})}
 
     @application.post(BASE + "/to/{slug}", include_in_schema=False)
     def write_to_her(slug: str, payload: MessageForm, request: Request):
@@ -153,8 +156,9 @@ def register(application, *, settings, db, catalog, check_csrf):
             user_id, conversation_id = request.state.user, messages.begin(con, request.state.user, her["id"])
             found = rules.guard(payload.text, messages.latest(con, conversation_id, EARLIER))
             help = found == rules.CRISIS
-            if her["stands"] == access.MUTED:
-                raise Refused(403, social_words.load(con)["refused_muted"].replace("{原因}", people.muted(con, user_id)), help)
+            if her["stands"] != access.OPEN:
+                why = {access.MUTED: "refused_muted", access.ENDED: "refused_ended", access.OFF: "refused_off"}[her["stands"]]
+                raise Refused(403, social_words.load(con)[why].replace("{原因}", people.muted(con, user_id) or ""), help)
             sent = write(con, conversation_id, "fan", payload, request, help=help)
             if found:   # delivered, and someone has to look
                 cases.open_for(con, cases.CRISIS if help else cases.MINOR, sent["id"])
@@ -240,7 +244,7 @@ def register(application, *, settings, db, catalog, check_csrf):
             if after is not None:
                 return found
             closed = {"closed": True} if people.is_minor(con, pair["user_id"]) else {}
-            running = subscriptions.active(con, settings.app_mode, pair["user_id"], pair["creator_id"])
+            running = [s for s in subscriptions.active(con, settings.app_mode, pair["user_id"], pair["creator_id"]) if subscriptions.PERSON in s["features"]]
             return {"me": card(hers(con)[pair["creator_id"]]), "other": {**fan(con, pair["user_id"]), "days_left": max(map(days_left, running), default=None)},
                     "longest": chat.limits(con).longest, **found, **closed}
 

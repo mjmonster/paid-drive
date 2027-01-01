@@ -175,7 +175,7 @@
     shut();
     if (kind === 'inbox') { if (await (first ? open('talk', first, true) : open('inbox'))) atWork(); return undefined; }
     const name = kind === 'u' ? 'uploader' : kind === 'chat' && first ? 'talk' : ['chat', 'me'].includes(kind) ? kind : 'posts';
-    if (await open(name, first)) arrived(name, APART.includes(name) ? {slug: first} : {});
+    if (await open(name, first)) arrived(name === 'talk' && talk().offers() ? 'talk_offer' : name, APART.includes(name) ? {slug: first} : {});
     return undefined;
   }
   function go(path, instead = false) {
@@ -253,10 +253,12 @@
   const logIn = () => location.assign('/account?next=' + encodeURIComponent(location.pathname));
 
   const ask = (path, body) => api(path.replace(/^\/api/, ''), 'POST', body);
-  async function offer(slug) {
+  /** ``only``: a feature the plans have to include, when someone came for that. */
+  async function offer(slug, only) {
     note('plans', from(slug));
     const [shown, me] = await Promise.all([api('/subscriptions' + (slug ? '?slug=' + encodeURIComponent(slug) : '')), api('/social/me')]);
-    const her = slug ? [s.post?.creator, s.her, ...(s.list?.subscribed || []), ...(s.list?.more || []), ...(s.me?.subscriptions || []).map(sub => sub.creator)].find(one => one?.slug === slug) : null;
+    if (only) shown.plans = shown.plans.filter(plan => plan.features.includes(only));
+    const her = slug ? [s.talk?.other(), s.post?.creator, s.her, ...(s.list?.subscribed || []), ...(s.list?.more || []), ...(s.me?.subscriptions || []).map(sub => sub.creator)].find(one => one?.slug === slug) : null;
     s.offer = {...shown, slug, her, guest: !me.user, all: !slug || !shown.plans.some(plan => plan.creator_id), plan: null};
     plansAgain();
   }
@@ -306,6 +308,7 @@
     'talk-agreement': () => show(V.terms(talk().notice())), 'talk-agree': () => talk().agree(),
     'talk-leave': () => { s.young = true; return PAGES.talk(s.given[0]); },   // for this visit; nothing is kept about them
     report: button => show(V.report(button.dataset.id)),
+    'talk-plans': () => offer(talk().other().slug, 'person'),
     'talk-down': () => talk().down(), 'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
     fold(button) { s.fold = $('sOthers').hidden; $('sOthers').hidden = !s.fold; button.setAttribute('aria-expanded', s.fold); },
     nickname: () => show(V.nickname(s.me.user.nickname)), support: () => show(V.support()),
