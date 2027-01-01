@@ -1,8 +1,10 @@
 """Portal routes of the 「真人聊天」 tab: the switch, the test accounts and the limits. What people write is not shown here."""
-from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
 
-from . import accounts, direct_settings as chat
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_settings as chat, direct_terms as terms
 from .access import audit
 
 
@@ -14,6 +16,18 @@ class StageForm(Form):
     stage: str = Field(max_length=20)
 
 
+class BannedForm(Form):
+    words: str = Field(max_length=5000)
+
+
+class MuteForm(Form):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]   # they will read it
+
+
+class RemoveForm(Form):
+    message_id: int = Field(ge=1, lt=2**63)
+
+
 class TesterForm(Form):
     username: str = Field(max_length=40)
 
@@ -22,7 +36,10 @@ def register(application, *, base, db, current_admin):
     base += "/api/direct"
 
     def overview(con) -> dict:
-        return {"stage": chat.stage(con), "testers": chat.testers(con), "limits": chat.limits(con).model_dump()}
+        names = {c["id"]: c["name"] for c in creators.names(con)}
+        return {"stage": chat.stage(con), "testers": chat.testers(con), "limits": chat.limits(con).model_dump(),
+                "terms": {"id": terms.fingerprint(terms.load(con)), **terms.load(con).model_dump()}, "fields": terms.FIELDS,
+                "banned": chat.banned(con), "people": people.restricted(con), "cases": [{**case, "uploader": names.get(case["creator_id"])} for case in cases.listing(con)]}
 
     def change(request, event, reference, work):
         """One change in one transaction, with who made it. ``work`` answers False when there was nothing to change."""
@@ -50,6 +67,15 @@ def register(application, *, base, db, current_admin):
     def put_limits(payload: chat.Limits, request: Request):
         return change(request, "direct_limits", "", lambda con: chat.set_limits(con, payload))
 
+    @application.put(base + "/banned", include_in_schema=False)
+    def put_banned(payload: BannedForm, request: Request):
+        return change(request, "direct_banned", "", lambda con: chat.set_banned(con, payload.words))
+
+    @application.put(base + "/terms", include_in_schema=False)
+    def put_terms(payload: terms.DirectTerms, request: Request):
+        """Everyone is asked again when a word changed."""
+        return change(request, "direct_terms", "", lambda con: terms.store(con, payload))
+
     @application.post(base + "/testers", include_in_schema=False)
     def add_tester(payload: TesterForm, request: Request):
         def add(con):
@@ -62,3 +88,52 @@ def register(application, *, base, db, current_admin):
     @application.delete(base + "/testers/{user_id}", include_in_schema=False)
     def remove_tester(user_id: str, request: Request):
         return change(request, "direct_tester_removed", user_id, lambda con: chat.remove_tester(con, user_id))
+
+    # ---- what has to be looked at ---------------------------------------------------------------
+    def known(con, user_id) -> str:
+        if not accounts.get(con, user_id):
+            raise HTTPException(404, "没有找到这个用户。")
+        return user_id
+
+    def case_of(con, case_id) -> dict:
+        found = cases.get(con, case_id)
+        if not found:
+            raise HTTPException(404, "没有找到，可能已经处理过了，请刷新。")
+        return found
+
+    @application.post(base + "/cases/{case_id}/look", include_in_schema=False)
+    def look_at_case(case_id: str, request: Request):
+        """The only way the portal shows what people wrote. A POST, because every look is written down."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            found = cases.look(con, case_of(con, case_id))
+            audit(con, "direct_case_looked", f"{case_id} by {session['username']}")
+            return {"messages": found}
+
+    @application.post(base + "/cases/{case_id}/remove", include_in_schema=False)
+    def remove_message(case_id: str, payload: RemoveForm, request: Request):
+        admin = current_admin(request, write=True)["username"]
+
+        def remove(con):
+            return messages.holds(con, case_of(con, case_id)["conversation_id"], payload.message_id) and messages.remove(con, payload.message_id, admin)
+        return change(request, "direct_message_removed", f"{payload.message_id} in {case_id}", remove)
+
+    @application.post(base + "/cases/{case_id}/close", include_in_schema=False)
+    def close_case(case_id: str, request: Request):
+        admin = current_admin(request, write=True)["username"]
+        return change(request, "direct_case_closed", case_id, lambda con: cases.close(con, case_id, admin))
+
+    @application.post(base + "/people/{user_id}/mute", include_in_schema=False)
+    def mute(user_id: str, payload: MuteForm, request: Request):
+        """They read on, and write to nobody, until this is taken back."""
+        admin = current_admin(request, write=True)["username"]
+        return change(request, "direct_muted", user_id, lambda con: people.mute(con, known(con, user_id), payload.reason, admin))
+
+    @application.delete(base + "/people/{user_id}/mute", include_in_schema=False)
+    def unmute(user_id: str, request: Request):
+        return change(request, "direct_unmuted", user_id, lambda con: people.mute(con, known(con, user_id), None, None))
+
+    @application.post(base + "/people/{user_id}/adult", include_in_schema=False)
+    def undo_minor(user_id: str, request: Request):
+        """It was a mistake. What the AI chat knows is not changed here."""
+        return change(request, "direct_minor_undone", user_id, lambda con: people.set_minor(con, known(con, user_id), False))

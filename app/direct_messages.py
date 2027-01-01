@@ -82,18 +82,39 @@ def _check_limits(con, conversation_id, author_id, limits):
         raise TooMany(f"今天已经发了 {limits.a_day} 条，明天再聊吧。")
 
 
-def write(con, conversation_id, side, author_id, client_id, text, limits) -> dict:
+def saved_before(con, conversation_id, author_id, client_id) -> bool:
+    return con.execute("SELECT 1 FROM direct_messages WHERE conversation_id=? AND author_id=? AND client_id=?", (conversation_id, author_id, client_id)).fetchone() is not None
+
+
+def latest(con, conversation_id, count) -> list:
+    """[(whether the fan said it, text)], oldest first."""
+    rows = con.execute("SELECT side,text FROM direct_messages WHERE conversation_id=? AND removed_at IS NULL ORDER BY id DESC LIMIT ?", (conversation_id, count)).fetchall()
+    return [(r["side"] == "fan", r["text"]) for r in reversed(rows)]
+
+
+def write(con, conversation_id, side, author_id, client_id, text, limits, whatever_was_sent=False) -> dict:
     """Saves a message once (Idempotent): the phone names it with ``client_id`` and uses the same name when it tries again,
-    because the answer may have been lost. Needs a write transaction."""
+    because the answer may have been lost. ``whatever_was_sent``: past the limits, for someone in danger. Needs a write transaction."""
     known = "SELECT * FROM direct_messages WHERE conversation_id=? AND author_id=? AND client_id=?"
     saved = con.execute(known, (conversation_id, author_id, client_id)).fetchone()
     if not saved:   # before the limits, so that trying again never counts twice
         text = checked(text, limits.longest)
-        if side == "fan":
+        if side == "fan" and not whatever_was_sent:
             _check_limits(con, conversation_id, author_id, limits)
         con.execute("INSERT INTO direct_messages(conversation_id,side,author_id,client_id,kind,text,created_at) VALUES(?,?,?,?,'text',?,?)", (conversation_id, side, author_id, client_id, text, now()))
         saved = con.execute(known, (conversation_id, author_id, client_id)).fetchone()
     return _shown(saved, side)
+
+
+def delete_old(con, days) -> int:
+    """Conversations whose last message is older than this, as a whole. One with an open case waits until it is closed."""
+    return con.execute("DELETE FROM direct_conversations WHERE (SELECT MAX(created_at) FROM direct_messages m WHERE m.conversation_id=direct_conversations.id)<? "
+                       "AND NOT EXISTS (SELECT 1 FROM direct_cases x WHERE x.conversation_id=direct_conversations.id AND x.closed_at IS NULL)", (now() - days * DAY,)).rowcount
+
+
+def holds(con, conversation_id, message_id, side=None) -> bool:
+    """Whether the message is in this conversation, and of this side when asked."""
+    return con.execute("SELECT 1 FROM direct_messages WHERE id=? AND conversation_id=? AND (? IS NULL OR side=?)", (message_id, conversation_id, side, side)).fetchone() is not None
 
 
 # ---- what was read -----------------------------------------------------------------------------
@@ -134,10 +155,12 @@ def talks_of(con, user_id) -> dict:
 def _inbox(creator_ids) -> str:
     """Every conversation of these uploaders with its last message, and since when the fan waits: their first message after
     the last answer. NULL when the last word is the uploader's. Worked out, so nobody has to tick anything off."""
-    return f"""(SELECT c.id,c.user_id,c.creator_id,{_unread("uploader", "fan")} unread,m.id last_id,m.side,m.text,m.created_at,
-        CASE m.side WHEN 'fan' THEN (SELECT MIN(f.created_at) FROM direct_messages f WHERE f.conversation_id=c.id AND f.side='fan' AND f.removed_at IS NULL
+    return f"""(SELECT c.id,c.user_id,c.creator_id,{_unread("uploader", "fan")} unread,m.id last_id,
+        EXISTS(SELECT 1 FROM direct_cases x WHERE x.conversation_id=c.id AND x.kind='crisis' AND x.closed_at IS NULL) urgent,m.side,m.text,m.created_at,
+        CASE WHEN m.side='fan' AND p.underage_at IS NULL THEN (SELECT MIN(f.created_at) FROM direct_messages f WHERE f.conversation_id=c.id AND f.side='fan' AND f.removed_at IS NULL
             AND f.id>COALESCE((SELECT MAX(u.id) FROM direct_messages u WHERE u.conversation_id=c.id AND u.side='uploader' AND u.removed_at IS NULL),0)) END waiting_since
         FROM direct_conversations c JOIN direct_messages m ON m.id=(SELECT MAX(id) FROM direct_messages WHERE conversation_id=c.id AND removed_at IS NULL)
+        LEFT JOIN direct_people p ON p.user_id=c.user_id
         WHERE c.creator_id IN ({",".join("?" * len(creator_ids))}))"""
 
 
@@ -147,8 +170,8 @@ def waiting(con, creator_ids) -> int:
 
 
 def inbox(con, creator_ids, offset=0) -> dict:
-    """Who waits comes first, the longest wait on top; then the others, the latest first."""
-    rows = con.execute(f"SELECT * FROM {_inbox(creator_ids)} ORDER BY waiting_since IS NULL,waiting_since,CASE WHEN waiting_since IS NULL THEN -last_id ELSE last_id END LIMIT ? OFFSET ?",
+    """Who may be in danger comes first, then who waits, the longest wait on top; then the others, the latest first."""
+    rows = con.execute(f"SELECT * FROM {_inbox(creator_ids)} ORDER BY urgent DESC,waiting_since IS NULL,waiting_since,CASE WHEN waiting_since IS NULL THEN -last_id ELSE last_id END LIMIT ? OFFSET ?",
                        (*creator_ids, PAGE_SIZE + 1, offset)).fetchall()
     return {"conversations": [dict(r) for r in rows[:PAGE_SIZE]], "more": len(rows) > PAGE_SIZE}
 

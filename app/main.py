@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_web, experiments, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_terms, direct_web, experiments, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -134,12 +134,26 @@ def create_app(settings: Settings | None = None):
                 wait = 60
             await asyncio.sleep(wait)
 
+    def forget_old_chats():
+        with db.transaction() as con:
+            direct_messages.delete_old(con, direct_terms.load(con).keep_days)
+
+    async def chat_worker():
+        """Conversations with people that are older than the agreement says: at the start, then every six hours."""
+        while True:
+            try:
+                await asyncio.to_thread(forget_old_chats)
+            except Exception:   # e.g. a locked database: the next look is soon enough
+                logging.getLogger("paiddrive.chat").exception("chat worker")
+            await asyncio.sleep(6 * 3600)
+
     @asynccontextmanager
     async def lifespan(application):
         workers = []
         if settings.run_background_jobs:
             workers.append(asyncio.create_task(video_worker()))
             workers.append(asyncio.create_task(post_worker()))
+            workers.append(asyncio.create_task(chat_worker()))
             if settings.email_enabled:
                 workers.append(asyncio.create_task(mail_worker()))
         try:
@@ -276,7 +290,7 @@ def create_app(settings: Settings | None = None):
     social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans, talk_open=direct_access.may_chat,
                                                   talks=lambda con, user_id: direct_web.talks(con, settings.app_mode, user_id), inbox=direct_web.waiting)
 
-    direct_web.register(application, settings=settings, db=db, check_csrf=check_csrf)
+    direct_web.register(application, settings=settings, db=db, catalog=catalog, check_csrf=check_csrf)
 
     def mine(request, collection_id):
         with db.connection() as con:

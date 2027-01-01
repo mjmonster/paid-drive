@@ -125,12 +125,14 @@ class ViewTests(unittest.TestCase):
         used = set(re.findall(r"\b[wt]\('(\w+)'", "".join((ROOT / "app/static" / name).read_text("utf-8") for name in ("social_view.js", "social_poll.js", "social_talk.js", "social.js"))))
         self.assertTrue(used)
         self.assertEqual(used - set(WORDS), set())
-        self.assertEqual(set(WORDS) - used, set())
+        said_by_the_server = set(re.findall(r'"(refused_\w+)"', "".join((ROOT / "app" / name).read_text("utf-8") for name in ("direct_rules.py", "direct_web.py"))))
+        self.assertEqual(said_by_the_server - set(WORDS), set())
+        self.assertEqual(set(WORDS) - used - said_by_the_server, set())
 
     def test_the_pages_hold_no_chinese_text_of_their_own(self):
         import re
         for name in ("social_view.js", "social_poll.js", "social_talk.js", "social.js", "social.html"):
             source = re.sub(r"/\*.*?\*/|<!--.*?-->|(?<!:)//[^\n]*", "", (ROOT / "app/static" / name).read_text("utf-8"), flags=re.S)
-            blanks = re.sub(r"\b(?:人数|天数|套餐|价格|用户名|日期|数量)\b", "", source)
+            blanks = re.sub(r"\b(?:人数|天数|套餐|价格|用户名|日期|数量|原因)\b", "", source)
             with self.subTest(name=name):
                 self.assertEqual(re.findall(r"[\u4e00-\u9fff]+", blanks), [])

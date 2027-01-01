@@ -48,6 +48,17 @@ def set_limits(con, kept: Limits):
     _store(con, stage(con), kept)
 
 
+def banned(con) -> str:
+    """The portal's own list of words, one on each line."""
+    row = _row(con)
+    return row["banned"] if row else ""
+
+
+def set_banned(con, words):
+    _store(con, stage(con), limits(con))
+    con.execute("UPDATE direct_settings SET banned=? WHERE id=1", ("\n".join(line.strip() for line in words.splitlines() if line.strip()),))
+
+
 # ---- test accounts ------------------------------------------------------------------------
 
 def is_tester(con, user_id) -> bool:

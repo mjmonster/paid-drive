@@ -109,19 +109,27 @@ window.PDSocialView = (() => {
   const side = who => who.slug ? face(who, 's-face-s') : `<span class="s-face s-initial s-face-s s-mine s-tint-${colour(who.username || who.nickname)}" aria-hidden="true">${esc(first(who.nickname))}</span>`;
   const person = who => who.slug ? to(uploaderPath(who.slug), 's-person', `${side(who)}<b>${esc(who.name)}</b>`)
     : `<span class="s-person">${side(who)}<span><b>${esc(who.nickname)}</b><small>${who.days_left ? t('fan_plan', {天数: who.days_left}) : t('fan_no_plan')}</small></span></span>`;
-  function talk({other, longest}) {
-    return `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${person(other)}</header>
+  const head = other => `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${person(other)}</header>`;
+  /** In place of the field: why nobody writes here. */
+  const shut = (other, closed, muted) => closed ? t('refused_minor') : muted ? t('talk_muted', {原因: muted}) : '';
+  function talk({other, longest, closed, muted}) {
+    return `${head(other)}
       <div class="s-said" id="sSaid" role="log"></div><button class="s-new" id="sNew" type="button" data-do="talk-down" hidden>${t('talk_new')}</button>
-      <form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`;
+      ${closed || muted ? `<p class="s-shut" role="status">${shut(other, closed, muted)}</p>` : `<form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`}`;
   }
+  /** Before the first message, and again when a word of it changed. */
+  const notice = ({other, notice: n}) => `${head(other)}<div class="s-notice"><h1>${esc(n.title)}</h1><p>${esc(n.text)}</p><button class="s-quiet" type="button" data-do="talk-agreement">${esc(n.link)}</button>
+      <button class="s-btn s-dark" type="button" data-do="talk-agree">${esc(n.enter)}</button><button class="s-btn s-plainly" type="button" data-do="talk-leave">${esc(n.leave)}</button></div>`;
+  const closed = ({other}) => `${head(other)}<div class="s-notice"><p>${t('talk_minor')}</p></div>`;
   /** ``unsent``: what is on its way, or did not arrive, after everything that is saved. */
   function said({me: self, other, messages, more, unsent: rest}) {
     const faces = [side(other), side(self)];
-    const say = (own, text, cls = '', below = '') => `<div class="s-say${own ? ' is-mine' : ''}${cls}">${faces[Number(own)]}<div><p>${esc(text)}</p>${below}</div></div>`;
+    const dots = m => `<button class="s-dots-3" type="button" data-do="report" data-id="${esc(m.id)}" aria-label="${t('report')}">…</button>`;
+    const say = (own, text, cls = '', below = '', beside = '') => `<div class="s-say${own ? ' is-mine' : ''}${cls}">${faces[Number(own)]}<div><p>${esc(text)}</p>${below}</div>${beside}</div>`;
     const time = (m, n) => !n || m.at - messages[n - 1].at > GAP ? `<p class="s-at">${esc(window.PDPage.beijing(m.at).slice(5))}</p>` : '';
     return (more ? `<button class="s-quiet" type="button" data-do="talk-older">${t('talk_older')}</button>` : '')
       + (messages.length || rest.length ? '' : `<p class="s-empty">${t('talk_empty')}</p>`)
-      + messages.map((m, n) => time(m, n) + say(m.mine, m.text)).join('')
+      + messages.map((m, n) => time(m, n) + say(m.mine, m.text, '', '', m.mine ? '' : dots(m))).join('')
       + rest.map(one => one.state === 'waiting' ? say(true, one.text, ' is-waiting', `<small role="status">${t('talk_sending')}</small>`)
         : say(true, one.text, ' is-lost', `${one.why ? `<small role="alert">${esc(one.why)}</small>` : ''}${one.state === 'failed' ? `<button type="button" data-do="talk-again" data-id="${esc(one.client_id)}">${t('talk_failed')}</button>` : ''}`)).join('');
   }
@@ -131,7 +139,7 @@ window.PDSocialView = (() => {
     const of = size => ({数量: Math.max(1, Math.floor(seconds / size))});
     return seconds < 3600 ? t('waited_minutes', of(60)) : seconds < 86400 ? t('waited_hours', of(3600)) : t('waited_days', of(86400));
   }
-  const mail = (c, now) => `<li class="s-row${c.waiting_since ? ' is-waiting' : ''}">${to('/inbox/' + encodeURIComponent(c.id), 's-person', `<span class="s-marked">${side(c.fan)}${mark(c.unread)}</span><span><b>${esc(c.fan.nickname)}</b><small>${esc(c.last)}</small><small>${esc(c.her.name)}</small></span><em>${c.waiting_since ? waited(now - c.waiting_since) : t('answered')}</em>`)}</li>`;
+  const mail = (c, now) => `<li class="s-row${c.waiting_since ? ' is-waiting' : ''}">${to('/inbox/' + encodeURIComponent(c.id), 's-person', `<span class="s-marked">${side(c.fan)}${mark(c.unread)}</span><span><b>${esc(c.fan.nickname)}</b><small>${esc(c.last)}</small><small>${esc(c.her.name)}</small></span><em${c.urgent ? ' class="s-urgent"' : ''}>${c.urgent ? t('inbox_urgent') : c.waiting_since ? waited(now - c.waiting_since) : t('answered')}</em>`)}</li>`;
   function inbox({conversations, waiting: count, more}, now) {
     return `<header class="s-head s-inbox-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button><h1>${t('inbox_title')}</h1>${count ? `<span>${t('inbox_waiting', {数量: count})}</span>` : ''}</header>
       ${conversations.length ? `<ul class="s-rows s-mails">${conversations.map(c => mail(c, now)).join('')}</ul>` : `<p class="s-empty">${t('inbox_empty')}</p>`}${more ? `<button class="s-failed" type="button" data-do="inbox-more">${t('inbox_more')}</button>` : ''}`;
@@ -173,6 +181,10 @@ window.PDSocialView = (() => {
   // ---- windows from below ------------------------------------------------------------------
   const sheet = (title, text, body) => `<div class="s-window"><header><div><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}</div><button class="s-round s-soft" type="button" data-do="close" aria-label="${t('close')}">${ic('close')}</button></header>${body}</div>`;
   const nickname = name => sheet(t('nickname_title'), t('nickname_text'), `<form data-form="nickname"><input name="nickname" value="${esc(name)}" maxlength="20" autocomplete="off" aria-label="${t('nickname_title')}" required><p class="s-wrong" role="alert" hidden></p><button class="s-btn s-dark" type="submit">${t('nickname_save')}</button></form>`);
+  const terms = n => sheet(esc(n.link), '', `<p class="s-terms">${esc(n.agreement)}</p>`);
+  const report = id => sheet(t('report_title'), t('report_text'), `<form data-form="report" data-id="${esc(id)}"><textarea name="reason" rows="3" maxlength="200" placeholder="${t('report_reason')}" aria-label="${t('report_reason')}"></textarea><p class="s-wrong" role="alert" hidden></p><button class="s-btn s-dark" type="submit">${t('report_send')}</button></form>`);
+  /** The numbers are fixed: nobody may change them by mistake. */
+  const help = () => sheet(t('help_title'), t('help_text'), `${[['12356', t('help_line')], ['120', t('help_ambulance')], ['110', t('help_police')]].map(([number, label]) => `<a class="s-btn s-call" href="tel:${number}"><b>${number}</b>${label}</a>`).join('')}<p class="s-empty">${t('help_fine')}</p>`);
   const support = () => sheet(t('support'), t('support_text'), '<img class="s-qr" src="/support-qr" alt="">');
   /** ``all``: plans for every uploader instead of this one. ``chosen``: the plan to pay for. */
   function plans(offer, her, all, chosen, guestHere) {
@@ -188,5 +200,5 @@ window.PDSocialView = (() => {
   const failed = () => `<button class="s-failed" type="button" data-do="again">${t('failed')}</button>`;
   const empty = () => `<p class="s-empty">${t('no_posts')}</p>`;
 
-  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
+  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, notice, closed, terms, report, help, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
 })();
