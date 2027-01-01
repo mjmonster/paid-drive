@@ -64,6 +64,16 @@ def row(con, mode, exclude_id) -> list:
             if r["id"] != exclude_id and visible(r["status"], mode)]
 
 
+def public(con, mode) -> list:
+    """Everyone a visitor may see, in the admin's order."""
+    return [{"id": r["id"], "name": _name(r), "slug": r["slug"], "avatar": r["avatar"]} for r in con.execute(_LISTING) if visible(r["status"], mode)]
+
+
+def names(con) -> list:
+    """Everyone's id and name, also those not public."""
+    return [{"id": r["id"], "name": _name(r)} for r in con.execute(_LISTING)]
+
+
 def listing(con, mode) -> list:
     """Every creator, for the admin."""
     result = []

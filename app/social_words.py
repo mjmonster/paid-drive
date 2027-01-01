@@ -1,0 +1,110 @@
+"""The new app (动态 / 聊天 / 我的): who may open it, and every text on it (Repository).
+
+One set of texts for the whole site (owner, 2027-01-01): a text the admin never touched is the shared one below, so
+improving a default reaches everyone who kept it. Only what differs is saved.
+"""
+from dataclasses import dataclass
+import json
+import re
+import secrets
+
+from .access import now
+
+STAGES = ("off", "preview", "on")   # closed; for whoever opened the preview link; for everyone
+
+
+@dataclass(frozen=True)
+class Text:
+    name: str
+    group: str
+    label: str
+    usual: str
+    longest: int = 24
+
+
+def _group(title, *texts):
+    return [Text(name, title, label, usual, *longest) for name, label, usual, *longest in texts]
+
+
+# A new text needs one line here and nothing else: the portal and the pages read this list.
+TEXTS = [
+    *_group("品牌和底部按钮", ("product", "产品名", "PaidDrive"), ("tab_posts", "第一个按钮", "动态", 6), ("tab_chat", "第二个按钮", "聊天", 6), ("tab_me", "第三个按钮", "我的", 6)),
+    *_group("看图和上锁", ("locked", "上锁的图片", "这张图片上锁了", 40), ("locked_button", "上锁图片的按钮", "查看订阅套餐", 16), ("subscribe", "名字旁的按钮", "订阅", 8),
+            ("more", "长文字：展开", "展开", 8), ("less", "长文字：收起", "收起", 8)),
+    *_group("聊天页", ("chat_title", "标题", "聊天"), ("subscribed_count", "已订阅人数", "已订阅 {人数} 位"), ("more_uploaders", "折叠的一组", "更多 UP主")),
+    *_group("UP主主页", ("her_posts", "动态一栏", "我的动态", 12), ("her_chat", "聊天按钮", "聊天", 8), ("her_subscribe", "订阅按钮", "订阅", 8), ("her_plan", "订阅一栏：标题", "订阅", 12),
+            ("her_plan_left", "订阅一栏：已订阅", "{套餐}，还剩 {天数} 天", 40), ("her_plan_bought", "订阅一栏：单独买过", "已购内容，一直可以看", 40), ("her_plan_none", "订阅一栏：未订阅", "还没有订阅", 40),
+            ("wechat", "右上角微信按钮", "解锁微信", 10), ("wechat_open", "已解锁微信的按钮", "查看微信", 10),
+            ("background", "本人：换背景按钮", "换背景", 10), ("background_save", "本人：保存背景", "保存", 8), ("background_cancel", "本人：取消", "取消", 8),
+            ("background_waiting", "本人：等待审核", "新背景审核中，通过后所有人可见", 60)),
+    *_group("订阅窗口", ("plans_title", "标题", "选择订阅套餐"), ("plans_text", "说明", "付款后立即生效，不会自动续费。", 80), ("plans_one", "只订阅一位", "只订阅她", 12), ("plans_all", "订阅全部", "全部 UP主", 12),
+            ("plans_all_text", "订阅全部：说明", "包含以后加入的 UP主", 40), ("plan_days", "套餐天数", "{天数} 天", 16), ("pay", "付款按钮", "支付宝付款 ¥{价格}", 24),
+            ("pay_waiting", "等待付款时", "付款后会自动更新，请稍等…", 60), ("pay_done", "付款成功", "订阅成功", 40), ("plans_login", "没登录时的按钮", "登录后订阅", 16)),
+    *_group("我的", ("username", "用户名说明", "用户名 {用户名}，只有你能看到", 60), ("my_plans", "订阅标题", "我的订阅"), ("no_plans", "没有订阅时", "还没有订阅，去动态看看吧", 60), ("days_left", "剩余天数", "还剩 {天数} 天"),
+            ("until", "到期日期", "{套餐}，{日期} 到期", 40), ("renew", "续订按钮", "续订", 8), ("bought", "已购内容", "已购内容", 12), ("email", "找回邮箱", "找回邮箱", 12), ("email_none", "邮箱没填时", "未填写", 12),
+            ("password", "修改密码", "修改密码", 12), ("support", "联系客服", "联系客服", 12), ("support_text", "客服窗口的说明", "付款或打不开都可以找我们。", 120), ("logout", "退出登录", "退出登录", 12)),
+    *_group("修改昵称", ("nickname_title", "窗口标题", "修改昵称", 16), ("nickname_text", "说明", "2 到 20 个字，每天最多改 3 次", 60), ("nickname_save", "保存按钮", "保存", 8)),
+    *_group("未登录", ("guest_title", "标题", "登录后，订阅和聊天都在这里", 40), ("guest_text", "说明", "不需要手机号。换手机登录，也能看到已购内容。", 80), ("guest_button", "登录按钮", "登录 / 注册", 16)),
+    *_group("空页面和提示", ("no_posts", "还没有动态", "还没有动态", 40), ("no_subscribed", "还没有订阅的 UP主", "还没有订阅的 UP主", 40), ("failed", "没加载出来", "没加载出来，点一下重试", 40), ("close", "关闭按钮（读屏用）", "关闭", 8), ("back", "返回按钮（读屏用）", "返回", 8)),
+]
+BY_NAME = {text.name: text for text in TEXTS}
+_BLANKS = re.compile(r"\{[^{}]*\}")
+
+
+def check(typed) -> dict:
+    """What to save of what was typed: an emptied text, or one like the shared one, is not kept."""
+    kept = {}
+    for name, value in typed.items():
+        text = BY_NAME.get(name)
+        if not text or not isinstance(value, str):
+            raise ValueError("有一条文字不存在，请刷新页面。")
+        value = value.strip()
+        if not value or value == text.usual:
+            continue
+        if len(value) > text.longest:
+            raise ValueError(f"「{text.label}」最多 {text.longest} 个字。")
+        if sorted(_BLANKS.findall(value)) != sorted(_BLANKS.findall(text.usual)):
+            raise ValueError(f"「{text.label}」需要保留 {'、'.join(_BLANKS.findall(text.usual)) or '原来的写法，不能加 {}'}。")
+        kept[name] = value
+    return kept
+
+
+def _row(con):
+    return con.execute("SELECT * FROM social_settings WHERE id=1").fetchone()
+
+
+def _typed(con) -> dict:
+    row = _row(con)
+    return {name: value for name, value in json.loads(row["words_json"]).items() if name in BY_NAME} if row else {}
+
+
+def load(con) -> dict:
+    typed = _typed(con)
+    return {text.name: typed.get(text.name, text.usual) for text in TEXTS}
+
+
+def store(con, typed):
+    """Changes only the texts in ``typed``."""
+    words = {name: value for name, value in _typed(con).items() if name not in typed} | check(typed)
+    con.execute("INSERT INTO social_settings(id,words_json,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET words_json=excluded.words_json,updated_at=excluded.updated_at",
+                (json.dumps(words, ensure_ascii=False), now()))
+
+
+def stage(con) -> str:
+    row = _row(con)
+    return row["stage"] if row else "off"
+
+
+def preview_key(con) -> str | None:
+    row = _row(con)
+    return row["preview_key"] if row and row["stage"] == "preview" else None
+
+
+def switch(con, to):
+    """Every preview begins with a new key, so a link given out earlier stops working."""
+    if to not in STAGES:
+        raise ValueError("没有这个选项。")
+    if to == stage(con):
+        return
+    con.execute("INSERT INTO social_settings(id,words_json,stage,preview_key,updated_at) VALUES(1,'{}',?,?,?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage,preview_key=excluded.preview_key,updated_at=excluded.updated_at",
+                (to, secrets.token_urlsafe(24) if to == "preview" else None, now()))

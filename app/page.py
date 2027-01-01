@@ -16,6 +16,8 @@ import json
 import re
 import uuid
 
+from fastapi import HTTPException
+
 from .access import audit, now
 
 SHORT, LINE, RICH = 40, 200, 3000
@@ -460,6 +462,19 @@ def sniff_image(data: bytes):
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return next((mime for magic, mime in IMAGE_SIGNATURES if data.startswith(magic)), None)
+
+
+def keep_picture(db, collection_id, kind, data) -> str:
+    """Store an upload and answer its id. The one place uploads go through."""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "图片不能超过 5 MB。")
+    mime = sniff_image(data)
+    if not mime:
+        raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
+    media_id = uuid.uuid4().hex
+    with db.transaction() as con:
+        con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)", (media_id, collection_id, kind, mime, data, now()))
+    return media_id
 
 
 # ---- committed starting page (content/pages/<collection id>.json) ----------

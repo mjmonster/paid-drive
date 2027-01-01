@@ -196,6 +196,17 @@ CREATE TABLE IF NOT EXISTS visitor_sources (
     PRIMARY KEY (mode, visitor)
 );
 CREATE INDEX IF NOT EXISTS idx_page_visits_visitor ON page_visits(mode, visitor, day, collection_id);
+-- What people did in the new app (app/social_stats.py). No page = the site's own; no post = a step that is about none.
+CREATE TABLE IF NOT EXISTS social_steps (
+    day TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    step TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    post TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    times INTEGER NOT NULL,
+    PRIMARY KEY (day, mode, step, collection_id, post, visitor)
+);
 -- Payment trail (app/payment_log.py): notify / status-check outcomes for known orders.
 CREATE TABLE IF NOT EXISTS payment_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -453,6 +464,36 @@ CREATE TABLE IF NOT EXISTS companion_activity (
     n INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, mode, audience, creator_id, fan_id, kind)
 );
+-- The new app (app/social_words.py): its switch, and the texts that differ from the shared ones. One row.
+CREATE TABLE IF NOT EXISTS social_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    words_json TEXT NOT NULL DEFAULT '{}',
+    stage TEXT NOT NULL DEFAULT 'off',
+    preview_key TEXT,
+    updated_at INTEGER NOT NULL
+);
+-- The background of an uploader's page (app/backgrounds.py): on show, and waiting for the admin.
+CREATE TABLE IF NOT EXISTS uploader_backgrounds (
+    creator_id TEXT PRIMARY KEY,
+    picture TEXT,
+    waiting TEXT,
+    sent_by TEXT,
+    sent_at INTEGER
+);
+-- Posts without an uploader (app/gallery.py). Their pictures are in page_media with an empty collection_id.
+CREATE TABLE IF NOT EXISTS gallery_posts (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    pictures_json TEXT NOT NULL,
+    publish_at INTEGER NOT NULL
+);
+-- Size and main colour of a picture (app/picture_facts.py). Can be deleted at any time: it is worked out again.
+CREATE TABLE IF NOT EXISTS picture_facts (
+    key TEXT PRIMARY KEY,
+    width INTEGER,
+    height INTEGER,
+    tone TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, collection_id, created_at);
@@ -505,6 +546,10 @@ ADDED_COLUMNS = (
     # The account an order was placed with. NULL = none: it belongs to the browser.
     ("orders", "user_id", "TEXT"),
     ("companion_visitors", "user_id", "TEXT"),
+    # The name others see (app/nicknames.py), and how often it was changed on the last day it was. NULL = a made-up one.
+    ("users", "nickname", "TEXT"),
+    ("users", "nickname_day", "TEXT"),
+    ("users", "nickname_changes", "INTEGER NOT NULL DEFAULT 0"),
     # Her page sells by subscription (app/subscriptions.py `subscribing`), and WeChat by itself.
     ("creators", "subscribing", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "wechat_alone", "INTEGER NOT NULL DEFAULT 1"),

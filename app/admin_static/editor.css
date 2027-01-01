@@ -426,3 +426,10 @@ p.cp-ready{max-width:none;font-size:14px}
 .schedule-queue time{flex:none;color:var(--warm);font-variant-numeric:tabular-nums}
 .schedule-queue span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .video-actions [hidden]{display:none}   /* .btn sets display, which wins over the attribute */
+
+/* 「新版」 tab */
+.so-item{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}.so-item>img{width:84px;height:84px;object-fit:cover;border-radius:12px;flex:none}.so-item>img.so-wide{width:200px;height:120px}
+.so-item b{display:block;font-size:14px;overflow-wrap:anywhere}
+.so-pictures{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.so-pictures>span{display:flex;flex-direction:column;gap:4px;align-items:center;font-size:12px}.so-pictures img{width:96px;height:120px;object-fit:cover;border-radius:10px}
+.so-add{width:96px;height:120px;border:1.5px dashed #aab0b8;border-radius:10px;display:grid;place-items:center;font-size:13px;cursor:pointer}
+.so-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;padding-bottom:8px}

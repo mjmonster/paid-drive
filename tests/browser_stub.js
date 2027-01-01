@@ -6,7 +6,7 @@ const elements = new Map();
 function element(name) {
   const listeners = {}, classes = new Set();
   return {
-    name, listeners, dataset: {}, style: {}, innerHTML: '', textContent: '', value: '', hidden: false, disabled: false, open: false,
+    name, listeners, dataset: {}, style: {}, children: [], innerHTML: '', textContent: '', value: '', hidden: false, disabled: false, open: false,
     classList: {add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
       toggle: (c, on = !classes.has(c)) => on ? classes.add(c) : classes.delete(c)},
     rect: {left: 0, right: 0, top: 0, bottom: 0}, getBoundingClientRect() { return this.rect; },
@@ -28,7 +28,7 @@ globalThis.window = globalThis;
 Object.assign(globalThis, {
   document: doc, scrollY: 0, listeners: {}, addEventListener(type, fn) { (globalThis.listeners[type] ||= []).push(fn); }, scrollTo() {}, requestAnimationFrame: fn => fn(),
   location: {pathname: '/', origin: 'http://t', search: '', hash: '', assign() {}, reload() {}},
-  history: {replaceState() {}},
+  history: {replaceState() {}, pushState() {}},
   sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)},
 });
 module.exports = {

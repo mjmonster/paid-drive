@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, subscriptions, subscriptions_admin, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, social_admin, social_stats, stats, subscriptions, subscriptions_admin, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -147,6 +147,10 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/users.js", include_in_schema=False)
     def users_js():
         return static("users.js", "text/javascript")
+
+    @application.get(base + "/social.js", include_in_schema=False)
+    def social_script():
+        return static("social.js", "text/javascript")
 
     @application.get(base + "/plans.js", include_in_schema=False)
     def plans_js():
@@ -295,7 +299,8 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         with db.connection() as con:
             # Name each page by its persona (profile name) when it has one.
             choices = [{"id": c["id"], "slug": c["slug"], "title": pages.load(con, c)["profile"].get("name") or c["title"]} for c in listed]
-            return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page)}
+            return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page),
+                    "app": social_stats.report(con, catalog, settings.app_mode, days, page)}
 
     @application.post(base + "/api/orders/search", include_in_schema=False)
     def search_orders(payload: OrderSearch, request: Request):
@@ -361,6 +366,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             return settlement(con, creator_id)
 
     accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin)
+    social_admin.register(application, base=base, db=db, current_admin=current_admin, limit=limit)
     subscriptions_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, page_editor=page_editor, collection_for=collection_for, app_url=settings.app_url)
 
@@ -423,16 +429,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         limit("admin-upload:" + client_ip(request), 120, 3600)
         if kind not in {"public", "private"}:
             raise HTTPException(422, "图片类型不正确。")
-        data = await request.body()
-        if len(data) > pages.MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "图片不能超过 5 MB。")
-        mime = pages.sniff_image(data)
-        if not mime:
-            raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
-        media_id = uuid.uuid4().hex
-        with db.transaction() as con:
-            con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)",
-                        (media_id, collection["id"], kind, mime, data, now()))
+        media_id = pages.keep_picture(db, collection["id"], kind, await request.body())
         return {"id": media_id, "kind": kind, "url": f"{base}/api/page-media/{media_id}"}
 
     @application.post(base + "/api/videos", include_in_schema=False)

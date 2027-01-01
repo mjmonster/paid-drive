@@ -76,7 +76,7 @@
   function show(view) {
     s.view = view;
     document.title = s.data.words[{login: 'login_title', register: 'register_title', reset: 'reset_title', done: 'done_title', me: 'mine'}[view]];
-    box.innerHTML = VIEWS[view]() + (view === 'done' ? '' : `<p class="acct-back"><a class="text-button" href="${esc(s.next || '/')}">${w('back')}</a></p>`);
+    box.innerHTML = (view === 'done' ? '' : `<p class="acct-back"><a href="${esc(s.next || '/')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>${w('back')}</a></p>`) + VIEWS[view]();
     window.scrollTo(0, 0);
   }
   function complain(text) {
@@ -160,7 +160,7 @@
 
   async function start() {
     const next = new URLSearchParams(location.search).get('next') || '';
-    s.next = /^\/c\/[A-Za-z0-9_-]+(\/chat)?$/.test(next) ? next : '';   // only an uploader's page or her chat, never another site
+    s.next = /^\/(?:c\/[A-Za-z0-9_-]+(\/chat)?|chat|me|u\/[A-Za-z0-9_-]+|p\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)?$/.test(next) ? next : '';   // only a page of this site
     s.invite = /^#invite=(.+)/.exec(location.hash || '')?.[1] || '';
     try { s.data = await api(''); } catch (problem) { box.innerHTML = `<p class="fine center">${esc(problem.message)}</p>`; return; }
     if (s.invite) try { s.page = await api('/invite', 'POST', {invite: s.invite}); } catch (problem) { toast(problem.message); }
