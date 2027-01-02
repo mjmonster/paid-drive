@@ -651,6 +651,8 @@ ADDED_COLUMNS = (
     # Her page sells by subscription (app/subscriptions.py `subscribing`), and WeChat by itself.
     ("creators", "subscribing", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "wechat_alone", "INTEGER NOT NULL DEFAULT 1"),
+    # 动态: whose latest posts come first (app/social_top.py).
+    ("social_settings", "top_json", "TEXT NOT NULL DEFAULT '{}'"),
     # The uploader's page it was bought on, also for a plan of all uploaders, and that page's A/B test, as in orders.
     ("subscriptions", "bought_on", "TEXT"),
     ("subscriptions", "ab_page", "TEXT"),
