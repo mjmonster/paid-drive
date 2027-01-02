@@ -38,7 +38,7 @@ def standing(con, mode, user_id, creator_id) -> str:
         return NOTICE
     if people.muted(con, user_id):
         return MUTED
-    return PHONE if phones.needed(con) and not phones.last4(con, user_id) else OPEN
+    return PHONE if phones.needed(con, user_id) and not phones.last4(con, user_id) else OPEN
 
 
 def may_chat(con, mode, user_id, creator_id) -> bool:

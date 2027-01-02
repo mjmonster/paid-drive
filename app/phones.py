@@ -4,7 +4,8 @@ Optional, mainland only, one number for one account and never changed by its own
 (owner, 2027-01-01). Kept encrypted, with a keyed hash to find it again.
 
 Closed; a test, for browsers that opened the test's link and for the chat's test accounts; or open to everyone. It opens only
-while messages really go out (app/sms.py), or people would wait for what never comes, and it cannot close under an open chat.
+while messages really go out (app/sms.py), or people would wait for what never comes. The chat with a person does not depend on it
+(owner, 2027-01-02): it asks for a number only from those who can add one, so closing this opens the chat to people without.
 """
 from dataclasses import dataclass
 import hmac
@@ -49,8 +50,6 @@ def switch(con, to, real):
         raise ValueError("没有这个选项。")
     if to == "on" and not real:
         raise ValueError("还不能开放：短信还发不出去。请先接入腾讯云短信。")
-    if to != "on" and direct_settings.stage(con) == "on":
-        raise ValueError("真人聊天已经对所有人开放，需要手机号。请先在「真人聊天」里停止开放。")
     if to != stage(con):
         con.execute("INSERT INTO phone_settings(id,stage,test_key,a_day,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage,test_key=excluded.test_key,updated_at=excluded.updated_at",
                     (to, secrets.token_urlsafe(24) if to == "test" else None, a_day(con), now()))
@@ -70,9 +69,9 @@ def offered(con, user_id, key="") -> bool:
     return stage(con) == "on" or stage(con) == "test" and (key_fits(con, key) or bool(user_id) and direct_settings.is_tester(con, user_id))
 
 
-def needed(con) -> bool:
-    """Whether the chat with a person asks for a number."""
-    return stage(con) != "off"
+def needed(con, user_id) -> bool:
+    """Whether the chat with a person asks this account for a number: never someone who is not shown where to add one."""
+    return offered(con, user_id)
 
 
 # ---- whose number ----------------------------------------------------------------------------

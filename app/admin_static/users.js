@@ -41,10 +41,11 @@ window.PDUsers = (() => {
     const {stage, link, sent, bound, a_day: most, sms, chat_open: chat} = s.data.phone, test = stage === 'test', on = stage === 'on';
     const open = sms.real && !on ? tool('phone-on', '对所有人开放', {}, 'go') : '';
     el('usPhone').innerHTML = `<h2 class="stats-title">手机号验证 <small>${bound} 个账号已绑定</small></h2>
-      <p class="us-switch"><span class="cr-status${stage === 'off' ? '' : ' active'}">${on ? '已开放' : test ? '测试中' : '未开放'}</span><span class="cr-tools">${open}${test ? tool('phone-off', '停止测试', {}, 'danger') : on ? (chat ? '' : tool('phone-close', '停止开放', {}, 'danger')) : tool('phone-test', '开始测试', {}, sms.real ? '' : 'go')}</span></p>
+      <p class="us-switch"><span class="cr-status${stage === 'off' ? '' : ' active'}">${on ? '已开放' : test ? '测试中' : '未开放'}</span><span class="cr-tools">${open}${test ? tool('phone-off', '停止测试', {}, 'danger') : on ? tool('phone-close', '停止开放', {}, 'danger') : tool('phone-test', '开始测试', {}, sms.real ? '' : 'go')}</span></p>
       <p class="stats-note">${sms.real ? '短信已接入，验证码会真的发送，按条收费。' : '还没有接入短信，所以不会真的发送短信，也不能对所有人开放。测试时，验证码显示在这里。'}
-        ${on ? `所有人都能在注册时和账号页里绑定手机号，也能用它重设密码。${chat ? '真人聊天已经对所有人开放，需要手机号，所以这里不能停止。请先在「真人聊天」里停止开放。' : '真人聊天现在可以在「真人聊天」里开放。'}`
+        ${on ? `所有人都能在注册时和账号页里绑定手机号，也能用它重设密码。真人聊天前也要先绑定。`
           : '测试时，只有打开过测试链接的浏览器，以及「真人聊天」里的测试账号，能看到手机号。测试开始后，这些账号要先绑定手机号，才能在真人聊天里发消息。'}</p>
+      ${chat ? `<p class="us-warn">真人聊天已经对所有人开放。${on ? '停止开放手机号验证后，顾客不用验证手机号就能聊。' : '现在顾客不用验证手机号就能聊。对所有人开放手机号验证后，没有绑定的人要先绑定才能继续发消息。'}</p>` : ''}
       ${sms.failed ? `<p class="us-warn">最近一条短信没有发出去（${when(sms.failed.at)}）：<strong>${esc(sms.failed.why)}</strong>。可以在腾讯云短信的错误码说明里查原因。</p>` : ''}
       ${test ? `<p class="us-given">测试链接，打开后 7 天内有效。停止测试后失效：<br><strong>${esc(link)}</strong> <button class="tool-link" type="button" data-us="phone-copy">复制</button></p>` : ''}
       ${test && !sms.real ? `<p class="us-switch"><b>最近的验证码</b><span class="cr-tools">${tool('phone-again', '刷新')}</span></p>

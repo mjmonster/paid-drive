@@ -20,7 +20,7 @@ The first version has text and emoji only. It opens to named test accounts first
 | 2 | Is chat sold as its own tick box on a plan? | Yes, 「真人聊天」 |
 | 3 | How many messages may a fan send a day? | 30 to each uploader for now; to be looked at again later |
 | 4 | Pictures and voice? | Not in the first version; uploader pictures next |
-| 5 | How is a fan's identity verified? | By a phone number, optional when registering, possible to add later, and needed for chatting. See section 12 |
+| 5 | How is a fan's identity verified? | By a phone number, optional when registering, possible to add later, and needed for chatting while phone numbers are switched on (section 14, step 8). See section 12 |
 
 ## 3. What is already decided
 
@@ -182,7 +182,7 @@ One module answers "may this person read, and may they write?" and every route a
 | Not logged in | No | No |
 | No plan with 「真人聊天」, never chatted | No; sees the subscribe page | No |
 | Plan with 「真人聊天」 for this uploader, or for all | Yes | Yes |
-| Such a plan, but no verified phone number | Yes | No; is asked for the number on the spot (section 12) |
+| Such a plan, but no verified phone number, while numbers are switched on | Yes | No; is asked for the number on the spot (section 12) |
 | Subscription ended | Yes, the old messages | No; sees a renew button |
 | Bought posts or WeChat for good, no subscription | No | No |
 | Muted by the admin | Yes | No; sees why |
@@ -403,11 +403,11 @@ After that, in this order: email about unread messages, uploader pictures, voice
 - **Customer service** finds an account by its whole number and can remove the number. The list shows the last four digits.
 - **「数据」** has a new step, 「想聊天，还没绑定手机号」, and a table of its own: saw the field, asked for a code, added the number, reset the password.
 
-**What step 8 adds:** the way to open it. Each switch waits for the one before it, and none can be taken away under an open one:
+**What step 8 adds:** the way to open it. Phone numbers wait for the SMS keys. The chat waits for nothing (owner, 2027-01-02, to try the site with customers before SMS is there):
 
 1. **SMS keys** in 「用户」. `Messages` in `app/sms.py` (Proxy) sends with Tencent Cloud when there are keys and the site runs for real, and otherwise with the stand-in. A developer's computer never sends a real message.
 2. **Phone numbers for everyone,** in 「用户」. Possible only while messages really go out. If the keys are lost later, people are told that the code was not sent; the stand-in never takes over.
-3. **The chat for everyone,** in 「真人聊天」. Possible only while phone numbers are open to everyone.
+3. **The chat for everyone,** in 「真人聊天」. Possible with or without phone numbers; the portal warns in both tabs while nobody is verified. Numbers opened later are asked for from then on, also from people who already chat: they read everything and write again once they added one. While numbers are only tested, only the test accounts are asked.
 
 - **Guests** see the chat button and the plans once it is open, and log in to go on.
 - **Going back to the test** closes the chat for customers, paid or not. Customer service handles the money.

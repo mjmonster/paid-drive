@@ -61,7 +61,7 @@ def register(application, *, base, settings, db, catalog, current_admin, phones)
                 "phone": phone_part(con),
                 "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"]} for c in listed],
                 # Words that stop being true once there are accounts: in the AI chat, and on uploaders' pages.
-                "outdated": chat_terms.behind(con), "agreement_missing": wording.missing(con, numbers.needed(con)),
+                "outdated": chat_terms.behind(con), "agreement_missing": wording.missing(con, numbers.stage(con) != "off"),
                 "promises": [c["name"] for c in listed if "无需注册" in json.dumps(pages.load(con, catalog.get(c["id"])), ensure_ascii=False)]}
 
     def change(request, event, reference, work):

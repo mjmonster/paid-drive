@@ -69,7 +69,7 @@ def register(application, *, base, settings, db, current_admin):
 
     @application.put(base + "/stage", include_in_schema=False)
     def put_stage(payload: StageForm, request: Request):
-        return change(request, "direct_stage", payload.stage, lambda con: chat.switch(con, payload.stage, phones.stage(con) == "on"))
+        return change(request, "direct_stage", payload.stage, lambda con: chat.switch(con, payload.stage))
 
     @application.put(base + "/uploaders/{creator_id}", include_in_schema=False)
     def switch_uploader(creator_id: str, payload: Switch, request: Request):
