@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import account_words, backgrounds, creators, gallery, imports, page as pages, social_top, social_words as words
 from .access import audit, now
+from .companion_rules import plain
 
 
 EVERY_TEXT = words.TEXTS + words.PORTAL_TEXTS
@@ -46,6 +47,7 @@ def register(application, *, base, mode, db, current_admin, limit):
         key, names = words.preview_key(con), {c["id"]: c["name"] for c in creators.names(con)}
         return {"stage": words.stage(con), "accounts_open": account_words.is_open(con), "preview": f"/?preview={key}" if key else None, "import_key_at": imports.key_made_at(con), "words": words.load(con, EVERY_TEXT),
                 "top": social_top.chosen(con, mode), "top_most": {"creators": social_top.MOST_UPLOADERS, "posts": social_top.MOST_POSTS},
+                "imported": [{**post, "text": plain(post["text"]), "name": names.get(post["creator_id"], post["creator_id"])} for post in imports.on_pages(con)],
                 "uploaders": [{"id": c["id"], "name": c["name"]} for c in creators.public(con, mode)],
                 "backgrounds": [{**waiting, "name": names.get(waiting["creator_id"], waiting["creator_id"])} for waiting in backgrounds.waiting(con)],
                 "fields": [{"name": t.name, "group": t.group, "label": t.label, "usual": t.usual, "longest": t.longest} for t in EVERY_TEXT]}

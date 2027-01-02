@@ -3,7 +3,7 @@ import unittest
 
 import test_account_page as pages
 from test_page_scripts import NODE
-from test_wechat_import_site import LINK, ImportHarness
+from test_wechat_import_site import HER, LINK, ImportHarness
 
 pages.FILES["social_admin"] = "admin_static/social.js"
 
@@ -45,3 +45,10 @@ class ImportTabTests(ImportHarness):
         self.assertIn("&lt;山间&gt;", shown)
         self.assertIn("同意转载", shown)
 
+    def test_an_article_for_an_uploader_is_listed_with_her_name_and_where_it_came_from(self):
+        self.assertNotIn("原文", self.tab("return part();"))
+        self.ok(self.plan(uploader=HER, account="<山间>"))
+        self.ok(self.words(import_hers="搬到主页的"))
+        shown = self.tab("return part();")
+        for text in ("搬到主页的", self.names()[HER], "海边的下午", "&lt;山间&gt;", f'href="{LINK}"'):
+            self.assertIn(text, shown)

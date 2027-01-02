@@ -47,10 +47,11 @@ window.PDSocialAdmin = (() => {
   // ---- the key an agent imports WeChat articles with (app/imports.py) -----------------------
   /** A new key stays in view until this tab is opened again: it cannot be read a second time. */
   function imports() {
-    const {key} = s, {words: w, import_key_at: made} = s.data;
+    const {key} = s, {words: w, import_key_at: made, imported: hers = []} = s.data;
     el('soImport').innerHTML = `<h2 class="stats-title">${esc(w.import_title)}</h2><p class="us-switch"><span class="cr-status${made ? ' active' : ''}">${esc(made ? w.import_made.replace('{时间}', beijing(made)) : w.import_none)}</span><span class="cr-tools">
       ${made ? tool('rekey', esc(w.import_renew)) + tool('unkey', esc(w.import_stop), '', 'danger') : tool('key', esc(w.import_make), '', 'go')}</span></p>
-      <p class="stats-note">${esc(w.import_text)}</p>${key ? `<p class="us-given"><strong>${esc(key)}</strong><br>${esc(w.import_once)}</p>` : ''}`;
+      <p class="stats-note">${esc(w.import_text)}</p>${key ? `<p class="us-given"><strong>${esc(key)}</strong><br>${esc(w.import_once)}</p>` : ''}${hers.length ? `<b>${esc(w.import_hers)}</b><p class="stats-note">${esc(w.import_hers_text)}</p>
+      ${hers.map(p => `<div class="so-item"><div><b>${esc(p.name)}</b> ${esc(p.text)}<p class="stats-note">${esc(beijing(p.publish_at))}${p.publish_at * 1000 > Date.now() ? ' · ' + esc(w.import_waits) : ''}${origin(p)}</p></div></div>`).join('')}` : ''}`;
   }
   const RIGHTS = {own: '自己的图片', agreed: '同意去掉标记', repost: '同意转载'};
   const origin = p => p.source ? ` · 来自 ${esc(p.account)}（${RIGHTS[p.rights]}） · <a class="tool-link" href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">原文</a>` : '';

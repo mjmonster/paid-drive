@@ -37,6 +37,7 @@ class LoginRequest(BaseModel):
 class PageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     content: dict
+    known_posts: list[str] | None = None   # the posts the editor was opened with
 
 
 class AbRequest(BaseModel):
@@ -410,14 +411,15 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     def put_page(payload: PageRequest, request: Request, slug: str | None = None):
         session, collection = page_editor(request, slug, write=True)
         with db.transaction() as con:
+            before = pages.load(con, collection)["posts"]
             try:
-                clean = pages.validate(payload.content, collection, pages.media_kinds(con, collection["id"]),
+                clean = pages.validate(pages.with_unseen(payload.content, payload.known_posts, before), collection, pages.media_kinds(con, collection["id"]),
                                        videos.kinds(con, collection["id"]))
             except ValueError as error:
                 raise HTTPException(422, str(error)) from None
             if clean["price_cents"] is None and creators.status(con, collection["id"]) == "active":
                 raise HTTPException(422, "已启用的主页必须有价格。要清空价格，请先在「UP主」里停用。")
-            clean["posts"] = pages.settled(clean["posts"], pages.load(con, collection)["posts"])
+            clean["posts"] = pages.settled(clean["posts"], before)
             pages.store(con, collection["id"], clean)
             audit(con, "page_edited", f"{collection['id']} by {session['username']}")
         return {"content": clean}
