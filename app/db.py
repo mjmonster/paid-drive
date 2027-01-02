@@ -589,6 +589,24 @@ CREATE TABLE IF NOT EXISTS uploader_backgrounds (
     sent_by TEXT,
     sent_at INTEGER
 );
+-- The China days on which each account used the site (app/user_stats.py).
+CREATE TABLE IF NOT EXISTS user_days (
+    day TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    PRIMARY KEY (day, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_days_user ON user_days(user_id, day);
+-- How far each browser came with registering (app/user_stats.py). user_id: the new account, at the step 'done'; otherwise ''.
+CREATE TABLE IF NOT EXISTS register_steps (
+    visitor TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    step TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    PRIMARY KEY (visitor, mode, step, user_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_register_steps_day ON register_steps(mode, day);
+CREATE INDEX IF NOT EXISTS idx_register_steps_user ON register_steps(user_id) WHERE user_id<>'';
 -- Posts without an uploader (app/gallery.py). Their pictures are in page_media with an empty collection_id.
 CREATE TABLE IF NOT EXISTS gallery_posts (
     id TEXT PRIMARY KEY,

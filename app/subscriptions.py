@@ -336,3 +336,15 @@ def search(con, mode, q="", offset=0) -> dict:
     keys = ("id", "reference", "username", "name", "creator_id", "days", "amount_cents", "status", "created_at", "paid_at", "starts_at", "expires_at")
     return {"subscriptions": [{**{key: r[key] for key in keys}, "revoked": bool(r["revoked_at"])} for r in rows], "total": total, "paid_cents": paid,
             "active": con.execute(f"SELECT COUNT(DISTINCT s.user_id) FROM {_HELD} s WHERE {_VALID}", (mode, now())).fetchone()[0]}
+
+
+def standing(con, mode, start, among) -> dict:
+    """For the statistics: who has one now, who began or ended since ``start``, and who went on. ``among``: the condition on
+    user_id that says whose count. Going on means buying one again that ends later, of the same uploader or of all."""
+    later = f"SELECT user_id,MAX(expires_at) until FROM {_HELD} s WHERE {_VALID} AND {among} GROUP BY user_id"
+    subscribers, expiring = con.execute(f"SELECT COUNT(*),COALESCE(SUM(until<=?),0) FROM ({later})", (now() + 7 * DAY, mode, now())).fetchone()
+    new = con.execute(f"SELECT COUNT(*) FROM (SELECT MIN(paid_at) first FROM subscriptions WHERE mode=? AND status='paid' AND {among} GROUP BY user_id) WHERE first>=?", (mode, start)).fetchone()[0]
+    ended, renewed = con.execute("SELECT COUNT(*),COALESCE(SUM(EXISTS(SELECT 1 FROM subscriptions n WHERE n.user_id=s.user_id AND n.mode=s.mode AND n.status='paid' AND n.revoked_at IS NULL AND n.rowid>s.rowid "
+                                 "AND n.expires_at>s.expires_at AND (n.creator_id IS NULL OR s.creator_id IS NULL OR n.creator_id=s.creator_id))),0) "
+                                 f"FROM subscriptions s WHERE s.mode=? AND s.status='paid' AND s.revoked_at IS NULL AND s.expires_at>=? AND s.expires_at<=? AND {among}", (mode, start, now())).fetchone()
+    return {"subscribers": subscribers, "expiring": expiring, "new_subscribers": new, "ended": ended, "renewed": renewed, "renewal": round(renewed / ended, 4) if ended else None}

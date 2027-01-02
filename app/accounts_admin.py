@@ -37,7 +37,7 @@ def register(application, *, base, settings, db, catalog, current_admin):
         return {"open": wording.is_open(con), "words": wording.load(con), "fields": wording.FIELDS, **uploaders.listing(con),
                 "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"]} for c in listed],
                 # Words that stop being true once there are accounts: in the AI chat, and on uploaders' pages.
-                "outdated": chat_terms.behind(con),
+                "outdated": chat_terms.behind(con), "agreement_behind": wording.behind(con), "agreement_sentence": wording.VISITS,
                 "promises": [c["name"] for c in listed if "无需注册" in json.dumps(pages.load(con, catalog.get(c["id"])), ensure_ascii=False)]}
 
     def change(request, event, reference, work):

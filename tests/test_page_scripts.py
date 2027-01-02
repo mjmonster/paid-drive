@@ -461,6 +461,30 @@ class StatsScriptTests(CreatorHarness):
                 self.assertIn(f'停留时长</span><span class="stat-value">{shown}<', html)
                 self.assertIn(f'很快离开</span><span class="stat-value">{"—" if seconds is None else "25.0%"}<', html)
 
+    def test_the_tab_shows_registered_users(self):
+        stats = self.stats()
+        totals = {"registered": 12, "new": 5, "active_today": 3, "active_week": 7, "active_month": None, "paying": 4, "never_bought": 8, "repeat": 1, "average_cents": 2985,
+                  "subscribers": 2, "new_subscribers": 1, "expiring": 1, "ended": 4, "renewed": 3, "renewal": 0.75}
+        stats["users"] = {"since": "2027-01-01", "totals": totals, "steps": {"since": "2027-01-01", "visitors": 20, "opened": 10, "tried": 6, "done": 5, "paid": 2},
+                          "returned": [{"after": 1, "users": 4, "back": 1}, {"after": 7, "users": 0, "back": 0}, {"after": 30, "users": 0, "back": 0}],
+                          "sources": [{"source": "x", "label": "<img src=x>", "registered": 5, "paying": 2, "revenue_cents": 3980}],
+                          "days": [{"day": "2026-12-31", "new": 0, "active": None, "buyers": 0, "new_subscribers": 0}, {"day": "2027-01-01", "new": 5, "active": 3, "buyers": 2, "new_subscribers": 1}]}
+        html = self.open("return b.find('#app').innerHTML;", stats=stats)
+        for label, value in (("注册用户", "12"), ("今日活跃", "3"), ("30 天活跃", "—"), ("从未付款", "8"), ("人均消费", "¥29.85"), ("续订率", "75.0%")):
+            self.assertIn(f'{label}</span><span class="stat-value">{value}<', html)
+        for part in ("打开注册页", "50.0%", "1 天后", "25.0%", "&lt;img src=x&gt;", "¥39.80", "从 2027-01-01 开始记录"):
+            self.assertIn(part, html)
+        self.assertNotIn("<img src=x>", html)
+        self.assertNotIn("style=", html)
+
+    def test_one_page_says_where_the_registered_users_are_and_an_empty_site_shows_no_steps(self):
+        stats = self.stats()
+        self.assertNotIn("打开注册页", self.open("return b.find('#app').innerHTML;", stats=stats))
+        stats["users"] = None
+        html = self.open("return b.find('#app').innerHTML;", stats=stats)
+        self.assertIn("选择「全部主页」查看", html)
+        self.assertNotIn("今日活跃", html)
+
     def test_the_tab_shows_the_steps_of_the_new_app_and_its_best_posts(self):
         stats = self.stats()
         self.assertNotIn("新版：", self.open("return b.find('#app').innerHTML;", stats=stats))   # nobody used it: nothing to show
