@@ -298,7 +298,7 @@ def create_app(settings: Settings | None = None):
     social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans, talk_open=lambda con, user_id, creator_id: direct_access.may_chat(con, settings.app_mode, user_id, creator_id),
                                                   talks=lambda con, user_id: direct_web.talks(con, settings.app_mode, user_id), inbox=direct_web.waiting)
 
-    import_web.register(application, db=db, limit=limit)
+    import_web.register(application, mode=settings.app_mode, db=db, catalog=catalog, limit=limit)
     direct_web.register(application, settings=settings, db=db, catalog=catalog, check_csrf=check_csrf)
 
     def mine(request, collection_id):

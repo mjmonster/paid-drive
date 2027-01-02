@@ -144,7 +144,7 @@
     button.disabled = true;
     button.textContent = '保存中…';
     try {
-      const result = await api('/api/page?slug=' + encodeURIComponent(state.slug), {method: 'PUT', body: {content: state.content}});
+      const result = await api('/api/page?slug=' + encodeURIComponent(state.slug), {method: 'PUT', body: {content: state.content, known_posts: state.data.content.posts.map(post => post.id)}});
       state.content = result.content;
       state.data.content = structuredClone(result.content);
       setDirty(false);

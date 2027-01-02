@@ -224,6 +224,16 @@ def settled(posts, before) -> list:
     return sorted(result, key=lambda post: -(post["publish_at"] or 0))
 
 
+def with_unseen(content, known, before):
+    """A save with the posts that were added while the editor was open (app/imports.py adds some): it sends the whole page,
+    and would take them away unseen. ``known``: the ids it was opened with, None from an editor that does not say."""
+    posts = content.get("posts")
+    if known is None or not isinstance(posts, list):
+        return content
+    sent = {post.get("id") for post in posts if isinstance(post, dict)}
+    return {**content, "posts": [*posts, *(post for post in before if post["id"] not in sent and post["id"] not in known)]}
+
+
 def previews(content) -> tuple[set, set]:
     """(collection item ids, uploaded media and video ids) marked as previews in locked posts:
     anyone may load the picture, or the video's poster."""
@@ -444,6 +454,21 @@ def store(con, collection_id, content):
     con.execute("INSERT INTO pages(collection_id,content_json,updated_at) VALUES(?,?,?) "
                 "ON CONFLICT(collection_id) DO UPDATE SET content_json=excluded.content_json,updated_at=excluded.updated_at",
                 (collection_id, json.dumps(content, ensure_ascii=False), now()))
+
+
+def add_post(con, collection, text, pictures, publish_at) -> str:
+    """One more free post on a page, from plain text and uploaded public pictures; its id. The rest of the page stays as it is."""
+    content = load(con, collection)
+    if len(content["posts"]) >= MAX_POSTS:
+        raise ValueError(f"她的主页已经有 {MAX_POSTS} 条动态，放不下了。请先在后台删除旧的。")
+    if not pictures:
+        raise ValueError("请至少选择一张图片。")
+    post = {"id": "p-" + uuid.uuid4().hex[:12], "time": "", "text": _rich(escape(text.strip(), quote=False).replace("\n", "<br>"), RICH, "动态正文"), "locked": False, "hidden_text": "",
+            "items": _post_items([{"media": media_id} for media_id in pictures], 1, False, {}, 0, media_kinds(con, collection["id"]), {}),
+            "note": "", "pinned": False, "publish_at": publish_at, "waiting": publish_at > now(), "edited_at": None}
+    content["posts"] = sorted([post, *content["posts"]], key=lambda one: -(one.get("publish_at") or 0))
+    store(con, collection["id"], content)
+    return post["id"]
 
 
 def price_cents(con, collection) -> int:

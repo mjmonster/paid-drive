@@ -1,14 +1,14 @@
-"""Articles of WeChat accounts as posts without an uploader: the import key, and where each post came from.
+"""Articles of WeChat accounts as free posts, without an uploader or on the page of one: the import key, and where each post came from.
 
-An agent (.agents/skills/wechat-import) holds the key. It opens the three addresses of app/import_web.py and nothing in the
-portal (least privilege), so a leaked key can add free posts but never reads orders or changes a page.
+An agent (.agents/skills/wechat-import) holds the key. It opens the few addresses of app/import_web.py and nothing in the
+portal (least privilege), so a leaked key can add free posts but never reads orders or changes what is on a page.
 """
 import hmac
 import re
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
-from . import gallery
+from . import creators, gallery, page as pages
 from .access import now, token_hash
 
 # Who said the pictures may be used: they are the site owner's; the account agreed, also to taking its mark off; it agreed to reposting.
@@ -54,17 +54,42 @@ def address(link: str) -> str:
     raise ValueError("这不是公众号文章的链接。")
 
 
-def add(con, *, source, account, rights, text, pictures, publish_at) -> str:
+def uploader(con, mode, slug) -> str:
+    """The id of the public uploader at this address. ValueError when there is none."""
+    found = creators.at(con, mode, slug)
+    if not found:
+        raise ValueError("没有找到这位UP主，或者主页没有公开。")
+    return found["id"]
+
+
+def uploaders(con, mode, catalog) -> list:
+    """Who a post can be for, and how many more posts each page holds."""
+    return [{"slug": her["slug"], "name": her["name"], "room": max(0, pages.MAX_POSTS - len(pages.load(con, catalog.get(her["id"]))["posts"]))} for her in creators.public(con, mode)]
+
+
+def on_pages(con) -> list:
+    """Imported posts that are still on an uploader's page, newest first. Read from the page, so one deleted in the editor is gone here too."""
+    return [dict(row) for row in con.execute(
+        "SELECT i.source,i.account,i.rights,i.creator_id,json_extract(p.value,'$.text') text,json_extract(p.value,'$.publish_at') publish_at "
+        "FROM imported_posts i JOIN pages g ON g.collection_id=i.creator_id JOIN json_each(g.content_json,'$.posts') p ON json_extract(p.value,'$.id')=i.post_id ORDER BY publish_at DESC")]
+
+
+def add(con, *, source, account, rights, text, pictures, publish_at, collection=None) -> str:
+    """``collection``: of the uploader whose post it becomes; None for a post without one."""
     source = address(source)
     if rights not in RIGHTS:
         raise ValueError("请先确认有权使用这篇文章的图片。")
     if not now() < publish_at <= now() + FARTHEST:
         raise ValueError("发布时间要在以后的 31 天内。")
-    if con.execute("SELECT 1 FROM gallery_posts WHERE source=?", (source,)).fetchone():
+    if any(post["source"] == source for post in planned(con)):
         raise Taken
+    if collection:
+        post_id = pages.add_post(con, collection, text, pictures, publish_at)
+        con.execute("INSERT OR REPLACE INTO imported_posts(source,creator_id,post_id,account,rights) VALUES(?,?,?,?,?)", (source, collection["id"], post_id, account.strip(), rights))
+        return post_id
     return gallery.add(con, text, pictures, publish_at, source=source, account=account.strip(), rights=rights)
 
 
 def planned(con) -> list:
     """What was imported, and when each comes out: enough to skip an article that is a post already."""
-    return [{"source": post["source"], "publish_at": post["publish_at"]} for post in gallery.listing(con) if post["source"]]
+    return [{"source": post["source"], "publish_at": post["publish_at"]} for post in [*gallery.listing(con), *on_pages(con)] if post["source"]]

@@ -61,9 +61,10 @@ TEXTS = [
     *_group("空页面和提示", ("no_posts", "还没有动态", "还没有动态", 40), ("no_subscribed", "还没有订阅的 UP主", "还没有订阅的 UP主", 40), ("failed", "没加载出来", "没加载出来，点一下重试", 40), ("close", "关闭按钮（读屏用）", "关闭", 8), ("back", "返回按钮（读屏用）", "返回", 8)),
 ]
 # The portal's own words: editable like the others, and never sent to visitors.
-PORTAL_TEXTS = _group("导入公众号文章（只有后台看到）", ("import_title", "标题", "导入公众号文章"), ("import_text", "说明", "AI 助手用导入密钥，把公众号文章的图片和文字定时发布成没有UP主的动态。密钥只能添加这种动态，不能看订单，也不能改别的内容。", 200),
+PORTAL_TEXTS = _group("导入公众号文章（只有后台看到）", ("import_title", "标题", "导入公众号文章"), ("import_text", "说明", "AI 助手用导入密钥，把公众号文章的图片和文字定时发布成免费动态：可以不属于任何UP主，也可以放进一位UP主的主页。密钥只能添加动态，不能看订单，也不能改别的内容。", 200),
                       ("import_none", "还没有密钥", "还没有密钥", 20), ("import_made", "正在使用的密钥", "密钥生成于 {时间}", 40), ("import_make", "第一次生成的按钮", "生成导入密钥", 12), ("import_renew", "换密钥的按钮", "换新密钥", 12), ("import_stop", "停用的按钮", "停用密钥", 12),
-                      ("import_once", "新密钥下面的提示", "只显示这一次。请保存到运行 AI 助手的电脑上，不要发到聊天里。", 80), ("import_ends", "换或停用前的提醒", "现在的密钥会立刻失效。再点一次确认。", 60), ("import_done", "换或停用之后", "已生效。", 20))
+                      ("import_once", "新密钥下面的提示", "只显示这一次。请保存到运行 AI 助手的电脑上，不要发到聊天里。", 80), ("import_ends", "换或停用前的提醒", "现在的密钥会立刻失效。再点一次确认。", 60), ("import_done", "换或停用之后", "已生效。", 20),
+                      ("import_hers", "导入到UP主主页的标题", "导入到UP主主页的文章", 40), ("import_hers_text", "导入到UP主主页的说明", "要修改或删除，请在「编辑」里打开她的主页。", 80), ("import_waits", "还没到发布时间", "等待发布", 12))
 BY_NAME = {text.name: text for text in TEXTS + PORTAL_TEXTS}
 _BLANKS = re.compile(r"\{[^{}]*\}")
 

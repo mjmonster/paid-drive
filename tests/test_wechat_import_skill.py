@@ -157,11 +157,6 @@ class CollectTests(SkillHarness):
 
 
 class PublishTests(SkillHarness):
-    def ready(self, rights="own", **about):
-        folder = self.collect(**about)
-        self.ok_tool("account", about.get("account", "山间摄影"), rights)
-        return folder
-
     def ok_tool(self, *words):
         code, said = self.run_tool(*words)
         self.assertEqual(code, 0, said)
@@ -174,37 +169,15 @@ class PublishTests(SkillHarness):
     def shown(self, folder):
         return [Image.open(path) for path in sorted((folder / "成品").iterdir())]
 
-    def test_nothing_is_prepared_before_someone_said_the_pictures_may_be_used(self):
+    def test_the_lowest_8_percent_goes(self):
         folder = self.collect()
-        code, said = self.run_tool("prepare", folder)
-        self.assertEqual(code, 1)
-        self.assertIn("山间摄影", said)
-        self.assertFalse((folder / "成品").exists())
-
-    def test_without_permission_the_article_is_skipped_and_the_others_go_on(self):
-        refused = self.ready("none")
-        other = self.ready("own", link=LINK[:-1] + "h", account="我的号")
-        said = json.loads(self.ok_tool("prepare", refused, other))
-        self.assertEqual([item["folder"] for item in said["posts"]], [str(other)])
-        self.assertEqual(said["skipped"], [str(refused)])
-
-    def test_the_lowest_8_percent_goes_when_the_account_agreed(self):
-        for rights in ("own", "agreed"):
-            with self.subTest(rights=rights):
-                folder = self.ready(rights)
-                self.prepare(folder)
-                for image in self.shown(folder):
-                    self.assertEqual(image.size, (900, 1104))
-                    self.assertLess(image.convert("RGB").getpixel((450, 1095))[0], 120)
-
-    def test_permission_to_repost_keeps_the_mark_and_names_the_account(self):
-        folder = self.ready("repost")
         self.prepare(folder)
-        self.assertEqual([image.size for image in self.shown(folder)], [(900, 1200)] * 2)
-        self.assertIn("图文来源：山间摄影", (folder.parent / "预览.html").read_text("utf-8"))
+        for image in self.shown(folder):
+            self.assertEqual(image.size, (900, 1104))
+            self.assertLess(image.convert("RGB").getpixel((450, 1095))[0], 120)
 
     def test_one_picture_can_keep_its_lower_edge_or_be_left_out(self):
-        folder = self.ready()
+        folder = self.collect()
         post = self.post(folder)
         post["pictures"][0]["crop"], post["pictures"][1]["use"] = False, False
         (folder / "post.json").write_text(json.dumps(post), "utf-8")
@@ -216,7 +189,7 @@ class PublishTests(SkillHarness):
         turned[0x0112] = 6
         Image.new("RGB", (1200, 900)).save(out, "JPEG", exif=turned)
         self.pictures["a"] = out.getvalue()
-        folder = self.ready(body=img("a"))
+        folder = self.collect(body=img("a"))
         self.prepare(folder)
         self.assertEqual([image.size for image in self.shown(folder)], [(900, 1104)])
 
@@ -240,14 +213,14 @@ class PublishTests(SkillHarness):
             tool.random_times(1, midnight, 2, random.Random(1))
 
     def test_preparing_again_keeps_the_times_that_were_shown(self):
-        folder = self.ready()
+        folder = self.collect()
         self.prepare(folder)
         at = self.post(folder)["publish_at"]
         self.prepare(folder)
         self.assertEqual(self.post(folder)["publish_at"], at)
 
     def test_what_was_shown_is_published_at_its_time(self):
-        folder = self.ready()
+        folder = self.collect()
         code = self.prepare(folder)
         self.ok_tool("publish", folder, "--code", code)
         listed = self.ok(self.portal("GET", "/gallery"))["posts"][0]
@@ -258,7 +231,7 @@ class PublishTests(SkillHarness):
         self.assertEqual((post["text"], [(p["width"], p["height"]) for p in post["pictures"]]), ("海边的下午\n\n风很大。", [(900, 1104)] * 2))
 
     def test_nothing_is_published_that_was_not_shown(self):
-        folder = self.ready()
+        folder = self.collect()
         code = self.prepare(folder)
         self.assertEqual(self.run_tool("publish", folder, "--code", "00000000")[0], 1)
         post = self.post(folder)
@@ -270,21 +243,15 @@ class PublishTests(SkillHarness):
         self.assertEqual(self.ok(self.portal("GET", "/gallery"))["posts"], [])
 
     def test_publishing_again_adds_nothing_twice(self):
-        folder = self.ready()
+        folder = self.collect()
         code = self.prepare(folder)
         self.ok_tool("publish", folder, "--code", code)
         self.ok_tool("publish", folder, "--code", code)
         self.assertEqual(len(self.ok(self.portal("GET", "/gallery"))["posts"]), 1)
-        self.assertIn("已经导入过", self.ok_tool("prepare", self.ready()))
-
-    def test_taking_back_the_permission_stops_what_was_prepared(self):
-        folder = self.ready()
-        code = self.prepare(folder)
-        self.ok_tool("account", "山间摄影", "none")
-        self.assertEqual(self.run_tool("publish", folder, "--code", code)[0], 1)
+        self.assertIn("已经导入过", self.ok_tool("prepare", self.collect()))
 
     def test_a_wrong_key_is_said_and_never_shown(self):
-        folder = self.ready()
+        folder = self.collect()
         code = self.prepare(folder)
         with patch.dict(os.environ, {"PAIDDRIVE_IMPORT_KEY": "pdi_wrong"}):
             result, said = self.run_tool("publish", folder, "--code", code)
@@ -293,9 +260,66 @@ class PublishTests(SkillHarness):
         self.assertNotIn("pdi_wrong", said)
 
     def test_a_key_is_never_sent_without_encryption(self):
-        folder = self.ready()
+        folder = self.collect()
         with patch.dict(os.environ, {"PAIDDRIVE_URL": "http://example.com"}):
             self.assertEqual(self.run_tool("prepare", folder)[0], 1)
+
+    # ---- for one uploader ------------------------------------------------------------
+    def test_without_naming_anyone_the_post_has_no_uploader(self):
+        folder = self.collect()
+        said = json.loads(self.ok_tool("prepare", folder))
+        self.assertIsNone(said["uploader"])
+        self.assertIn("没有UP主", (folder.parent / "预览.html").read_text("utf-8"))
+
+    def test_an_uploader_is_named_by_name_or_address_and_gets_the_post(self):
+        slug, name = "alpha-collection", "小桃"
+        self.ok(self.edit(slug, lambda content: content["profile"].update(name=name)))
+        for said_as, link in ((slug, LINK), (name, LINK[:-1] + "h")):
+            with self.subTest(said_as=said_as):
+                folder = self.collect(link=link)
+                said = json.loads(self.ok_tool("prepare", folder, "--uploader", said_as))
+                self.assertEqual(said["uploader"], name)
+                self.assertIn(name, (folder.parent / "预览.html").read_text("utf-8"))
+                at = self.post(folder)["publish_at"]
+                self.assertEqual(at % 1800, 0)    # her posts come out on the full and half hour
+                self.ok_tool("publish", folder, "--code", said["code"])
+                self.assertIn(("海边的下午<br><br>风很大。", at, 2), [(post["text"], post["publish_at"], len(post["items"])) for post in self.hers()])
+        self.assertEqual(self.ok(self.portal("GET", "/gallery"))["posts"], [])
+        self.assertIn("已经导入过", self.ok_tool("prepare", self.collect(), "--uploader", slug))
+
+    def test_someone_unknown_is_said_with_who_there_is(self):
+        code, said = self.run_tool("prepare", self.collect(), "--uploader", "没有这个人")
+        self.assertEqual(code, 1)
+        self.assertIn(self.names()["alpha-collection"], said)
+
+    def test_a_name_two_uploaders_share_is_never_guessed(self):
+        code, said = self.run_tool("prepare", self.collect(), "--uploader", self.names()["alpha-collection"])
+        self.assertEqual(code, 1)
+        for slug in ("alpha-collection", "beta-collection"):
+            self.assertIn(slug, said)
+
+    def test_a_full_page_is_said_before_the_preview(self):
+        self.fill()
+        code, said = self.run_tool("prepare", self.collect(), "--uploader", "alpha-collection")
+        self.assertEqual(code, 1)
+        self.assertIn("50", said)
+
+    def test_another_uploader_than_the_one_shown_is_not_published(self):
+        folder = self.collect()
+        code = json.loads(self.ok_tool("prepare", folder, "--uploader", "alpha-collection"))["code"]
+        post = self.post(folder)
+        post["uploader"]["slug"] = "beta-collection"
+        (folder / "post.json").write_text(json.dumps(post), "utf-8")
+        self.assertEqual(self.run_tool("publish", folder, "--code", code)[0], 1)
+
+    def test_preparing_again_can_change_or_drop_the_uploader(self):
+        folder = self.collect()
+        self.ok_tool("prepare", folder, "--uploader", "alpha-collection")
+        self.ok_tool("publish", folder, "--code", self.prepare(folder))
+        self.assertEqual(len(self.ok(self.portal("GET", "/gallery"))["posts"]), 1)
+
+    def test_the_uploaders_can_be_listed(self):
+        self.assertIn("alpha-collection", self.ok_tool("uploaders"))
 
 
 del ImportHarness

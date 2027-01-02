@@ -655,6 +655,14 @@ CREATE TABLE IF NOT EXISTS gallery_posts (
     pictures_json TEXT NOT NULL,
     publish_at INTEGER NOT NULL
 );
+-- WeChat articles that became a post of an uploader (app/imports.py). The post itself is in her page; one no longer there frees its article.
+CREATE TABLE IF NOT EXISTS imported_posts (
+    source TEXT PRIMARY KEY,
+    creator_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    account TEXT NOT NULL,
+    rights TEXT NOT NULL
+);
 -- Size and main colour of a picture (app/picture_facts.py). Can be deleted at any time: it is worked out again.
 CREATE TABLE IF NOT EXISTS picture_facts (
     key TEXT PRIMARY KEY,
