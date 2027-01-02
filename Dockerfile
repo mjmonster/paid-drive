@@ -11,8 +11,8 @@ WORKDIR /app
 RUN sed -i 's#http://deb.debian.org#https://mirrors.cloud.tencent.com#' /etc/apt/sources.list.d/debian.sources
 ENV PIP_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
 
-# Converts uploaded videos (app/videos.py).
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+# ffmpeg converts uploaded videos (app/videos.py); libjxl-tools packs uploaded photos (app/image_storage.py).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libjxl-tools && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system --gid 10001 paiddrive \
     && useradd --system --uid 10001 --gid paiddrive --no-create-home paiddrive

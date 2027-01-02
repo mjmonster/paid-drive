@@ -18,8 +18,14 @@ def listing(con) -> list:
 
 
 def out(con) -> list:
-    """Those whose time has come."""
-    return [post for post in listing(con) if post["publish_at"] <= now()]
+    """Id and time of those whose time has come, newest first. Light: what is in them is read by ``some``."""
+    return [dict(row) for row in con.execute("SELECT id,publish_at FROM gallery_posts WHERE publish_at<=? ORDER BY publish_at DESC,rowid DESC", (now(),))]
+
+
+def some(con, post_ids) -> dict:
+    """{id: post} of these, whole."""
+    marks = ",".join("?" * len(post_ids))
+    return {row["id"]: _post(row) for row in con.execute(f"SELECT * FROM gallery_posts WHERE id IN ({marks})", tuple(post_ids))}
 
 
 def _checked(con, pictures) -> str:

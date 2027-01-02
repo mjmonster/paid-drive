@@ -4,6 +4,7 @@ import io
 from PIL import Image
 
 from app.access import now
+from test_image_variants import photo as noisy_photo
 from test_page_admin import ADMIN
 from test_social_words import SocialHarness, SwitchTests, WordTests  # noqa: F401
 
@@ -98,7 +99,7 @@ class FeedTests(FeedHarness):
         self.assertIsNone(self.shown("broken")["pictures"][0]["tone"])
 
     def test_the_feed_has_a_small_copy_for_phones(self):
-        self.add(id="big", items=[{"media": self.picture(data=photo(2000, 2500))}])
+        self.add(id="big", items=[{"media": self.picture(data=noisy_photo(2000, 2500))}])   # one flat colour is stored smaller than any copy
         src = self.shown("big")["pictures"][0]["src"]
         small = Image.open(io.BytesIO(self.other_client().get(src, params={"size": "feed"}).content))
         self.assertEqual(small.size, (448, 560))

@@ -446,7 +446,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         limit("admin-upload:" + client_ip(request), 120, 3600)
         if kind not in {"public", "private"}:
             raise HTTPException(422, "图片类型不正确。")
-        media_id = pages.keep_picture(db, collection["id"], kind, await request.body())
+        media_id = await asyncio.to_thread(pages.keep_picture, db, collection["id"], kind, await request.body())
         return {"id": media_id, "kind": kind, "url": f"{base}/api/page-media/{media_id}"}
 
     @application.post(base + "/api/videos", include_in_schema=False)

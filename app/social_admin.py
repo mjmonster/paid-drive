@@ -1,4 +1,5 @@
 """Portal routes of the 「新版」 tab: the new app's switch, its texts, and posts without an uploader."""
+import asyncio
 import uuid
 
 from fastapi import HTTPException, Request
@@ -119,5 +120,5 @@ def register(application, *, base, mode, db, current_admin, limit):
     async def upload(request: Request):
         current_admin(request, write=True)
         limit("admin-upload:" + (request.client.host if request.client else "unknown"), 120, 3600)
-        media_id = pages.keep_picture(db, gallery.NOBODY, "public", await request.body())
+        media_id = await asyncio.to_thread(pages.keep_picture, db, gallery.NOBODY, "public", await request.body())
         return {"id": media_id, "src": f"/page-media/{media_id}"}

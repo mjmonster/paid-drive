@@ -59,6 +59,8 @@ body.admin{padding-top:0;padding-bottom:60px}
 .hl-switch[aria-checked=true] i{left:19px}
 .hl-switch:focus-visible{outline:3px solid #1f6feb;outline-offset:2px}
 .highlights.is-off .hl{opacity:.5}
+.offer-bar{margin-bottom:10px}
+.offer-off .pay-card{opacity:.5}
 .count-toggle{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 .editing .post{padding-top:10px}
 .post-tools{margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap}

@@ -171,12 +171,14 @@ window.PDPage = (() => {
 
   function offer(v, ctx) {
     if (subscribing(v, ctx)) return v.subscribe.plans.length ? subscribeCard(v) : '';
-    const o = v.offer;
+    const o = v.offer, on = o.on !== false;
+    if (!on && !ctx.editing) return '';   // switched off: the locked posts and the button at the top still sell
+    const bar = ctx.editing ? `<div class="hl-bar offer-bar"><button type="button" class="hl-switch" data-edit="toggle-offer" role="switch" aria-checked="${on}" aria-label="显示价格卡"><i></i></button><span>价格卡「${esc(o.button)}」：${on ? '已开启，访客能看到' : '已关闭，访客看不到'}${v.subscribe?.on ? '（现在卖订阅，访客看到的是订阅卡，不受这个开关影响）' : ''}</span></div>` : '';
     const count = v.payer_count;
     const label = o.count_label || '人已解锁';
     const countText = o.count_text ? o.count_text : count == null ? (ctx.editing ? '已隐藏解锁人数' : '')
       : count > 0 ? `${count.toLocaleString('en-US')} ${label}` : (ctx.editing ? `真实人数 · 目前 0 ${label}` : '');
-    return `<section class="section"><div class="pay-card"><div class="pay-inner">
+    return `<section class="section${on ? '' : ' offer-off'}">${bar}<div class="pay-card"><div class="pay-inner">
       <div class="pay-top"><span class="pay-eyebrow">${lock}${text('span', '', 'offer.eyebrow', o.eyebrow, {placeholder: '小标签'})}</span>
         <span class="pay-count">${ctx.editing ? text('span', '', 'offer.count_text', o.count_text, {placeholder: `留空=真实人数（${count ?? 0} ${label}）· {n}=真实人数`}) : esc(countText)}</span></div>
       ${text('h2', 'pay-title', 'offer.title', o.title, {rich: true, placeholder: '标题'})}

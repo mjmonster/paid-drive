@@ -1,4 +1,6 @@
 """The addresses an agent uses with the import key (app/imports.py)."""
+import asyncio
+
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,7 +37,7 @@ def register(application, *, db, limit):
     async def upload(request: Request):
         check(request)
         limit("import-pictures", 300, 3600)
-        return {"id": pages.keep_picture(db, gallery.NOBODY, "public", await request.body())}
+        return {"id": await asyncio.to_thread(pages.keep_picture, db, gallery.NOBODY, "public", await request.body())}
 
     @application.post(BASE + "/posts", include_in_schema=False)
     def add(payload: ArticleForm, request: Request):
