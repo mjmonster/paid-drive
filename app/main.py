@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_refusals, direct_terms, direct_web, experiments, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_refusals, direct_terms, direct_web, experiments, import_web, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -291,6 +291,7 @@ def create_app(settings: Settings | None = None):
     social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans, talk_open=lambda con, user_id, creator_id: direct_access.may_chat(con, settings.app_mode, user_id, creator_id),
                                                   talks=lambda con, user_id: direct_web.talks(con, settings.app_mode, user_id), inbox=direct_web.waiting)
 
+    import_web.register(application, db=db, limit=limit)
     direct_web.register(application, settings=settings, db=db, catalog=catalog, check_csrf=check_csrf)
 
     def mine(request, collection_id):
@@ -302,7 +303,7 @@ def create_app(settings: Settings | None = None):
         # Public CSS/JS and the provider callback need no browser session.
         path = request.url.path
         in_admin = bool(settings.admin_path) and (path == settings.admin_path or path.startswith(settings.admin_path + "/"))
-        needs_session = not in_admin and not path.startswith("/assets/") and path not in {"/health", "/favicon.ico", "/api/payments/zpay/notify", "/support-qr"}
+        needs_session = not in_admin and not path.startswith(("/assets/", import_web.BASE + "/")) and path not in {"/health", "/favicon.ico", "/api/payments/zpay/notify", "/support-qr"}
         if needs_session:
             raw = request.cookies.get(cookie_name, "")
             sid = token_hash(raw) if raw else ""
@@ -319,7 +320,7 @@ def create_app(settings: Settings | None = None):
         body_limit = 16384
         if in_admin and (path.endswith(("/api/uploads", "/api/social/pictures", "/poster"))):
             body_limit = pages.MAX_UPLOAD_BYTES
-        elif path.startswith(social_web.BASE + "/uploaders/") and path.endswith("/background"):
+        elif path == import_web.BASE + "/pictures" or path.startswith(social_web.BASE + "/uploaders/") and path.endswith("/background"):
             body_limit = pages.MAX_UPLOAD_BYTES
         elif in_admin and path.endswith("/api/videos"):
             body_limit = float("inf")   # the route checks the login first, then counts the bytes as they arrive

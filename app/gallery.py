@@ -9,7 +9,8 @@ MOST = 50
 
 
 def _post(row) -> dict:
-    return {"id": row["id"], "text": row["text"], "pictures": json.loads(row["pictures_json"]), "publish_at": row["publish_at"]}
+    return {"id": row["id"], "text": row["text"], "pictures": json.loads(row["pictures_json"]), "publish_at": row["publish_at"],
+            **{key: row[key] for key in ("source", "account", "rights")}}
 
 
 def listing(con) -> list:
@@ -31,9 +32,11 @@ def _checked(con, pictures) -> str:
     return json.dumps(pictures)
 
 
-def add(con, text, pictures, publish_at) -> str:
+def add(con, text, pictures, publish_at, *, source=None, account=None, rights=None) -> str:
+    """``source``, ``account``, ``rights``: of an imported article (app/imports.py), for the admin alone."""
     post_id = uuid.uuid4().hex[:16]
-    con.execute("INSERT INTO gallery_posts(id,text,pictures_json,publish_at) VALUES(?,?,?,?)", (post_id, text.strip(), _checked(con, pictures), publish_at or now()))
+    con.execute("INSERT INTO gallery_posts(id,text,pictures_json,publish_at,source,account,rights) VALUES(?,?,?,?,?,?,?)",
+                (post_id, text.strip(), _checked(con, pictures), publish_at or now(), source, account, rights))
     return post_id
 
 
