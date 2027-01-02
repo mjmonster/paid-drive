@@ -1,11 +1,11 @@
-"""Portal routes of the 「新版」 tab: the new app's switch, its texts, and posts without an uploader."""
+"""Portal routes of the 「新版」 tab: the new app's switch, its texts, pictures published for an uploader, and the older posts without one."""
 import asyncio
 import uuid
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words, backgrounds, creators, gallery, imports, page as pages, social_top, social_words as words
+from . import account_words, backgrounds, creators, gallery, imports, page as pages, social_stats, social_top, social_words as words
 from .access import audit, now
 from .companion_rules import plain
 
@@ -30,6 +30,14 @@ class TopForm(Form):
     posts: int
 
 
+class HiddenForm(Form):
+    on: bool
+
+
+class AssignForm(Form):
+    creator_id: str = Field(max_length=100)
+
+
 class DecisionForm(Form):
     ok: bool
 
@@ -40,14 +48,21 @@ class GalleryForm(Form):
     publish_at: int | None = Field(default=None, gt=0, lt=pages.LAST_MOMENT)
 
 
-def register(application, *, base, mode, db, current_admin, limit):
+class PublishForm(GalleryForm):
+    creator_id: str = Field(max_length=100)
+
+
+def register(application, *, base, mode, db, catalog, current_admin, limit):
     base += "/api/social"
+
+    def imported(con, names) -> list:
+        return [{**post, "text": plain(post["text"]), "name": names.get(post["creator_id"], post["creator_id"])} for post in imports.on_pages(con)]
 
     def overview(con) -> dict:
         key, names = words.preview_key(con), {c["id"]: c["name"] for c in creators.names(con)}
         return {"stage": words.stage(con), "accounts_open": account_words.is_open(con), "preview": f"/?preview={key}" if key else None, "import_key_at": imports.key_made_at(con), "words": words.load(con, EVERY_TEXT),
                 "top": social_top.chosen(con, mode), "top_most": {"creators": social_top.MOST_UPLOADERS, "posts": social_top.MOST_POSTS},
-                "imported": [{**post, "text": plain(post["text"]), "name": names.get(post["creator_id"], post["creator_id"])} for post in imports.on_pages(con)],
+                "imported": imported(con, names),
                 "uploaders": [{"id": c["id"], "name": c["name"]} for c in creators.public(con, mode)],
                 "backgrounds": [{**waiting, "name": names.get(waiting["creator_id"], waiting["creator_id"])} for waiting in backgrounds.waiting(con)],
                 "fields": [{"name": t.name, "group": t.group, "label": t.label, "usual": t.usual, "longest": t.longest} for t in EVERY_TEXT]}
@@ -96,7 +111,12 @@ def register(application, *, base, mode, db, current_admin, limit):
     def end_import_key(request: Request):
         return change(request, "import_key_ended", "", imports.end_key)
 
-    # ---- posts without an uploader ------------------------------------------------------
+    # ---- publishing for an uploader, and the posts without one ------------------------------------------------------
+    def hers(con, creator_id) -> dict:
+        if creator_id not in {c["id"] for c in creators.public(con, mode)}:
+            raise ValueError("请选择一位UP主。选过还看到这句话，说明她现在不公开，请刷新页面。")
+        return catalog.get(creator_id)
+
     def posts(con) -> dict:
         return {"posts": gallery.listing(con), "now": now()}
 
@@ -107,8 +127,13 @@ def register(application, *, base, mode, db, current_admin, limit):
             return posts(con)
 
     @application.post(base + "/gallery", include_in_schema=False)
-    def add_post(payload: GalleryForm, request: Request):
-        return change(request, "gallery_added", "", lambda con: gallery.add(con, payload.text, payload.pictures, payload.publish_at), posts)
+    def publish_post(payload: PublishForm, request: Request):
+        """Every new post belongs to an uploader; this tab lists only the older ones without."""
+        return change(request, "post_added", payload.creator_id, lambda con: gallery.publish(con, hers(con, payload.creator_id), payload.text, payload.pictures, payload.publish_at), posts)
+
+    @application.put(base + "/gallery/{post_id}/hidden", include_in_schema=False)
+    def hide_post(post_id: str, payload: HiddenForm, request: Request):
+        return change(request, "gallery_hidden" if payload.on else "gallery_shown", post_id, lambda con: gallery.hide(con, post_id, payload.on), posts)
 
     @application.put(base + "/gallery/{post_id}", include_in_schema=False)
     def change_post(post_id: str, payload: GalleryForm, request: Request):
@@ -117,6 +142,16 @@ def register(application, *, base, mode, db, current_admin, limit):
     @application.delete(base + "/gallery/{post_id}", include_in_schema=False)
     def remove_post(post_id: str, request: Request):
         return change(request, "gallery_removed", post_id, lambda con: gallery.remove(con, post_id), posts)
+
+    @application.post(base + "/gallery/{post_id}/assign", include_in_schema=False)
+    def assign_post(post_id: str, payload: AssignForm, request: Request):
+        """From now on it is edited and deleted on her page."""
+        def assign(con):
+            if not imports.assign(con, post_id, hers(con, payload.creator_id)):
+                return False
+            social_stats.assigned(con, post_id, payload.creator_id)
+        return change(request, "gallery_assigned", f"{post_id} to {payload.creator_id}", assign,
+                      lambda con: {**posts(con), "imported": imported(con, {c["id"]: c["name"] for c in creators.names(con)})})
 
     @application.post(base + "/pictures", include_in_schema=False)
     async def upload(request: Request):

@@ -39,7 +39,7 @@ class ImportTabTests(ImportHarness):
         self.assertNotRegex(shown, r"\{[^}]*\}")
 
     def test_an_imported_post_says_where_it_came_from(self):
-        self.ok(self.plan(account="<山间>", rights="repost"))
+        self.leftover(source=LINK, account="<山间>", rights="repost")
         shown = self.tab("return b.find('#soGallery').innerHTML;")
         self.assertIn(f'href="{LINK}"', shown)
         self.assertIn("&lt;山间&gt;", shown)

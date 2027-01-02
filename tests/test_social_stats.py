@@ -83,8 +83,7 @@ class StepTests(UsageHarness):
         self.assertTrue(posts[0]["by"])
 
     def test_a_post_of_the_site_and_one_removed_later_are_still_listed(self):
-        picture = self.ok(self.client.post(ADMIN + "/api/social/pictures", content=self.png(), headers={"X-CSRF-Token": self.csrf, "Content-Type": "image/png", "Origin": self.settings.app_url}))["id"]
-        kept = self.ok(self.client.post(ADMIN + "/api/social/gallery", json={"text": "街景", "pictures": [picture], "publish_at": now() - 5}, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url}))["posts"][0]["id"]
+        kept = self.leftover()
         self.seen("post", self.other_client(), slug="-", post=kept)
         self.assertEqual([(p["by"], p["text"]) for p in self.stats()["app"]["posts"]], [(None, "街景")])
         self.client.delete(ADMIN + "/api/social/gallery/" + kept, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url})

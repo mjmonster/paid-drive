@@ -1,4 +1,4 @@
-"""The import key: an agent may add free posts with it, without an uploader or for one, and nothing else."""
+"""The import key: an agent may add free posts to an uploader's page with it, and nothing else."""
 from unittest.mock import patch
 
 from app import page as pages
@@ -23,13 +23,13 @@ class ImportHarness(FeedHarness):
     def call(self, method, path, key=None, **options):
         return self.other_client().request(method, "/api/import" + path, headers={"Authorization": f"Bearer {self.key if key is None else key}"}, **options)
 
-    def sent(self, data=None, uploader=None):
-        return self.ok(self.call("POST", "/pictures", content=data or photo(), params={"uploader": uploader} if uploader else None))["id"]
+    def sent(self, data=None, uploader=HER):
+        return self.ok(self.call("POST", "/pictures", content=data or photo(), params={"uploader": uploader}))["id"]
 
     def plan(self, **changes):
-        post = {"source": LINK, "account": "山间摄影", "rights": "own", "text": "海边的下午", "publish_at": now() + HOUR, **changes}
+        post = {"source": LINK, "account": "山间摄影", "rights": "own", "text": "海边的下午", "publish_at": now() + HOUR, "uploader": HER, **changes}
         if "pictures" not in post:
-            post["pictures"] = [self.sent(uploader=post.get("uploader"))]
+            post["pictures"] = [self.sent(uploader=post["uploader"] or HER)]
         return self.call("POST", "/posts", json=post)
 
     def nobodys(self):
@@ -52,13 +52,6 @@ class ImportHarness(FeedHarness):
 
 
 class ImportTests(ImportHarness):
-    def test_an_article_waits_for_its_time_and_then_everyone_sees_it(self):
-        self.ok(self.plan())
-        self.assertEqual(self.nobodys(), [])
-        self.days = 1
-        post, = self.nobodys()
-        self.assertEqual((post["text"], len(post["pictures"])), ("海边的下午", 1))
-
     def test_the_same_article_is_taken_once_however_its_link_is_written(self):
         self.ok(self.plan())
         self.assertEqual(self.plan(source=LINK + "?scene=21&poc_token=x#wechat_redirect").status_code, 409)
@@ -67,27 +60,17 @@ class ImportTests(ImportHarness):
         self.assertEqual(self.plan(source="http://mp.weixin.qq.com/s?sn=ab&idx=1&mid=22&__biz=MzA").status_code, 409)
         self.ok(self.plan(source=long.replace("idx=1", "idx=2")))
 
-    def test_a_deleted_post_can_be_imported_again(self):
-        self.ok(self.plan())
-        listed = self.ok(self.portal("GET", "/gallery"))["posts"][0]
-        self.ok(self.portal("DELETE", "/gallery/" + listed["id"]))
-        self.ok(self.plan())
-
-    def test_the_admin_sees_where_it_came_from_and_visitors_do_not(self):
-        self.ok(self.plan())
-        listed = self.ok(self.portal("GET", "/gallery"))["posts"][0]
-        self.assertEqual((listed["source"], listed["account"], listed["rights"]), (LINK, "山间摄影", "own"))
-        self.days = 1
-        answer = self.other_client().get("/api/social/posts").text
-        self.assertIn("海边的下午", answer)
-        for hidden in ("mp.weixin.qq.com", "山间摄影"):
-            self.assertNotIn(hidden, answer)
-
-    def test_changing_the_post_keeps_where_it_came_from(self):
-        self.ok(self.plan())
-        listed = self.ok(self.portal("GET", "/gallery"))["posts"][0]
-        self.ok(self.portal("PUT", "/gallery/" + listed["id"], {"text": "换一句", "pictures": listed["pictures"], "publish_at": listed["publish_at"]}))
+    def test_an_article_that_became_a_post_without_an_uploader_before_is_not_taken_twice(self):
+        post_id = self.leftover(source=LINK, account="山间摄影", rights="own")
         self.assertEqual(self.plan().status_code, 409)
+        self.ok(self.portal("DELETE", "/gallery/" + post_id))
+        self.ok(self.plan())
+
+    def test_every_article_needs_an_uploader(self):
+        refused = self.plan(uploader=None)
+        self.assertEqual((refused.status_code, "UP主" in refused.json()["detail"]), (422, True))
+        self.assertEqual(self.call("POST", "/pictures", content=photo()).status_code, 422)
+        self.assertEqual(self.nobodys(), [])
 
     def test_the_agent_can_see_what_is_planned(self):
         at = now() + HOUR
@@ -99,7 +82,7 @@ class ImportTests(ImportHarness):
                       {"rights": "none"}, {"publish_at": now() - HOUR}, {"publish_at": None}, {"publish_at": now() + 40 * 24 * HOUR}, {"pictures": []}, {"text": "长" * 3001}):
             with self.subTest(wrong=wrong):
                 self.assertEqual(self.plan(**wrong).status_code, 422)
-        self.assertEqual(self.call("POST", "/pictures", content=b"<svg/>").status_code, 415)
+        self.assertEqual(self.call("POST", "/pictures", content=b"<svg/>", params={"uploader": HER}).status_code, 415)
 
     def test_only_the_key_opens_it_and_it_opens_nothing_else(self):
         for key in ("", "wrong", "错"):
@@ -149,8 +132,8 @@ class UploaderTests(ImportHarness):
 
     def test_the_same_article_is_taken_once_whoever_it_is_for(self):
         self.ok(self.plan(uploader=HER))
-        for uploader in (None, HER, "beta-collection"):
-            self.assertEqual(self.plan(**({"uploader": uploader} if uploader else {})).status_code, 409)
+        for uploader in (HER, "beta-collection"):
+            self.assertEqual(self.plan(uploader=uploader).status_code, 409)
 
     def test_deleted_in_the_editor_it_can_be_imported_again(self):
         post_id = self.ok(self.plan(uploader=HER))["id"]
@@ -175,8 +158,8 @@ class UploaderTests(ImportHarness):
             self.assertNotIn(hidden, answers)
 
     def test_what_is_refused(self):
-        hers, nobodys = self.sent(uploader=HER), self.sent()
-        for wrong in ({"uploader": "nobody-here"}, {"uploader": HER, "pictures": [nobodys]}, {"uploader": "beta-collection", "pictures": [hers]}, {"pictures": [hers]},
+        hers, nobodys = self.sent(), self.loose()
+        for wrong in ({"uploader": "nobody-here"}, {"uploader": HER, "pictures": [nobodys]}, {"uploader": "beta-collection", "pictures": [hers]}, {"uploader": None},
                       {"uploader": HER, "pictures": []}, {"uploader": HER, "pictures": [hers, hers]}, {"uploader": HER, "text": "&" * 2000}):
             with self.subTest(wrong=wrong):
                 self.assertEqual(self.plan(**{"pictures": [hers], **wrong}).status_code, 422)

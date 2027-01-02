@@ -192,7 +192,7 @@
     const view = structuredClone(c);
     view.peers.items = state.data.peers;
     view.subscribe = {...view.subscribe, ...state.data.subscribe, mine: []};
-    if (seen !== 'edit') view.posts = view.posts.filter(isOut);   // as the server does for everyone but the admin
+    if (seen !== 'edit') view.posts = view.posts.filter(post => isOut(post) && !post.hidden);   // as the server does for everyone but the admin
     view.for_sale = c.price_cents != null;   // preview: how it looks once active
     view.payer_count = c.offer.show_count ? state.data.payer_count : null;
     if (seen !== 'edit') view.offer.count_text = (c.offer.count_text || '').replace('{n}', state.data.payer_count.toLocaleString('en-US'));
@@ -220,7 +220,7 @@
   function pageContext(seen = state.view) {
     const map = items();
     return {
-      editing: seen === 'edit', unlocked: seen !== 'visitor', wechat: seen === 'buyer', pending: false,
+      editing: seen === 'edit', hiddenBadge: state.data.words.hidden_badge, unlocked: seen !== 'visitor', wechat: seen === 'buyer', pending: false,
       mediaUrl: id => BASE + '/api/page-media/' + encodeURIComponent(id),
       videoUrl: id => BASE + '/api/videos/' + encodeURIComponent(id),
       item: id => map.get(id), itemUrl: id => map.get(id)?.url || '',
@@ -338,6 +338,7 @@
       bar.className = 'post-tools';
       bar.innerHTML = `<button type="button" data-edit="toggle-lock" data-i="${i}" class="${post.locked ? 'on' : ''}">${post.locked ? '🔒 付费' : '🔓 公开'}</button>
         <button type="button" data-edit="toggle-pin" data-i="${i}" class="${post.pinned ? 'on' : ''}">${post.pinned ? '取消置顶' : '置顶'}</button>
+        <button type="button" data-edit="toggle-hidden" data-i="${i}" class="${post.hidden ? 'on' : ''}">${esc(state.data.words[post.hidden ? 'show_button' : 'hide_button'])}</button>
         <button type="button" data-edit="schedule" data-i="${i}" class="${isOut(post) ? '' : 'on'}">${esc(state.content.schedule.button)}</button>
         <button type="button" data-edit="add-images" data-i="${i}">+ 图片（${post.items.filter(entry => !entry.video).length} 张）</button>
         <button type="button" data-edit="add-video" data-i="${i}">+ 视频（${post.items.filter(entry => entry.video).length} 个）</button>
@@ -540,6 +541,10 @@
       const pin = !posts[i].pinned;
       for (const post of posts) post.pinned = false;
       posts[i].pinned = pin;
+    }
+    else if (action === 'toggle-hidden') {
+      posts[i].hidden = !posts[i].hidden;
+      toast(state.data.words.hide_save);
     }
     else if (action === 'up' || action === 'down') {
       const j = neighbour(i, action === 'up' ? -1 : 1);

@@ -29,6 +29,11 @@ def record(con, mode, session_id, step, page=SITE, post="", source=None):
                 (stats.day_of(stats.now()), mode, step, page, post, stats.visitor_id(session_id)))
 
 
+def assigned(con, post_id, creator_id):
+    """A post of the site became hers: who opened it, and what it sold, is told beside it as before."""
+    con.execute("UPDATE social_steps SET collection_id=? WHERE collection_id=? AND post=?", (creator_id, SITE, post_id))
+
+
 def _named(con, catalog, rows) -> list:
     """Each post with whose it is and its text; None for what is no longer there."""
     names, texts = {c["id"]: c["name"] for c in creators.names(con)}, {}

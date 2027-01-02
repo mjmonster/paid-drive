@@ -1,7 +1,11 @@
-"""Posts of the site itself, without an uploader (Repository). There is nobody to subscribe to, so every picture is free."""
+"""Posts without an uploader, and pictures the portal publishes for one (Repository). Every picture of both is free.
+
+New posts always belong to an uploader and are kept in her page (app/page.py). Those without one are from before that: they
+can be changed, hidden, deleted, or given to her."""
 import json
 import uuid
 
+from . import page as pages
 from .access import now
 
 NOBODY = ""      # the collection of a picture that belongs to no uploader
@@ -9,7 +13,7 @@ MOST = 50
 
 
 def _post(row) -> dict:
-    return {"id": row["id"], "text": row["text"], "pictures": json.loads(row["pictures_json"]), "publish_at": row["publish_at"],
+    return {"id": row["id"], "text": row["text"], "pictures": json.loads(row["pictures_json"]), "publish_at": row["publish_at"], "hidden": bool(row["hidden"]),
             **{key: row[key] for key in ("source", "account", "rights")}}
 
 
@@ -18,8 +22,8 @@ def listing(con) -> list:
 
 
 def out(con) -> list:
-    """Id and time of those whose time has come, newest first. Light: what is in them is read by ``some``."""
-    return [dict(row) for row in con.execute("SELECT id,publish_at FROM gallery_posts WHERE publish_at<=? ORDER BY publish_at DESC,rowid DESC", (now(),))]
+    """Id and time of those whose time has come and that are not hidden, newest first. Light: what is in them is read by ``some``."""
+    return [dict(row) for row in con.execute("SELECT id,publish_at FROM gallery_posts WHERE publish_at<=? AND NOT hidden ORDER BY publish_at DESC,rowid DESC", (now(),))]
 
 
 def some(con, post_ids) -> dict:
@@ -38,16 +42,38 @@ def _checked(con, pictures) -> str:
     return json.dumps(pictures)
 
 
-def add(con, text, pictures, publish_at, *, source=None, account=None, rights=None) -> str:
-    """``source``, ``account``, ``rights``: of an imported article (app/imports.py), for the admin alone."""
-    post_id = uuid.uuid4().hex[:16]
-    con.execute("INSERT INTO gallery_posts(id,text,pictures_json,publish_at,source,account,rights) VALUES(?,?,?,?,?,?,?)",
-                (post_id, text.strip(), _checked(con, pictures), publish_at or now(), source, account, rights))
-    return post_id
+def publish(con, collection, text, pictures, publish_at) -> str:
+    """A new free post on her page, with pictures that were uploaded here; its id. ``publish_at`` None: now."""
+    _checked(con, pictures)
+    if publish_at and publish_at > now() and publish_at % pages.LOOK_EVERY:
+        raise ValueError("请选整点或半点，例如 20:00 或 20:30。")
+    return pages.add_post(con, collection, text, [_hand_over(con, media_id, collection["id"]) for media_id in pictures], publish_at or now())
 
 
 def change(con, post_id, text, pictures, publish_at) -> bool:
     return con.execute("UPDATE gallery_posts SET text=?,pictures_json=?,publish_at=? WHERE id=?", (text.strip(), _checked(con, pictures), publish_at or now(), post_id)).rowcount > 0
+
+
+def hide(con, post_id, on) -> bool:
+    return con.execute("UPDATE gallery_posts SET hidden=? WHERE id=?", (on, post_id)).rowcount > 0
+
+
+def assign(con, post_id, collection) -> dict | None:
+    """Give a post to an uploader: from now on it is a free post of her page (app/page.py), with the same id, words, time and
+    pictures. What it was, or None when it is not here. ValueError when her page cannot take it."""
+    post = some(con, [post_id]).get(post_id)
+    if not post:
+        return None
+    remove(con, post_id)
+    pictures = [_hand_over(con, media_id, collection["id"]) for media_id in post["pictures"]]
+    pages.add_post(con, collection, post["text"], pictures, post["publish_at"], post_id, post["hidden"])
+    return post
+
+
+def _hand_over(con, media_id, collection_id) -> str:
+    """A picture belongs to the page it is on. One that another post here shows too stays, and she gets a copy."""
+    shared = con.execute("SELECT 1 FROM gallery_posts,json_each(pictures_json) WHERE value=?", (media_id,)).fetchone()
+    return pages.copy_picture(con, media_id, collection_id) if shared else pages.move_picture(con, media_id, collection_id)
 
 
 def remove(con, post_id) -> bool:

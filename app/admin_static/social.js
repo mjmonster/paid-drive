@@ -1,4 +1,4 @@
-/* Admin 「新版」 tab: the new app's switch, whose posts come first, backgrounds waiting for a decision, the import key, posts without an uploader, and every text.
+/* Admin 「新版」 tab: the new app's switch, whose posts come first, backgrounds waiting for a decision, the import key, publishing pictures on an uploader's page with the older posts without one, and every text.
  * Six parts drawn apart, so that using one never loses what was typed in another. */
 window.PDSocialAdmin = (() => {
   'use strict';
@@ -57,20 +57,24 @@ window.PDSocialAdmin = (() => {
   const origin = p => p.source ? ` · 来自 ${esc(p.account)}（${RIGHTS[p.rights]}） · <a class="tool-link" href="${esc(p.source)}" target="_blank" rel="noopener noreferrer">原文</a>` : '';
 
   // ---- posts without an uploader ----------------------------------------------------------
-  const fresh = () => { s.draft = {id: '', text: '', pictures: [], at: ''}; };
+  const fresh = () => { s.draft = {id: '', her: '', text: '', pictures: [], at: ''}; };
+  const giving = p => `<select class="so-to" id="soTo-${esc(p.id)}" aria-label="${esc(s.data.words.assign_choose)}"><option value="">${esc(s.data.words.assign_choose)}</option>${s.data.uploaders.map(her => `<option value="${esc(her.id)}">${esc(her.name)}</option>`).join('')}</select>${tool('assign', esc(s.data.words.assign_button), p.id)}`;
   const picture = id => `/page-media/${encodeURIComponent(id)}?size=thumb`;
+  /** New ones always go to an uploader's page. Those without one are from before, and the list goes when none is left. */
   function gallery() {
-    const d = s.draft;
-    el('soGallery').innerHTML = `<h2 class="stats-title">没有UP主的图片 <small>${s.posts.length} 组</small></h2>
-      <form class="us-form" id="soPost"><b>${d.id ? '修改这一组' : '发布一组'}</b><p class="stats-note">没有UP主就没有可订阅的人，所以图片全部免费。第一张是封面。</p>
+    const d = s.draft, w = s.data.words, her = one => `<option value="${esc(one.id)}"${d.her === one.id ? ' selected' : ''}>${esc(one.name)}</option>`;
+    el('soGallery').innerHTML = `<h2 class="stats-title">${esc(w.publish_title)}</h2>
+      <form class="us-form" id="soPost"><b>${d.id ? '修改这一组' : '发布一组'}</b><p class="stats-note">${esc(d.id ? w.left_text : w.publish_text)}</p>
+        ${d.id ? '' : `<label>${esc(w.publish_to)}<select class="text-input" name="her" required><option value="">${esc(w.assign_choose)}</option>${s.data.uploaders.map(her).join('')}</select></label>`}
         <div class="so-pictures">${d.pictures.map(id => `<span><img src="${picture(id)}" alt="">${tool('drop', '移除', id)}</span>`).join('')}<label class="so-add">＋ 添加图片<input type="file" id="soFiles" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden></label></div>
         <label>文字<textarea class="us-text" name="text" rows="3" maxlength="3000">${esc(d.text)}</textarea></label>
         <label>发布时间（北京时间，留空就是立即发布）<input class="text-input" type="datetime-local" name="at" value="${esc(d.at)}"></label>
         <p class="lk-save"><button class="btn btn-primary" type="submit">${d.id ? '保存修改' : '发布'}</button>${d.id ? '<button class="btn btn-ghost" type="button" data-so="leave">不改了</button>' : ''}</p></form>
-      ${s.posts.map(p => `<div class="so-item"><img src="${picture(p.pictures[0])}" alt=""><div><b>${esc(p.text || '（没有文字）')}</b><p class="stats-note">${p.pictures.length} 张 · ${esc(beijing(p.publish_at))}${p.publish_at * 1000 > Date.now() ? ' · 等待发布' : ''}${origin(p)}</p><span class="cr-tools">${tool('edit', '修改', p.id)}${tool('delete', '删除', p.id, 'danger')}</span></div></div>`).join('')}`;
+      ${s.posts.length ? `<h2 class="stats-title">${esc(w.left_title)} <small>${s.posts.length} 组</small></h2><p class="stats-note">${esc(w.left_text)}</p>` : ''}
+      ${s.posts.map(p => `<div class="so-item${p.hidden ? ' is-hidden' : ''}"><img src="${picture(p.pictures[0])}" alt=""><div><b>${esc(p.text || '（没有文字）')}</b><p class="stats-note">${p.pictures.length} 张 · ${esc(beijing(p.publish_at))}${p.publish_at * 1000 > Date.now() ? ' · 等待发布' : ''}${p.hidden ? ' · ' + esc(w.hidden_badge) : ''}${origin(p)}</p><span class="cr-tools">${tool('edit', '修改', p.id)}${p.hidden ? tool('show', esc(w.show_button), p.id, 'go') : tool('hide', esc(w.hide_button), p.id)}${tool('delete', '删除', p.id, 'danger')}${giving(p)}</span></div></div>`).join('')}`;
   }
   /** What is typed stays when a picture is added or taken away. */
-  function keep() { const form = el('soPost'); Object.assign(s.draft, {text: form.elements.text.value, at: form.elements.at.value}); }
+  function keep() { const form = el('soPost'); Object.assign(s.draft, {her: form.elements.her?.value || '', text: form.elements.text.value, at: form.elements.at.value}); }
   const seconds = at => at ? Math.floor(Date.parse(at + ':00+08:00') / 1000) : null;
 
   // ---- every text ---------------------------------------------------------------------------
@@ -85,6 +89,7 @@ window.PDSocialAdmin = (() => {
   // ---- changes --------------------------------------------------------------------------------
   const ARMED = {on: '所有顾客的首页会立刻变成新版。再点一次确认。', off: '新版会立刻关闭，首页恢复原样。再点一次确认。', delete: '删除后不能恢复。再点一次确认。', refuse: '不通过会删除这张图片。再点一次确认。'};
   const put = async (path, body, done, method = 'PUT') => { const answer = await s.ctx.api('/api/social' + path, {method, body}); s.ctx.toast(done); return answer; };
+  const hidden = async (id, on, done) => { s.posts = (await put(`/gallery/${encodeURIComponent(id)}/hidden`, {on}, done)).posts; keep(); gallery(); };
   const DO = {
     async preview() { s.data = await put('/stage', {stage: 'preview'}, '可以预览了。'); stage(); },
     async on() { s.data = await put('/stage', {stage: 'on'}, '新版已开放。'); stage(); },
@@ -99,6 +104,14 @@ window.PDSocialAdmin = (() => {
     edit(id) { const post = s.posts.find(one => one.id === id); s.draft = {id, text: post.text, pictures: [...post.pictures], at: beijing(post.publish_at).replace(' ', 'T')}; gallery(); el('soPost').scrollIntoView({block: 'center'}); },
     leave() { fresh(); gallery(); },
     async delete(id) { s.posts = (await put('/gallery/' + encodeURIComponent(id), undefined, '已删除。', 'DELETE')).posts; if (s.draft.id === id) fresh(); gallery(); },
+    async hide(id) { await hidden(id, true, s.data.words.hide_done); },
+    async show(id) { await hidden(id, false, s.data.words.show_done); },
+    async assign(id) {
+      const {posts, imported} = await put(`/gallery/${encodeURIComponent(id)}/assign`, {creator_id: el('soTo-' + id).value}, s.data.words.assign_done, 'POST');
+      s.posts = posts; s.data.imported = imported;
+      if (s.draft.id === id) fresh(); else keep();
+      gallery(); imports();
+    },
     usual(name) { el('soWordsForm').elements[name].value = s.data.fields.find(f => f.name === name).usual; s.ctx.toast('已换回默认，保存后生效。'); },
   };
   document.addEventListener('click', async event => {
@@ -106,7 +119,8 @@ window.PDSocialAdmin = (() => {
     if (!target) return;
     const {so, id = ''} = target.dataset, sure = s.armed === so + id;
     s.armed = '';
-    const warning = ['rekey', 'unkey'].includes(so) ? s.data.words.import_ends : ARMED[so];
+    if (so === 'assign' && !el('soTo-' + id).value) { s.ctx.toast(s.data.words.assign_none, true); return; }
+    const warning = so === 'assign' ? s.data.words.assign_sure : ['rekey', 'unkey'].includes(so) ? s.data.words.import_ends : ARMED[so];
     if (warning && !sure) { s.armed = so + id; target.textContent = '确认' + target.textContent; s.ctx.toast(warning, true); return; }
     try { await DO[so](id); } catch (error) { s.ctx.toast(error.message, true); }
   });
@@ -126,7 +140,7 @@ window.PDSocialAdmin = (() => {
       if (id === 'soPost') {
         keep();
         const d = s.draft;
-        s.posts = (await put('/gallery' + (d.id ? '/' + encodeURIComponent(d.id) : ''), {text: d.text, pictures: d.pictures, publish_at: seconds(d.at)}, d.id ? '已保存。' : '已发布。', d.id ? 'PUT' : 'POST')).posts;
+        s.posts = (await put('/gallery' + (d.id ? '/' + encodeURIComponent(d.id) : ''), {text: d.text, pictures: d.pictures, publish_at: seconds(d.at), ...(d.id ? {} : {creator_id: d.her})}, d.id ? '已保存。' : s.data.words.publish_done, d.id ? 'PUT' : 'POST')).posts;
         fresh(); gallery();
       } else if (id === 'soTopForm') {
         const form = new FormData(event.target);
@@ -134,7 +148,7 @@ window.PDSocialAdmin = (() => {
         top();
       } else {
         s.data = await put('/words', {words: Object.fromEntries(s.data.fields.map(({name}) => [name, event.target.elements[name].value]))}, '已保存，立刻生效。');
-        words(); imports();
+        words(); imports(); keep(); gallery();
       }
     } catch (error) { s.ctx.toast(error.message, true); }
   });

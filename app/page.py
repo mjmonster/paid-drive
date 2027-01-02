@@ -198,8 +198,8 @@ def _moment(value, number):
 
 def is_out(post) -> bool:
     """Whether anyone but the admin may know of this post. The one rule for it (a Specification);
-    the timer below ends the wait."""
-    return not post.get("waiting")
+    the timer below ends the wait, and the admin hides a post and shows it again."""
+    return not post.get("waiting") and not post.get("hidden")
 
 
 def _said(post) -> list:
@@ -218,7 +218,7 @@ def settled(posts, before) -> list:
         if not at and (old is None or old.get("publish_at")):
             at = now()
         edited = None
-        if old and is_out(old) and is_out(post):
+        if old and not old.get("waiting") and not post.get("waiting"):    # also while it is hidden
             edited = old.get("edited_at") if _said(old) == _said(post) else now()
         result.append({**post, "publish_at": at, "edited_at": edited})
     return sorted(result, key=lambda post: -(post["publish_at"] or 0))
@@ -326,7 +326,7 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
                       "text": _rich(post.get("text"), RICH, "动态正文"), "locked": locked,
                       "hidden_text": _rich(post.get("hidden_text"), RICH, "付费正文"), "items": list(items),
                       "note": _plain(post.get("note"), SHORT, "上锁动态小字"), "pinned": post.get("pinned") is True,
-                      "publish_at": (moment := _moment(post.get("publish_at"), number)), "waiting": (moment or 0) > now()})
+                      "publish_at": (moment := _moment(post.get("publish_at"), number)), "waiting": (moment or 0) > now(), "hidden": post.get("hidden") is True})
     # The pinned post keeps its place here; the page shows it in its own section on top (render.js).
     if sum(post["pinned"] for post in posts) > 1:
         raise ValueError("只能置顶一条动态。")
@@ -456,16 +456,16 @@ def store(con, collection_id, content):
                 (collection_id, json.dumps(content, ensure_ascii=False), now()))
 
 
-def add_post(con, collection, text, pictures, publish_at) -> str:
-    """One more free post on a page, from plain text and uploaded public pictures; its id. The rest of the page stays as it is."""
+def add_post(con, collection, text, pictures, publish_at, post_id=None, hidden=False) -> str:
+    """One more free post on a page, from plain text and uploaded public pictures; its id, a new one unless given. The rest of the page stays as it is."""
     content = load(con, collection)
     if len(content["posts"]) >= MAX_POSTS:
         raise ValueError(f"她的主页已经有 {MAX_POSTS} 条动态，放不下了。请先在后台删除旧的。")
     if not pictures:
         raise ValueError("请至少选择一张图片。")
-    post = {"id": "p-" + uuid.uuid4().hex[:12], "time": "", "text": _rich(escape(text.strip(), quote=False).replace("\n", "<br>"), RICH, "动态正文"), "locked": False, "hidden_text": "",
+    post = {"id": post_id or "p-" + uuid.uuid4().hex[:12], "time": "", "text": _rich(escape(text.strip(), quote=False).replace("\n", "<br>"), RICH, "动态正文"), "locked": False, "hidden_text": "",
             "items": _post_items([{"media": media_id} for media_id in pictures], 1, False, {}, 0, media_kinds(con, collection["id"]), {}),
-            "note": "", "pinned": False, "publish_at": publish_at, "waiting": publish_at > now(), "edited_at": None}
+            "note": "", "pinned": False, "publish_at": publish_at, "waiting": publish_at > now(), "hidden": hidden, "edited_at": None}
     content["posts"] = sorted([post, *content["posts"]], key=lambda one: -(one.get("publish_at") or 0))
     store(con, collection["id"], content)
     return post["id"]
@@ -520,6 +520,19 @@ def picture(con, media_id) -> tuple[bytes, str] | None:
     who changes how they are kept changes these two."""
     row = con.execute("SELECT data,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
     return image_storage.restore(row["data"], row["mime"]) if row else None
+
+
+def move_picture(con, media_id, collection_id) -> str:
+    """To another page. Its id stays, and so does every address of it."""
+    con.execute("UPDATE page_media SET collection_id=? WHERE id=?", (collection_id, media_id))
+    return media_id
+
+
+def copy_picture(con, media_id, collection_id) -> str:
+    """For another page, exactly as it is kept; the id of the copy."""
+    copy = uuid.uuid4().hex
+    con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) SELECT ?,?,kind,mime,data,created_at FROM page_media WHERE id=?", (copy, collection_id, media_id))
+    return copy
 
 
 # ---- committed starting page (content/pages/<collection id>.json) ----------

@@ -1,4 +1,4 @@
-"""Articles of WeChat accounts as free posts, without an uploader or on the page of one: the import key, and where each post came from.
+"""Articles of WeChat accounts as free posts on the page of an uploader: the import key, and where each post came from.
 
 An agent (.agents/skills/wechat-import) holds the key. It opens the few addresses of app/import_web.py and nothing in the
 portal (least privilege), so a leaked key can add free posts but never reads orders or changes what is on a page.
@@ -55,7 +55,9 @@ def address(link: str) -> str:
 
 
 def uploader(con, mode, slug) -> str:
-    """The id of the public uploader at this address. ValueError when there is none."""
+    """The id of the public uploader at this address. ValueError when there is none, or nobody was named."""
+    if not slug:
+        raise ValueError("每条动态都要属于一位UP主，请指定是哪一位。")
     found = creators.at(con, mode, slug)
     if not found:
         raise ValueError("没有找到这位UP主，或者主页没有公开。")
@@ -74,8 +76,8 @@ def on_pages(con) -> list:
         "FROM imported_posts i JOIN pages g ON g.collection_id=i.creator_id JOIN json_each(g.content_json,'$.posts') p ON json_extract(p.value,'$.id')=i.post_id ORDER BY publish_at DESC")]
 
 
-def add(con, *, source, account, rights, text, pictures, publish_at, collection=None) -> str:
-    """``collection``: of the uploader whose post it becomes; None for a post without one."""
+def add(con, *, source, account, rights, text, pictures, publish_at, collection) -> str:
+    """``collection``: of the uploader whose post it becomes."""
     source = address(source)
     if rights not in RIGHTS:
         raise ValueError("请先确认有权使用这篇文章的图片。")
@@ -83,11 +85,21 @@ def add(con, *, source, account, rights, text, pictures, publish_at, collection=
         raise ValueError("发布时间要在以后的 31 天内。")
     if any(post["source"] == source for post in planned(con)):
         raise Taken
-    if collection:
-        post_id = pages.add_post(con, collection, text, pictures, publish_at)
-        con.execute("INSERT OR REPLACE INTO imported_posts(source,creator_id,post_id,account,rights) VALUES(?,?,?,?,?)", (source, collection["id"], post_id, account.strip(), rights))
-        return post_id
-    return gallery.add(con, text, pictures, publish_at, source=source, account=account.strip(), rights=rights)
+    post_id = pages.add_post(con, collection, text, pictures, publish_at)
+    _came_from(con, collection["id"], post_id, source, account.strip(), rights)
+    return post_id
+
+
+def _came_from(con, creator_id, post_id, source, account, rights):
+    con.execute("INSERT OR REPLACE INTO imported_posts(source,creator_id,post_id,account,rights) VALUES(?,?,?,?,?)", (source, creator_id, post_id, account, rights))
+
+
+def assign(con, post_id, collection) -> bool:
+    """Give a post without an uploader to one (gallery.assign). Where an imported one came from goes with it."""
+    post = gallery.assign(con, post_id, collection)
+    if post and post["source"]:
+        _came_from(con, collection["id"], post_id, post["source"], post["account"], post["rights"])
+    return post is not None
 
 
 def planned(con) -> list:
