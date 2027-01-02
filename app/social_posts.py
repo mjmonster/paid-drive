@@ -6,7 +6,7 @@ Here posts are only put together, so a locked picture is a number and nothing el
 import base64
 import json
 
-from . import creators, gallery, page as pages, picture_facts, subscriptions
+from . import creators, gallery, page as pages, picture_facts, social_top, subscriptions
 from .companion_rules import plain
 from .unlocks import unlocked
 
@@ -65,35 +65,47 @@ class Feed:
         return [{"id": post["id"], "creator": None, "text": post["text"], "at": post["publish_at"], "time": "", "locked": 0,
                  "pictures": [self._picture({"media": media_id}, None, {}) for media_id in post["pictures"]]} for post in gallery.out(con)]
 
-    def _all(self, con, sid) -> list:
-        """Newest first. Posts from before posts had a time come last, in the admin's order."""
-        posts = self._nobodys(con) + [post for creator in creators.public(con, self.mode) for post in self._hers(con, creator, sid)]
-        return sorted((post for post in posts if post["pictures"]), key=lambda post: -(post["at"] or 0))
+    def _all(self, con, sid) -> tuple[list, int]:
+        """(the posts, how many of them are on top). On top: the latest few of each uploader the admin chose
+        (app/social_top.py). Both parts are newest first. Posts from before posts had a time come last, in the admin's order."""
+        top, first, rest = social_top.chosen(con, self.mode), [], self._nobodys(con)
+        for creator in creators.public(con, self.mode):
+            hers = _newest_first(self._hers(con, creator, sid))
+            most = top["posts"] if creator["id"] in top["creators"] else 0
+            first += hers[:most]
+            rest += hers[most:]
+        return _newest_first(first) + _newest_first(rest), len(first)
 
     @staticmethod
-    def _mark(post) -> list:
-        return [post["at"] or 0, post["creator"]["slug"] if post["creator"] else NOBODY, post["id"]]
+    def _address(post) -> list:
+        return [post["creator"]["slug"] if post["creator"] else NOBODY, post["id"]]
 
     def page(self, con, sid, after=None) -> dict:
-        """``after``: where the page before ended. Found by the post itself, so a new post on top moves nothing."""
-        posts, start = self._all(con, sid), 0
+        """``after``: where the page before ended. Found by the post itself, so a new post on top moves nothing. When it is
+        gone, by its part and time: a post may then be sent twice, which the page leaves out, but none is skipped."""
+        (posts, on_top), start = self._all(con, sid), 0
+        marks = [[int(n >= on_top), post["at"] or 0, *self._address(post)] for n, post in enumerate(posts)]
         if after:
             seen = _opened(after)
-            marks = [self._mark(post) for post in posts]
-            start = marks.index(seen) + 1 if seen in marks else next((n for n, mark in enumerate(marks) if mark[0] < seen[0]), len(posts))
-        shown = posts[start:start + PAGE]
-        return {"posts": self._with_facts(shown), "next": _closed(self._mark(shown[-1])) if start + PAGE < len(posts) else None}
+            start = marks.index(seen) + 1 if seen in marks else next((n for n, (part, at, *_) in enumerate(marks) if (part, -at) >= (seen[0], -seen[1])), len(posts))
+        end = start + PAGE
+        return {"posts": self._with_facts(posts[start:end]), "next": _closed(marks[end - 1]) if end < len(posts) else None}
 
     def latest(self, con, sid, creator, most) -> tuple[list, int]:
         """(her newest pictures someone may see, how many locked ones to show beside them)."""
-        posts = sorted(self._hers(con, creator, sid), key=lambda post: -(post["at"] or 0))
-        few = [post for post in posts if post["pictures"]][:most]
+        posts = self._hers(con, creator, sid)
+        few = _newest_first(posts)[:most]
         pictures = [picture for post in self._with_facts(few) for picture in post["pictures"]][:most]
         return pictures, min(most - len(pictures), sum(post["locked"] for post in posts))
 
     def one(self, con, sid, slug, post_id) -> dict | None:
-        found = next((post for post in self._all(con, sid) if self._mark(post)[1:] == [slug, post_id]), None)
+        found = next((post for post in self._all(con, sid)[0] if self._address(post) == [slug, post_id]), None)
         return self._with_facts([found])[0] if found else None
+
+
+def _newest_first(posts) -> list:
+    """Only those with a picture this visitor may see: one preview is enough."""
+    return sorted((post for post in posts if post["pictures"]), key=lambda post: -(post["at"] or 0))
 
 
 def _closed(mark) -> str:
@@ -103,6 +115,6 @@ def _closed(mark) -> str:
 def _opened(text) -> list:
     """ValueError for anything this site did not write."""
     mark = json.loads(base64.urlsafe_b64decode(text.encode()))
-    if not isinstance(mark, list) or len(mark) != 3 or not isinstance(mark[0], int):
+    if not isinstance(mark, list) or len(mark) != 4 or not all(isinstance(number, int) for number in mark[:2]):
         raise ValueError("not a mark")
     return mark

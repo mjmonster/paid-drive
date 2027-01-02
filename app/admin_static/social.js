@@ -1,5 +1,5 @@
-/* Admin 「新版」 tab: the new app's switch, backgrounds waiting for a decision, posts without an uploader, and every text.
- * Four parts drawn apart, so that using one never loses what was typed in another. */
+/* Admin 「新版」 tab: the new app's switch, whose posts come first, backgrounds waiting for a decision, posts without an uploader, and every text.
+ * Five parts drawn apart, so that using one never loses what was typed in another. */
 window.PDSocialAdmin = (() => {
   'use strict';
   const {esc, beijing} = window.PDPage;
@@ -16,9 +16,9 @@ window.PDSocialAdmin = (() => {
       if (!ctx.active()) return;
       Object.assign(s, {data, posts});
     } catch (error) { if (ctx.active()) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
-    root.innerHTML = '<div class="stats us"><section id="soStage"></section><section id="soBackgrounds"></section><section id="soGallery"></section><section id="soWords"></section></div>';
+    root.innerHTML = '<div class="stats us"><section id="soStage"></section><section id="soTop"></section><section id="soBackgrounds"></section><section id="soGallery"></section><section id="soWords"></section></div>';
     fresh();
-    stage(); backgrounds(); gallery(); words();
+    stage(); top(); backgrounds(); gallery(); words();
   }
 
   function stage() {
@@ -26,6 +26,15 @@ window.PDSocialAdmin = (() => {
     el('soStage').innerHTML = `<h2 class="stats-title">新版网站</h2><p class="us-switch"><span class="cr-status${now === 'on' ? ' active' : ''}">${name}</span><span class="cr-tools">
       ${now === 'off' ? tool('preview', '开始预览', '', 'go') : ''}${now === 'on' ? '' : tool('on', '对所有人开放', '', now === 'preview' ? 'go' : '')}${now === 'off' ? '' : tool('off', '关闭', '', 'danger')}</span></p>
       <p class="stats-note">${text}</p>${s.data.preview ? `<p class="us-given">预览链接：<strong>${esc(location.origin + s.data.preview)}</strong> <button class="tool-link" type="button" data-so="copy">复制</button><br>在手机上打开它就能看到新版。关闭后再次预览会换一个新链接。</p>` : ''}`;
+  }
+
+  function top() {
+    const {top: {creators, posts}, top_most: most, uploaders} = s.data;
+    el('soTop').innerHTML = `<h2 class="stats-title">动态页置顶的UP主 <small>${creators.length ? `${creators.length} 位` : '没有置顶'}</small></h2>
+      <form class="us-form" id="soTopForm"><p class="stats-note">选中的UP主，最新几条动态排在动态页最前面；其他动态照旧按时间排列。没有可看图片的动态不会出现。最多选 ${most.creators} 位。</p>
+        <div class="so-fields">${uploaders.map(her => `<label class="acct-tick"><input type="checkbox" name="her" value="${esc(her.id)}"${creators.includes(her.id) ? ' checked' : ''}> ${esc(her.name)}</label>`).join('')}</div>
+        <label>每位放几条（1 到 ${most.posts}）<input class="text-input" type="number" name="posts" min="1" max="${most.posts}" value="${posts}" required></label>
+        <p class="lk-save"><button class="btn btn-primary" type="submit">保存置顶</button></p></form>`;
   }
 
   function backgrounds() {
@@ -95,7 +104,7 @@ window.PDSocialAdmin = (() => {
   });
   document.addEventListener('submit', async event => {
     const {id} = event.target;
-    if (id !== 'soPost' && id !== 'soWordsForm') return;
+    if (!['soPost', 'soWordsForm', 'soTopForm'].includes(id)) return;
     event.preventDefault();
     try {
       if (id === 'soPost') {
@@ -103,6 +112,10 @@ window.PDSocialAdmin = (() => {
         const d = s.draft;
         s.posts = (await put('/gallery' + (d.id ? '/' + encodeURIComponent(d.id) : ''), {text: d.text, pictures: d.pictures, publish_at: seconds(d.at)}, d.id ? '已保存。' : '已发布。', d.id ? 'PUT' : 'POST')).posts;
         fresh(); gallery();
+      } else if (id === 'soTopForm') {
+        const form = new FormData(event.target);
+        s.data = await put('/top', {creators: form.getAll('her'), posts: Number(form.get('posts'))}, '已保存，立刻生效。');
+        top();
       } else {
         s.data = await put('/words', {words: Object.fromEntries(s.data.fields.map(({name}) => [name, event.target.elements[name].value]))}, '已保存，立刻生效。');
         words();
