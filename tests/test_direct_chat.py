@@ -846,6 +846,63 @@ class WindowTests(unittest.TestCase):
         self.assertIn('href="/chat/peach"', row)
         self.assertNotIn("/c/peach/chat", row)
 
+    # Two pages are opened one after the other and the first answer is late: ``late(path)`` holds that answer back until ``release()``.
+    TWO = """
+      const to = []; let release;
+      const late = (path, status, body) => { const before = globalThis.fetch; globalThis.fetch = (asked, options = {}) => asked === path && (options.method || 'GET') === 'GET'
+        ? new Promise(done => { release = async () => { done({ok: status === 200, status, json: async () => structuredClone(body)}); await b.settle(); }; }) : before(asked, options); };
+      const listen = () => { const before = globalThis.fetch; globalThis.fetch = (asked, options = {}) => { if (options.method === 'POST' && asked.includes('/direct/to/')) to.push(asked.split('/to/')[1]); return before(asked, options); }; };
+      const go = async path => { location.pathname = path; for (const fn of listeners.popstate) fn(); await b.settle(); };
+      const shownTo = () => b.find('#talk').innerHTML, lily = {...data.talk, other: {...data.talk.other, name: 'LILY', slug: 'lily'}};
+    """
+
+    def test_a_chat_that_loads_late_does_not_take_the_place_of_the_one_opened_after_it(self):
+        shown, to = self.open(self.TWO + """
+          late('/api/direct/to/lily', 200, lily); listen();
+          await go('/chat/lily'); await go('/chat/peach'); await release();
+          await write('only for peach');
+          return [shownTo().includes('LILY'), to];""", [said(1)])
+        self.assertFalse(shown)
+        self.assertEqual(to, ["peach"])
+
+    def test_the_chat_before_is_gone_while_the_next_one_loads(self):
+        before, while_loading, after = self.open(self.TWO + """
+          const before = shownTo(); late('/api/direct/to/lily', 200, lily);
+          await go('/chat/lily'); const loading = shownTo(); await release();
+          return [before, loading, shownTo().includes('LILY')];""", [said(1)])
+        self.assertIn("/u/peach", before)
+        self.assertEqual(while_loading, "")
+        self.assertTrue(after)
+
+    def test_a_late_refusal_does_not_lead_away_from_the_chat_opened_after_it(self):
+        address, went = self.open(self.TWO + """
+          late('/api/direct/to/lily', 403, {detail: 'x'});
+          await go('/chat/lily'); await go('/chat/peach'); went.length = 0; await release();
+          return [location.pathname, went];""", [said(1)])
+        self.assertEqual((address, went), ("/chat/peach", []))
+
+    def test_a_chat_that_was_left_before_it_loaded_asks_for_nothing(self):
+        asked = self.open(self.TWO + """
+          late('/api/direct/to/lily', 200, lily);
+          await go('/chat/lily'); await go('/me'); asked.length = 0; await release(); await pass(60);
+          return asked;""", [said(1)])
+        self.assertEqual(asked, [])
+
+    def test_only_the_chat_that_was_shown_counts_as_visited(self):
+        seen = self.open(self.TWO + """
+          late('/api/direct/to/lily', 200, lily); b.calls.length = 0;
+          await go('/chat/lily'); await go('/chat/peach'); await release();
+          return b.calls.filter(call => call.key.endsWith('/social/seen')).map(call => call.body.slug);""", [said(1)])
+        self.assertEqual(seen, ["peach"])
+
+    def test_an_uploaders_page_that_loads_late_does_not_take_the_place_of_the_next_one(self):
+        shown = self.open(self.TWO + """
+          late('/api/social/uploaders/lily', 200, {...data.page, name: 'LILY', slug: 'lily'});
+          await go('/u/lily'); await go('/u/peach'); await release();
+          return b.find('#uploader').innerHTML;""")
+        self.assertNotIn("LILY", shown)
+        self.assertIn("/c/peach", shown)
+
     def test_a_row_shows_the_last_message_and_its_own_number(self):
         her = {**HER, "signature": "签名<i>", "background": None, "chat": None, "talk": "/chat/peach", "last": None, "unread": 0, "has": True}
         shown = view("return [data.her, {...data.her, last: '<b>晚点见', unread: 120}].map(her => V.uploaders({subscribed: [her], more: []}));", her=her)
