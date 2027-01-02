@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, orders, page as pages, stats, subscriptions, subscriptions_admin, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, image_storage, orders, page as pages, stats, subscriptions, subscriptions_admin, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -429,6 +429,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         mime = pages.sniff_image(data)
         if not mime:
             raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
+        data, mime = await asyncio.to_thread(image_storage.compact, data, mime)
         media_id = uuid.uuid4().hex
         with db.transaction() as con:
             con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)",
@@ -512,10 +513,11 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
         if not row:
             raise HTTPException(404, "未找到这张图片。")
-        copy = variants.get("page-" + media_id, size, lambda: row["data"]) if size else None   # same key as the public page
+        copy = variants.get("page-" + media_id, size, lambda: image_storage.restore(row["data"], row["mime"])[0]) if size else None   # same key as the public page
         if copy:
             return FileResponse(copy, media_type="image/webp")
-        return Response(row["data"], media_type=row["mime"], headers={"Content-Security-Policy": SANDBOX})
+        data, mime = image_storage.restore(row["data"], row["mime"])
+        return Response(data, media_type=mime, headers={"Content-Security-Policy": SANDBOX})
 
     @application.get(base + "/api/items/{collection_id}/{version}/{item_id}", include_in_schema=False)
     def admin_item(collection_id: str, version: str, item_id: str, request: Request):

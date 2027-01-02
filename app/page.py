@@ -16,6 +16,7 @@ import json
 import re
 import uuid
 
+from . import image_storage
 from .access import audit, now
 
 SHORT, LINE, RICH = 40, 200, 3000
@@ -120,7 +121,7 @@ def seed(collection) -> dict:
         "peers": dict(PEERS_DEFAULT),
         "subscribe": dict(SUBSCRIBE_DEFAULT),
         "schedule": dict(SCHEDULE_DEFAULT),
-        "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
+        "offer": {"on": True, "eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
                   "desc": "付款后可反复查看和下载。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
                   "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
@@ -337,7 +338,8 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
         "peers": _peers(content.get("peers")),
         "subscribe": _subscribe(content.get("subscribe")),
         "schedule": _schedule(content.get("schedule")),
-        "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
+        "offer": {"on": offer.get("on") is not False,   # pages saved before the switch: on
+                  "eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
                   "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
                   "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
                   "button": _plain(offer.get("button"), 20, "按钮文字") or "解锁", "show_count": offer.get("show_count") is not False,
@@ -573,8 +575,9 @@ def export_seed(con, collection, content_root):
         if not media_id:
             continue
         row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
-        name = "-".join(map(str, path)) + _EXTENSIONS[row["mime"]]
-        (folder / name).write_bytes(row["data"])
+        data, mime = image_storage.restore(row["data"], row["mime"])
+        name = "-".join(map(str, path)) + _EXTENSIONS[mime]
+        (folder / name).write_bytes(data)
         _put(out, path, {"file": f"{cid}/{name}"})
     target = content_root / "pages" / f"{cid}.json"
     target.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", "utf-8")
