@@ -66,5 +66,5 @@ def add(con, *, source, account, rights, text, pictures, publish_at) -> str:
 
 
 def planned(con) -> list:
-    """What was imported, and when each comes out: enough to skip an article and to keep posts apart."""
+    """What was imported, and when each comes out: enough to skip an article that is a post already."""
     return [{"source": post["source"], "publish_at": post["publish_at"]} for post in gallery.listing(con) if post["source"]]
