@@ -1,8 +1,8 @@
 """Who may chat with a person (Facade): every route of the chat asks here and nowhere else (docs/CHAT_SYSTEM.md, section 10)."""
-from . import direct_messages as messages, direct_people as people, direct_settings as settings, direct_terms as terms, subscriptions, uploaders
+from . import direct_messages as messages, direct_people as people, direct_settings as settings, direct_terms as terms, phones, subscriptions, uploaders
 
-NONE, MINOR, OFF, OFFER, ENDED, NOTICE, MUTED, OPEN = "none", "minor", "off", "offer", "ended", "notice", "muted", "open"
-READS = (OFF, ENDED, MUTED, OPEN)      # sees what was said
+NONE, MINOR, OFF, OFFER, ENDED, NOTICE, MUTED, PHONE, OPEN = "none", "minor", "off", "offer", "ended", "notice", "muted", "phone", "open"
+READS = (OFF, ENDED, MUTED, PHONE, OPEN)      # sees what was said
 FIRST = (MINOR, OFFER, NOTICE)         # sees something else in its place
 
 
@@ -20,7 +20,7 @@ def standing(con, mode, user_id, creator_id) -> str:
     """Where a fan stands with this uploader, the first that fits.
     NONE: no chat at all. MINOR: closed, everywhere. OFF: she takes part no more; what was said can be read.
     OFFER: needs a plan that includes it. ENDED: had one; reads, and can renew. NOTICE: first has to agree to the words as
-    they are now. MUTED: reads only. OPEN: reads and writes."""
+    they are now. MUTED: reads only. PHONE: reads, and first has to add a phone number. OPEN: reads and writes."""
     if not settings.is_open_to(con, user_id) or creator_id in uploaders.pages_of(con, user_id):   # nobody is a fan of a page they look after
         return NONE
     if people.is_minor(con, user_id):
@@ -34,7 +34,9 @@ def standing(con, mode, user_id, creator_id) -> str:
         return OFFER if for_sale(con, user_id, creator_id) else NONE
     if people.agreed_to(con, user_id) != terms.fingerprint(terms.load(con)):
         return NOTICE
-    return MUTED if people.muted(con, user_id) else OPEN
+    if people.muted(con, user_id):
+        return MUTED
+    return PHONE if phones.needed(con) and not phones.last4(con, user_id) else OPEN
 
 
 def may_chat(con, mode, user_id, creator_id) -> bool:

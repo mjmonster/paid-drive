@@ -9,7 +9,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, creators, direct_access as access, direct_cases as cases, direct_messages as messages, direct_people as people, direct_refusals as refusals, direct_rules as rules, direct_settings as chat, direct_terms as terms, nicknames, page as pages, social_words, subscriptions
+from . import account_words, accounts, creators, direct_access as access, direct_cases as cases, direct_messages as messages, direct_people as people, direct_refusals as refusals, direct_rules as rules, direct_settings as chat, direct_terms as terms, nicknames, page as pages, social_words, subscriptions
 from .access import now
 from .meter import Meter
 from .social_uploaders import days_left
@@ -150,7 +150,7 @@ def register(application, *, settings, db, catalog, check_csrf):
             if her["stands"] == access.NOTICE:
                 return {**shown, "notice": terms.shown(terms.load(con))}
             return {**shown, **said(con, messages.of_fan(con, me["id"], her["id"]), "fan", before, after),
-                    **{access.MUTED: {"muted": people.muted(con, me["id"])}, access.ENDED: {"ended": True, "renew": access.for_sale(con, me["id"], her["id"])}, access.OFF: {"off": True}}.get(her["stands"], {})}
+                    **{access.MUTED: {"muted": people.muted(con, me["id"])}, access.ENDED: {"ended": True, "renew": access.for_sale(con, me["id"], her["id"])}, access.OFF: {"off": True}, access.PHONE: {"phone": account_words.for_phone(con)}}.get(her["stands"], {})}
 
     @application.post(BASE + "/to/{slug}", include_in_schema=False)
     def write_to_her(slug: str, payload: MessageForm, request: Request):
@@ -165,8 +165,8 @@ def register(application, *, settings, db, catalog, check_csrf):
                 found = rules.guard(payload.text, messages.latest(con, conversation_id, EARLIER))
                 help = found == rules.CRISIS
                 if her["stands"] != access.OPEN:
-                    why = {access.MUTED: "refused_muted", access.ENDED: "refused_ended", access.OFF: "refused_off"}[her["stands"]]
-                    raise Refused(403, social_words.load(con)[why].replace("{原因}", people.muted(con, user_id) or ""), help)
+                    why = {access.MUTED: "refused_muted", access.ENDED: "refused_ended", access.OFF: "refused_off"}.get(her["stands"])
+                    raise Refused(403, account_words.say(con, "phone_chat_write") if her["stands"] == access.PHONE else social_words.load(con)[why].replace("{原因}", people.muted(con, user_id) or ""), help)
                 sent = write(con, conversation_id, "fan", payload, request, help=help)
                 if found:   # delivered, and someone has to look
                     cases.open_for(con, cases.CRISIS if help else cases.MINOR, sent["id"])

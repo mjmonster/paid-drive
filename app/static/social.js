@@ -177,7 +177,8 @@
     shut();
     if (kind === 'inbox') { if (await (first ? open('talk', first, true) : open('inbox'))) atWork(); return undefined; }
     const name = kind === 'u' ? 'uploader' : kind === 'chat' && first ? 'talk' : ['chat', 'me'].includes(kind) ? kind : 'posts';
-    if (await open(name, first)) arrived(name === 'talk' && talk().offers() ? 'talk_offer' : name, APART.includes(name) ? {slug: first} : {});
+    if (await open(name, first)) arrived(name === 'talk' && talk().offers() ? 'talk_offer' : name === 'talk' && talk().asksPhone() ? 'talk_phone' : name, APART.includes(name) ? {slug: first} : {});
+    if (name === 'talk' && talk().asksPhone()) seenPhone();
     return undefined;
   }
   function go(path, instead = false) {
@@ -300,6 +301,17 @@
     reader.readAsDataURL(file);
   });
 
+  // ---- the phone number, which the chat with a person may ask for ----------------------------
+  const seenPhone = () => api('/account/step', 'POST', {step: 'phone_seen'}).catch(() => {});
+  window.PDPhone?.start({api: (path, method, body) => api('/account' + path, method, body), words: () => talk().phone()});
+  /** And on with the conversation, in the same place. */
+  async function bind(phone, code) {
+    const done = talk().phone().phone_done;
+    await talk().bind(phone, code);
+    toast(done);
+    return route();
+  }
+
   // ---- taps ---------------------------------------------------------------------------------
   const DO = {
     again: () => { s.next = s.posts.size ? s.next : null; $('feedEnd').innerHTML = ''; return s.page === 'posts' ? more() : PAGES[s.page](...s.given).catch(error => toast(error.message)); },
@@ -309,10 +321,11 @@
       s.inbox = {...next, conversations: [...s.inbox.conversations, ...others(next.conversations, s.inbox.conversations)]};
       inbox();
     },
-    'talk-agreement': () => show(V.terms(talk().notice())), 'talk-agree': () => talk().agree(),
+    'talk-agreement': () => show(V.terms(talk().notice())), 'talk-agree': async () => { await talk().agree(); if (talk().asksPhone()) { arrived('talk_phone', {slug: s.given[0]}); seenPhone(); } },
     'talk-leave': () => { s.young = true; return PAGES.talk(s.given[0]); },   // for this visit; nothing is kept about them
     report: button => show(V.report(button.dataset.id)),
     'talk-plans': () => offer(talk().other().slug, 'person'),
+    'talk-phone': () => { talk().askPhone(); seenPhone(); }, 'talk-later': async () => { if (!await talk().stay()) back('/u/' + enc(s.given[0])); },
     'talk-down': () => talk().down(), 'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
     fold(button) { s.fold = $('sOthers').hidden; $('sOthers').hidden = !s.fold; button.setAttribute('aria-expanded', s.fold); },
     nickname: () => show(V.nickname(s.me.user.nickname)), support: () => show(V.support()),
@@ -337,6 +350,7 @@
     event.preventDefault();
     if (event.target.dataset.form === 'talk') return talk().write(event.target.elements.text);
     if (event.target.dataset.form === 'report') return talk().report(event.target.dataset.id, event.target.elements.reason.value.trim()).then(() => { close(); toast(V.w('report_done')); }).catch(wrong);
+    if (event.target.dataset.form === 'phone') { const {phone, code} = event.target.elements; return bind(phone.value.trim(), code.value.trim()).catch(wrong); }
     return api('/social/nickname', 'PUT', {nickname: event.target.elements.nickname.value}).then(async () => { close(); await PAGES.me(); }).catch(wrong);
   });
   // With a keyboard Enter sends; on a phone it begins a new line. Not while a word is still being chosen.

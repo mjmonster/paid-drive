@@ -1,5 +1,5 @@
 /* Admin 「用户」 tab: the switch that opens accounts, uploader invitations, customers' accounts, and the words of the
- * account pages. Four parts drawn apart, so that using one never loses what was typed in another. */
+ * account pages. Five parts drawn apart, so that using one never loses what was typed in another. */
 window.PDUsers = (() => {
   'use strict';
   const {esc} = window.PDPage;
@@ -19,20 +19,33 @@ window.PDUsers = (() => {
       if (!ctx.active()) return;
       Object.assign(s, {data, found});
     } catch (error) { if (ctx.active()) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
-    root.innerHTML = '<div class="stats us"><section id="usAccess"></section><section id="usUploaders"></section><section id="usList"></section><section id="usWords"></section></div>';
-    access(); uploaders(); list(); words();
+    root.innerHTML = '<div class="stats us"><section id="usAccess"></section><section id="usPhone"></section><section id="usUploaders"></section><section id="usList"></section><section id="usWords"></section></div>';
+    access(); phone(); uploaders(); list(); words();
   }
   const search = (offset = 0) => s.ctx.api('/api/accounts/search', {method: 'POST', body: {q: s.q, offset}});
 
   function access() {
-    const {open: on, outdated, promises, agreement_behind: behind, agreement_sentence: sentence} = s.data;
+    const {open: on, outdated, promises, agreement_missing: missing} = s.data;
     el('usAccess').innerHTML = `<h2 class="stats-title">开放账号</h2>
       <p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '已开放' : '未开放'}</span><span class="cr-tools">${tool('open', on ? '关闭' : '开放', {}, on ? 'danger' : 'go')}</span></p>
       <p class="stats-note">${on ? '顾客可以注册。购买和 AI 聊天都需要登录。以前买过内容的人不登录也能继续看。关闭后，恢复成不用登录就能购买和聊天，已有的账号仍能登录。'
         : '现在顾客不能注册，购买和 AI 聊天都不用登录。开放后，两者都需要登录。以前买过内容的人不登录也能继续看；用过 AI 聊天的人注册后，聊天和剩余条数会自动带过去。'}</p>
       ${outdated.length ? `<p class="us-warn">开放账号前，请先更新 AI 聊天的文字：${outdated.map(esc).join('；')}。请到「AI 分身」的「协议和法律文字」，里面已经填好新的写法，看过再保存。</p>` : ''}
-      ${behind ? `<p class="us-warn">《账号协议》还没有写明会记录用户使用本站的日期。请在下面的协议全文「我们保存什么」里加上这一句，再保存：<strong>${esc(sentence)}</strong></p>` : ''}
+      ${missing.length ? `<p class="us-warn">《账号协议》还没有写明网站现在的做法。请在下面的协议全文「我们保存什么」里加上，再保存：<strong>${missing.map(esc).join('<br>')}</strong></p>` : ''}
       ${promises.length ? `<p class="us-warn">这些主页上写着「无需注册」，开放账号后请在「编辑」里修改：${promises.map(esc).join('、')}。</p>` : ''}`;
+  }
+
+  const PURPOSES = {register: '绑定', reset: '重设密码'};
+  /** Nothing is really sent yet, so what would have been is shown here. */
+  function phone() {
+    const {stage, link, sent, bound, a_day: most} = s.data.phone, on = stage === 'test';
+    el('usPhone').innerHTML = `<h2 class="stats-title">手机号验证 <small>${bound} 个账号已绑定</small></h2>
+      <p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '测试中' : '未开放'}</span><span class="cr-tools">${on ? tool('phone-off', '停止测试', {}, 'danger') : tool('phone-test', '开始测试', {}, 'go')}</span></p>
+      <p class="stats-note">还没有接入短信服务，所以不会真的发送短信，现在也不能对所有人开放。测试时，验证码显示在这里。只有打开过测试链接的浏览器，以及「真人聊天」里的测试账号，能看到手机号。测试开始后，这些账号要先绑定手机号，才能在真人聊天里发消息。</p>
+      ${on ? `<p class="us-given">测试链接，打开后 7 天内有效。停止测试后失效：<br><strong>${esc(link)}</strong> <button class="tool-link" type="button" data-us="phone-copy">复制</button></p>
+      <p class="us-switch"><b>最近的验证码</b><span class="cr-tools">${tool('phone-again', '刷新')}</span></p>
+      ${sent.length ? `<table class="stats-table"><thead><tr>${['手机号', '用途', '验证码', '时间'].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${sent.map(m => `<tr><th scope="row">${esc(m.phone)}</th><td>${PURPOSES[m.purpose]}</td><td><strong>${esc(m.code)}</strong></td><td>${when(m.at)}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">还没有。在网站上点「获取验证码」后，再点「刷新」。</p>'}` : ''}
+      <form class="cr-add" id="usPhoneLimit"><label>全站 24 小时内最多发送多少条 <input name="a_day" type="number" min="1" max="10000" step="1" required value="${most}"></label><button class="btn btn-primary" type="submit">保存</button></form>`;
   }
 
   function uploaders() {
@@ -49,14 +62,14 @@ window.PDUsers = (() => {
   function list() {
     const {users, total} = s.found;
     el('usList').innerHTML = `<h2 class="stats-title">用户 <small>${total} 个</small></h2>
-      <form class="cr-add" id="usFind"><input name="q" type="search" maxlength="254" autocomplete="off" value="${esc(s.q)}" aria-label="查找用户" placeholder="用户名或邮箱"><button class="btn btn-primary" type="submit">查找</button></form>
+      <form class="cr-add" id="usFind"><input name="q" type="search" maxlength="254" autocomplete="off" value="${esc(s.q)}" aria-label="查找用户" placeholder="用户名、邮箱或完整手机号"><button class="btn btn-primary" type="submit">查找</button></form>
       ${s.given ? `<p class="us-given">「${esc(s.given.username)}」的新密码，只显示这一次：<strong>${esc(s.given.password)}</strong></p>` : ''}
       ${giving()}
-      ${users.length ? `<table class="stats-table"><thead><tr>${['用户名', '邮箱', '已购', '注册时间', '最近登录', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${users.map(u =>
-        `<tr><th scope="row">${esc(u.username)}${u.disabled ? ' <span class="cr-status">已停用</span>' : ''}</th><td>${esc(u.email || '没有留')}</td><td>${u.purchases}</td><td>${when(u.created_at)}</td><td>${when(u.last_login_at)}</td>
-        <td class="cr-tools">${tool('give', '开通套餐', {id: u.id}, 'go')}${tool('reset', '重置密码', {id: u.id})}${u.email ? tool('free', '清除邮箱', {id: u.id}) : ''}${u.disabled ? tool('enable', '恢复', {id: u.id}) : tool('disable', '停用', {id: u.id}, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的用户。</p>'}
+      ${users.length ? `<table class="stats-table"><thead><tr>${['用户名', '邮箱', '手机号', '已购', '注册时间', '最近登录', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${users.map(u =>
+        `<tr><th scope="row">${esc(u.username)}${u.disabled ? ' <span class="cr-status">已停用</span>' : ''}</th><td>${esc(u.email || '没有留')}</td><td>${u.phone ? '尾号 ' + esc(u.phone) : '没有'}</td><td>${u.purchases}</td><td>${when(u.created_at)}</td><td>${when(u.last_login_at)}</td>
+        <td class="cr-tools">${tool('give', '开通套餐', {id: u.id}, 'go')}${tool('reset', '重置密码', {id: u.id})}${u.email ? tool('free', '清除邮箱', {id: u.id}) : ''}${u.phone ? tool('unbind', '解绑手机号', {id: u.id}) : ''}${u.disabled ? tool('enable', '恢复', {id: u.id}) : tool('disable', '停用', {id: u.id}, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">没有符合的用户。</p>'}
       ${users.length < total ? `<button class="btn btn-ghost" type="button" data-us="more">再显示一些（还有 ${total - users.length} 个）</button>` : ''}
-      <p class="stats-note">邮箱是用户自己填的，没有验证过，一个邮箱只能用于一个账号。如果有人填了别人的邮箱，核对后可以清除。重置密码前，请先核对订单号等购买信息，确认是本人。重置或停用后，这个账号在所有设备上都会退出；停用不会删除任何内容。</p>`;
+      <p class="stats-note">邮箱是用户自己填的，没有验证过，一个邮箱只能用于一个账号。如果有人填了别人的邮箱，核对后可以清除。手机号经过验证，这里只显示最后 4 位。用户要求解绑，或者号码换了主人时，核对后可以解绑，因为拿着这个号码的人能重设密码。重置密码前，请先核对订单号等购买信息，确认是本人。重置或停用后，这个账号在所有设备上都会退出；停用不会删除任何内容。</p>`;
   }
 
   /** Opening a plan without a payment. The id is chosen once, so sending again after a lost answer opens it once. */
@@ -81,6 +94,7 @@ window.PDUsers = (() => {
 
   // ---- changes ------------------------------------------------------------------------
   const ARMED = {open: () => s.data.open ? '关闭后，不登录也能购买和聊天。再点一次确认。' : '开放后，购买和 AI 聊天都需要登录。再点一次确认。', reset: () => '这个账号会在所有设备上退出。再点一次确认。',
+    'phone-off': () => '停止后，测试链接失效，已绑定的手机号保留。再点一次确认。', unbind: () => '解绑后，不能再用手机号重设密码，真人聊天前需要重新绑定。再点一次确认。',
     free: () => '清除后，这个邮箱可以给别的账号用。再点一次确认。', disable: () => '停用后不能登录。再点一次确认。', remove: () => '取消后，这个账号不再管理这个主页。再点一次确认。', cancel: () => '撤回后，链接不能再用。再点一次确认。'};
   const user = id => '/api/accounts/users/' + encodeURIComponent(id);
   async function changed(path, method, body, done) { s.data = await s.ctx.api(path, {method, body}); s.ctx.toast(done); }
@@ -88,7 +102,10 @@ window.PDUsers = (() => {
   const DO = {
     open: () => changed('/api/accounts/open', 'PUT', {on: !s.data.open}, s.data.open ? '已关闭。' : '已开放。'),
     async invite() { const creator_id = el('usCreator').value; s.data = s.link = await s.ctx.api('/api/accounts/invites', {method: 'POST', body: {creator_id}}); },
-    'copy-link': () => copy(s.link.url),
+    'copy-link': () => copy(s.link.url), 'phone-copy': () => copy(s.data.phone.link),
+    'phone-test': () => changed('/api/accounts/phone/stage', 'PUT', {stage: 'test'}, '测试开始了。'), 'phone-off': () => changed('/api/accounts/phone/stage', 'PUT', {stage: 'off'}, '测试已停止。'),
+    async 'phone-again'() { s.data = await s.ctx.api('/api/accounts'); },
+    async unbind({id}) { await changed(user(id) + '/phone', 'DELETE', undefined, '已解绑手机号。'); s.found = await search(); },
     remove: ({id, page}) => changed(`/api/accounts/uploaders/${encodeURIComponent(id)}/${encodeURIComponent(page)}`, 'DELETE', undefined, '已取消关联。'),
     cancel: ({id}) => changed('/api/accounts/invites/' + encodeURIComponent(id), 'DELETE', undefined, '已撤回。'),
     async give({id}) {
@@ -102,7 +119,7 @@ window.PDUsers = (() => {
     async enable({id}) { await changed(user(id) + '/active', 'PUT', {on: true}, '已恢复。'); s.found = await search(); },
     async more() { const next = await search(s.found.users.length); s.found = {total: next.total, users: [...s.found.users, ...next.users.filter(u => !s.found.users.some(old => old.id === u.id))]}; },
   };
-  const redraw = () => { if (s.ctx.active()) { access(); uploaders(); list(); } };
+  const redraw = () => { if (s.ctx.active()) { access(); phone(); uploaders(); list(); } };
   document.addEventListener('click', async event => {
     const target = event.target.closest('[data-us]');
     if (!target) return;
@@ -115,8 +132,8 @@ window.PDUsers = (() => {
     if (chosen && el('usCreator')) el('usCreator').value = chosen;
   });
   document.addEventListener('submit', async event => {
-    const find = event.target.closest('#usFind'), form = event.target.closest('#usWordsForm'), gift = event.target.closest('#usGive');
-    if (!find && !form && !gift) return;
+    const find = event.target.closest('#usFind'), form = event.target.closest('#usWordsForm'), gift = event.target.closest('#usGive'), most = event.target.closest('#usPhoneLimit');
+    if (!find && !form && !gift && !most) return;
     event.preventDefault();
     try {
       if (gift) {
@@ -127,6 +144,7 @@ window.PDUsers = (() => {
         redraw();
         return;
       }
+      if (most) { await changed('/api/accounts/phone/limit', 'PUT', {a_day: Number(most.elements.a_day.value)}, '已保存。'); redraw(); return; }
       if (find) { s.q = find.elements.q.value.trim(); s.found = await search(); s.given = null; redraw(); return; }
       s.data = await s.ctx.api('/api/accounts/words', {method: 'PUT', body: Object.fromEntries(s.data.fields.map(({name}) => [name, form.elements[name].value.trim()]))});
       s.ctx.toast('已保存，立刻生效。');

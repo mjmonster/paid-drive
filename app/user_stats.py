@@ -39,14 +39,25 @@ class Activity:
 
 
 def step(con, mode, session_id, name, user_id=""):
-    """``name``: opened (saw the form), tried (pressed the button) or done, which has the new account."""
+    """``name``: opened (saw the form), tried (pressed the button) or done, which has the new account. Or one of PHONE."""
     con.execute("INSERT OR IGNORE INTO register_steps(visitor,mode,step,user_id,day) VALUES(?,?,?,?,?)", (stats.visitor_id(session_id), mode, name, user_id, stats.day_of(now())))
+
+
+PHONE = ("phone_seen", "phone_sent", "phone_done", "phone_forgot", "phone_reset")   # a number added; then a forgotten password
+
+
+def _phone(con, mode, days) -> dict | None:
+    """Browsers at each step with a phone number (app/phones.py). None before there are any."""
+    if not con.execute("SELECT 1 FROM register_steps WHERE mode=? AND step LIKE 'phone%' LIMIT 1", (mode,)).fetchone():
+        return None
+    found = dict(con.execute("SELECT step,COUNT(DISTINCT visitor) FROM register_steps WHERE mode=? AND day BETWEEN ? AND ? GROUP BY step", (mode, *stats.window(days))).fetchall())
+    return {name: found.get(name, 0) for name in PHONE}
 
 
 def report(con, mode, days) -> dict:
     """The last ``days`` China days, for the whole site: an account belongs to no single page."""
     since = con.execute("SELECT MIN(day) FROM user_days").fetchone()[0]
-    return {"since": since, "totals": _totals(con, mode, stats.start_of(stats.window(days)[0]), since), "steps": _steps(con, mode, days),
+    return {"since": since, "totals": _totals(con, mode, stats.start_of(stats.window(days)[0]), since), "steps": _steps(con, mode, days), "phone": _phone(con, mode, days),
             "returned": _returned(con, since), "sources": _sources(con, mode, days), "days": _days(con, mode, days, since)}
 
 

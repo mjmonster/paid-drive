@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing import Annotated
 
-from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, direct_settings, stats
+from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, direct_settings, phones, stats
 from .access import audit, now, trade_taken
 from .payments import new_reference
 
@@ -83,8 +83,10 @@ def get_plan(con, plan_id) -> dict | None:
 
 
 def on_sale(con, creator_id, user_id=None) -> list:
-    """What her page offers to this account; None as the uploader: only the plans for all. A plan with the chat with a person only to who could use it there."""
-    return [p for p in map(_plan, con.execute("SELECT * FROM plans WHERE on_sale=1 AND (creator_id IS NULL OR creator_id=?) ORDER BY position,rowid", (creator_id,)))
+    """What her page offers to this account; None as the uploader: only the plans for all. A plan with the chat with a person only to who could use it there.
+    ``needs``: what else it takes, to be read before paying."""
+    asks = account_words.say(con, "phone_plan") if phones.needed(con) else None
+    return [{**p, **({"needs": asks} if asks and PERSON in p["features"] else {})} for p in map(_plan, con.execute("SELECT * FROM plans WHERE on_sale=1 AND (creator_id IS NULL OR creator_id=?) ORDER BY position,rowid", (creator_id,)))
             if PERSON not in p["features"] or direct_settings.sold_to(con, user_id, creator_id)]
 
 

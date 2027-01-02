@@ -5,9 +5,10 @@ import secrets
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words as wording, accounts, chat_terms, creators, page as pages, uploaders
+from . import account_words as wording, accounts, chat_terms, creators, page as pages, phones as numbers, uploaders
 from .access import audit
 from .auth import hash_password
+from .sms import masked
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # none that look alike: customer service reads it out
 
@@ -25,19 +26,34 @@ class Search(Form):
     offset: int = Field(default=0, ge=0)
 
 
+class StageForm(Form):
+    stage: str = Field(max_length=20)
+
+
+class DailyForm(Form):
+    a_day: int = Field(strict=True, ge=1, le=10000)
+
+
 class Invitation(Form):
     creator_id: str = Field(max_length=100)
 
 
-def register(application, *, base, settings, db, catalog, current_admin):
+def register(application, *, base, settings, db, catalog, current_admin, phones):
     base += "/api/accounts"
+
+    def phone_part(con) -> dict:
+        """``sent``: what the stand-in was given. A real sender has nothing to show here, and must not."""
+        key = numbers.test_key(con)
+        return {"stage": numbers.stage(con), "a_day": numbers.a_day(con), "bound": numbers.count(con), "link": key and f"{settings.app_url}/account?phone_test={key}",
+                "sent": [{**one, "phone": masked(one["phone"])} for one in reversed(getattr(phones.sender, "sent", ()))]}
 
     def overview(con) -> dict:
         listed = [c for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]
         return {"open": wording.is_open(con), "words": wording.load(con), "fields": wording.FIELDS, **uploaders.listing(con),
+                "phone": phone_part(con),
                 "creators": [{"id": c["id"], "name": c["name"], "slug": c["slug"]} for c in listed],
                 # Words that stop being true once there are accounts: in the AI chat, and on uploaders' pages.
-                "outdated": chat_terms.behind(con), "agreement_behind": wording.behind(con), "agreement_sentence": wording.VISITS,
+                "outdated": chat_terms.behind(con), "agreement_missing": wording.missing(con, numbers.needed(con)),
                 "promises": [c["name"] for c in listed if "无需注册" in json.dumps(pages.load(con, catalog.get(c["id"])), ensure_ascii=False)]}
 
     def change(request, event, reference, work):
@@ -62,16 +78,29 @@ def register(application, *, base, settings, db, catalog, current_admin):
     def switch_registration(payload: Switch, request: Request):
         return change(request, "account_registration", "on" if payload.on else "off", lambda con: wording.switch(con, payload.on))
 
+    @application.put(base + "/phone/stage", include_in_schema=False)
+    def switch_phones(payload: StageForm, request: Request):
+        return change(request, "phone_stage", payload.stage, lambda con: numbers.switch(con, payload.stage))
+
+    @application.put(base + "/phone/limit", include_in_schema=False)
+    def limit_phones(payload: DailyForm, request: Request):
+        return change(request, "phone_limit", str(payload.a_day), lambda con: numbers.set_a_day(con, payload.a_day))
+
+    @application.delete(base + "/users/{user_id}/phone", include_in_schema=False)
+    def remove_phone(user_id: str, request: Request):
+        """Asked for by its owner, or because the number has a new one: whoever holds it could reset the password."""
+        return change(request, "phone_removed", user_id, lambda con: numbers.remove(con, user_id))
+
     @application.put(base + "/words", include_in_schema=False)
     def put_words(payload: wording.AccountWords, request: Request):
         return change(request, "account_words", "", lambda con: wording.store(con, payload))
 
     @application.post(base + "/search", include_in_schema=False)
     def search_users(payload: Search, request: Request):
-        """A POST, because an email in an address ends up in server logs."""
+        """By user name, email or a whole phone number. A POST, because an email in an address ends up in server logs."""
         current_admin(request, write=True)
         with db.connection() as con:
-            return accounts.search(con, payload.q, payload.offset)
+            return accounts.search(con, payload.q, payload.offset, phones.find(payload.q))
 
     @application.post(base + "/users/{user_id}/password", include_in_schema=False)
     def reset_password(user_id: str, request: Request):

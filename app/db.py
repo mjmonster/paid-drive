@@ -607,6 +607,34 @@ CREATE TABLE IF NOT EXISTS register_steps (
 );
 CREATE INDEX IF NOT EXISTS idx_register_steps_day ON register_steps(mode, day);
 CREATE INDEX IF NOT EXISTS idx_register_steps_user ON register_steps(user_id) WHERE user_id<>'';
+-- The verified phone number of an account (app/phones.py): encrypted, a keyed hash to find it, and its end to show.
+CREATE TABLE IF NOT EXISTS user_phones (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    phone_hash TEXT NOT NULL UNIQUE,
+    phone_locked TEXT NOT NULL,
+    last4 TEXT NOT NULL,
+    verified_at INTEGER NOT NULL
+);
+-- Codes of the last 24 hours (app/phone_codes.py). sent 0: asked for a number that has no account, so nobody got it.
+CREATE TABLE IF NOT EXISTS phone_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone_hash TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_phone_codes_phone ON phone_codes(phone_hash, id);
+CREATE TABLE IF NOT EXISTS phone_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    stage TEXT NOT NULL,
+    test_key TEXT,
+    a_day INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- Posts without an uploader (app/gallery.py). Their pictures are in page_media with an empty collection_id.
 CREATE TABLE IF NOT EXISTS gallery_posts (
     id TEXT PRIMARY KEY,

@@ -45,6 +45,11 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
   async function open(path) {
     const mine = visit += 1, talk = {...await api(path), path};
     if (mine !== visit) return;                      // another one was opened meanwhile
+    if (talk.phone && !talk.messages.length) {       // nothing to read yet, so the number is asked for at once
+      now = talk;
+      draw('talk', view.phone(talk));
+      return;
+    }
     if (!talk.messages) {                            // the notice comes first, or the chat is closed
       now = talk;
       draw('talk', talk.notice ? view.notice(talk) : talk.offer ? view.offer(talk) : view.closed(talk));
@@ -131,7 +136,11 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
     try { await api('/direct/agree', 'POST', {version: notice.id}); } catch (error) { if (error.status === 409 && now?.path === path) await open(path); throw error; }
     if (now?.path === path) await open(path);
   }
+  /** The number first, in place of the conversation; ``stay``: back to what was said, if there is anything. */
+  function askPhone() { poll.stop(); draw('talk', view.phone(now)); }
+  const bind = (phone, code) => api('/account/phone', 'PUT', {phone, code});
+  async function stay() { if (!now.messages.length) return false; await open(now.path); return true; }
   const report = (id, reason) => api(now.path.replace(/\/messages$/, '') + '/report', 'POST', {message_id: Number(id), reason});
   const again = id => send(waiting().find(one => one.client_id === id), now.path);
-  return {open, leave, older, write, again, typing, down, agree, report, notice: () => now?.notice, other: () => now?.other, offers: () => Boolean(now?.offer)};
+  return {open, leave, older, write, again, typing, down, agree, askPhone, bind, stay, phone: () => now?.phone, report, notice: () => now?.notice, other: () => now?.other, offers: () => Boolean(now?.offer), asksPhone: () => Boolean(now?.phone && !now.messages.length)};
 };

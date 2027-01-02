@@ -1,6 +1,6 @@
 """Customer accounts (Repository: the only module that writes these tables).
 
-A user name and a password, no phone number, after soccer-match-analyzer. An account holds purchases and one chat visitor.
+A user name and a password, after soccer-match-analyzer. A phone number is optional (app/phones.py). An account holds purchases and one chat visitor.
 Uploaders are accounts too, tied to pages by an invitation (app/uploaders.py). The admin's login is separate (app/auth.py).
 
 A purchase belongs to at most one account, the first that takes it, and what a browser already held it keeps: nobody
@@ -119,12 +119,13 @@ def purchases(con, user_id, mode) -> list:
 PAGE_SIZE = 50
 
 
-def search(con, q="", offset=0) -> dict:
+def search(con, q="", offset=0, phone=None) -> dict:
+    """``phone``: the keyed hash of what was typed, when that is a phone number (app/phones.py)."""
     where, args = "1", []
     if q.strip():
-        where, args = "(instr(lower(u.username),lower(?)) OR instr(u.email,?))", [q.strip(), q.strip().casefold()]
+        where, args = "(instr(lower(u.username),lower(?)) OR instr(u.email,?) OR u.id IN (SELECT user_id FROM user_phones WHERE phone_hash=?))", [q.strip(), q.strip().casefold(), phone]
     total = con.execute(f"SELECT COUNT(*) FROM users u WHERE {where}", args).fetchone()[0]
-    rows = con.execute("SELECT u.id,u.username,u.email,u.created_at,u.last_login_at,u.disabled_at IS NOT NULL disabled,"
+    rows = con.execute("SELECT u.id,u.username,u.email,u.created_at,u.last_login_at,u.disabled_at IS NOT NULL disabled,(SELECT last4 FROM user_phones h WHERE h.user_id=u.id) phone,"
                        "(SELECT COUNT(*) FROM user_purchases up JOIN purchases p ON p.id=up.purchase_id WHERE up.user_id=u.id AND p.revoked_at IS NULL) purchases "
                        f"FROM users u WHERE {where} ORDER BY u.created_at DESC,u.rowid DESC LIMIT ? OFFSET ?", (*args, PAGE_SIZE, offset))
     return {"users": [{**dict(r), "disabled": bool(r["disabled"])} for r in rows], "total": total}

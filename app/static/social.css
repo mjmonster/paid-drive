@@ -135,3 +135,6 @@ dialog{border:0;padding:0;color:inherit}
 .s-toast{position:fixed;z-index:60;left:50%;bottom:calc(100px + var(--safe));transform:translateX(-50%);max-width:88vw;padding:12px 18px;border-radius:22px;background:var(--ink);color:#fff;font-size:14px}
 @media (min-width:640px){.s-dialog{margin:auto;border-radius:28px}}
 @media (prefers-reduced-motion:reduce){.s-track,.s-tab,.s-tab span{transition:none}.s-tab.is-on .s-ic{animation:none}}
+/* The phone number, asked for before the first message (phone.js). */
+.s-phone{display:flex;flex-direction:column;gap:12px}.s-field{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--sub)}.s-field input{min-height:52px;padding:0 16px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);font-size:17px}
+.s-notice p.s-fine{font-size:13px;line-height:1.6;color:var(--sub)}.s-fine:empty{display:none}

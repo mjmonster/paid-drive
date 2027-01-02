@@ -87,7 +87,7 @@ class CreatorOrder(BaseModel):
 
 
 def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
-             limit, check_origin, chat_site, check_order):
+             limit, check_origin, chat_site, check_order, phones):
     base = settings.admin_path
     if not base:
         return
@@ -381,7 +381,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             audit(con, "payout_cancelled", f"{payout_id} by {session['username']}")
             return settlement(con, creator_id)
 
-    accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin)
+    accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin, phones=phones)
     direct_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     social_admin.register(application, base=base, mode=settings.app_mode, db=db, current_admin=current_admin, limit=limit)
     subscriptions_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)

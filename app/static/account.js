@@ -6,7 +6,7 @@
   const {esc} = window.PDPage;
   const KNOWN = 'pd-account';   // the last user name used here, so a returning person gets the login first
   const box = document.querySelector('#account');
-  const s = {data: null, view: '', next: '', invite: '', page: null, fresh: null, busy: false, timer: 0, told: false};
+  const s = {data: null, view: '', next: '', invite: '', page: null, fresh: null, busy: false, timer: 0, told: {}};
   const w = name => esc(s.data.words[name]);
 
   async function api(path, method = 'GET', body) {
@@ -41,19 +41,27 @@
   }
   const canRegister = () => s.data.open || Boolean(s.page);
   const emailInput = value => `<label class="acct-field">邮箱<input class="text-input" name="email" type="email" autocomplete="email" maxlength="254" value="${esc(value)}"></label>`;
+  /** Only where the server offers it (app/phones.py). */
+  const LOOK = {label: 'acct-field', input: 'text-input', button: 'btn btn-ghost btn-block', said: 'fine'};
+  const phoneFields = (purpose, must) => window.PDPhone.fields(s.data.words, purpose, LOOK, must);
+  const phoneCard = me => me.phone ? card(w('phone_number'), `<p>${w('phone_mine').replace('{尾号}', () => esc(me.phone))}</p>`)
+    : s.data.phone ? card(w('phone_title'), `<p>${w('phone_text')}</p><form data-form="phone">${phoneFields('register')}<button class="btn btn-primary btn-block" type="submit">${w('phone_button')}</button></form>`) : '';
   const VIEWS = {
     login: () => `${invitation()}${card(w('login_title'), `<form data-form="login">
       ${input('用户名', 'username', 'text', 'username', `maxlength="20" value="${esc(remembered())}"`)}${input('密码', 'password', 'password', 'current-password', 'maxlength="64"')}
-      ${submit('login_button')}</form>${button('to-reset', 'to_reset')}<p class="fine center">${w('forgot')}</p>${canRegister() ? button('to-register', 'to_register') : ''}`)}`,
+      ${submit('login_button')}</form>${s.data.phone ? button('to-phone-reset', 'phone_forgot') : ''}${button('to-reset', 'to_reset')}<p class="fine center">${w('forgot')}</p>${canRegister() ? button('to-register', 'to_register') : ''}`)}`,
     reset: () => card(w('reset_title'), `<p>${w('reset_text')}</p><form data-form="reset">
       ${input(w('reset_who'), 'who', 'text', 'username', `maxlength="254" value="${esc(remembered())}"`)}${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}
       ${submit('reset_button')}</form><p class="fine center">${w('forgot')}</p>${button('to-login', 'login_button')}`),
+    'phone-reset': () => card(w('phone_reset_title'), `<p>${w('phone_reset_text')}</p><form data-form="phone-reset">${phoneFields('reset')}
+      ${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}${submit('phone_reset_button')}</form>${button('to-login', 'login_button')}`),
     register: () => `${invitation()}${card(w('register_title'), `<p>${w('register_text')}</p>
       <details class="acct-terms"><summary>${w('agree')}${w('agreement_name')}</summary><p>${esc(s.data.agreement.text)}</p></details>
       ${button('quick', 'quick_button', 'btn btn-primary btn-block')}<p class="fine center">自动生成用户名和密码，注册后可以复制。也可以自己填：</p>
       <form data-form="register">
       ${input('用户名', 'username', 'text', 'username', 'minlength="2" maxlength="20"')}<p class="fine">2 到 20 个字，可以用中文、字母、数字和 _。</p>
       ${input('密码（至少 8 位）', 'password', 'password', 'new-password', 'minlength="8" maxlength="64"')}
+      ${s.data.phone ? `<div class="acct-more"><h2>${w('phone_title')}</h2><p>${w('phone_text')}</p>${phoneFields('register', false)}</div>` : ''}
       ${error}<button class="btn btn-ghost btn-block" type="submit">${w('register_button')}</button></form>${button('to-login', 'to_login')}`)}`,
     done: () => card(w('done_title'), `<p>${w('done_text')}</p><dl class="acct-new"><dt>用户名</dt><dd>${esc(s.fresh.username)}</dd><dt>密码</dt><dd>${esc(s.fresh.password)}</dd></dl>
       ${button('copy', 'copy_button', 'btn btn-ghost btn-block')}
@@ -69,19 +77,24 @@
         ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', {wechat: '内容 + 微信', contact: '微信'}[p.level] || '内容'))) : `<p>${w('nothing')}</p>`)}
         ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => link(c, '/chat', `还剩 ${c.left} 条`)))) : ''}
         ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email">${emailInput(me.email || '')}<button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}
+        ${phoneCard(me)}
         ${card(w('password_title'), `<p>${w('password_text')}</p><form data-form="password">${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}<button class="btn btn-ghost btn-block" type="submit">${w('password_button')}</button></form>`)}
         <p class="fine center">${w('logout_text')}</p>${button('logout', 'logout_button')}`;
     },
   };
   function show(view) {
     s.view = view;
-    document.title = s.data.words[{login: 'login_title', register: 'register_title', reset: 'reset_title', done: 'done_title', me: 'mine'}[view]];
+    document.title = s.data.words[{login: 'login_title', register: 'register_title', reset: 'reset_title', done: 'done_title', me: 'mine', 'phone-reset': 'phone_reset_title'}[view]];
     box.innerHTML = (view === 'done' ? '' : `<p class="acct-back"><a href="${esc(s.next || '/')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>${w('back')}</a></p>`) + VIEWS[view]();
     window.scrollTo(0, 0);
-    if (view === 'register' && !s.page && !s.told) {   // for the admin's 「数据」; an invited uploader is no customer
-      s.told = true;
-      api('/step', 'POST', {step: 'opened'}).catch(() => {});
-    }
+    if (view === 'register' && !s.page) tell('opened');
+    if (s.data.phone && !s.page && (view === 'register' || view === 'me' && !s.data.me.phone)) tell('phone_seen');
+  }
+  /** For the admin's 「数据」, once for each opening of the page; an invited uploader is no customer. */
+  function tell(step) {
+    if (s.told[step]) return;
+    s.told[step] = true;
+    api('/step', 'POST', {step}).catch(() => {});
   }
   function complain(text) {
     const place = document.querySelector('#accountError');
@@ -97,7 +110,7 @@
   }
   const pick = (letters, n) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => letters[v % letters.length]).join('');
   const DO = {
-    'to-login': () => show('login'), 'to-register': () => show('register'), 'to-reset': () => show('reset'),
+    'to-login': () => show('login'), 'to-register': () => show('register'), 'to-reset': () => show('reset'), 'to-phone-reset': () => show('phone-reset'),
     async quick() {
       const letters = 'abcdefghjkmnpqrstuvwxyz23456789', made = () => join('用户_' + pick(letters, 6), pick(letters, 12));
       try { await made(); } catch (problem) { if (problem.status !== 409) throw problem; await made(); }   // the name was taken
@@ -128,14 +141,22 @@
       s.fresh = null;
       arrived();
     },
-    register: ({username, password}) => join(username.value.trim(), password.value),
+    /** With a phone number when one was typed; the field may not be there at all. */
+    register: ({username, password, phone, code}) => join(username.value.trim(), password.value, phone?.value.trim() ? {phone: phone.value.trim(), code: code.value.trim()} : {}),
+    async phone({phone, code}) { s.data = await api('/phone', 'PUT', {phone: phone.value.trim(), code: code.value.trim()}); toast(s.data.words.phone_done); show('me'); },
+    async 'phone-reset'(fields) {
+      s.data = await api('/phone/reset', 'POST', {phone: fields.phone.value.trim(), code: fields.code.value.trim(), new: fields.new.value});
+      remember(s.data.me.username);
+      toast('密码已修改。');
+      arrived();
+    },
     async email({email}) { s.data = await api('/email', 'PUT', {email: email.value}); toast(s.data.me.email ? '邮箱已保存。' : '邮箱已删除。'); show('me'); },
     async password(fields) { await api('/password', 'PUT', {old: fields.old.value, new: fields.new.value}); toast('密码已修改。'); show('me'); },
   };
   /** The button that led here says that it agrees to the agreement, whose id goes along. */
-  async function join(username, password) {
+  async function join(username, password, more = {}) {
     const fresh = {username, password};
-    s.data = await api('/register', 'POST', {...fresh, agreement: s.data.agreement.id, ...(s.page ? {invite: s.invite} : {})});
+    s.data = await api('/register', 'POST', {...fresh, ...more, agreement: s.data.agreement.id, ...(s.page ? {invite: s.invite} : {})});
     s.fresh = fresh;
     remember(fresh.username);
     forgetInvite();
@@ -162,6 +183,7 @@
     return run(() => SEND[form.dataset.form](form.elements));
   });
 
+  window.PDPhone?.start({api, words: () => s.data.words});
   async function start() {
     const next = new URLSearchParams(location.search).get('next') || '';
     s.next = /^\/(?:c\/[A-Za-z0-9_-]+(\/chat)?|chat(?:\/[A-Za-z0-9_-]+)?|inbox(?:\/[0-9a-f]+)?|me|u\/[A-Za-z0-9_-]+|p\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)?$/.test(next) ? next : '';   // only a page of this site

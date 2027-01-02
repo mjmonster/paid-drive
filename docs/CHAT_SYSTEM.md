@@ -237,7 +237,7 @@ Someone the AI chat already marked as under 18 cannot use this chat either. Whet
 
 ### Phone number check
 
-**Status:** the owner chose the direction on 2027-01-01. Do not build it before the owner says so.
+**Status:** built on 2027-01-02 at the owner's word, with the stand-in only: no message is really sent, and it cannot be opened to customers. What is left is under "Before real messages" below.
 
 **Decided:**
 
@@ -251,7 +251,7 @@ Someone the AI chat already marked as under 18 cannot use this chat either. Whet
 - **There is no page for changing a number.** Someone who loses theirs still logs in with the user name and password and can still chat, but can no longer reset the password by text message. Customer service helps.
 - **Customer service can remove a number** from an account in the portal, for example when someone asks for it. This matters because operators give old numbers to new people: the new owner could otherwise reset the password of the old account.
 
-**Texts** (drafts; all editable in the portal):
+**Texts** (drafts; all editable in the portal's 「用户」 tab, under 「手机号」):
 
 When registering:
 
@@ -273,7 +273,7 @@ On a plan, before paying:
 
 > 真人聊天需要绑定手机号后使用。
 
-`app/account_words.py` says 「不需要手机号」 twice today, in the agreement and on the registration page. Both change to say that the number is optional, and the agreement says what it is used for.
+The registration page, the page for guests and the agreement now say 「不填手机号也能注册」, and the agreement says what the number is used for. An agreement saved earlier never changes by itself: the portal shows the missing sentence once the test runs.
 
 **How it works:**
 
@@ -300,11 +300,22 @@ On a plan, before paying:
 | Table | Columns |
 |---|---|
 | `user_phones` | `user_id` (one per account), `phone_hash` (unique), `phone_locked`, `last4`, `verified_at` |
-| `phone_codes` | `phone_hash`, `purpose`, `code_hash`, `tries`, `expires_at`, `used_at`, `created_at` |
+| `phone_codes` | `phone_hash`, `purpose`, `code_hash`, `tries`, `sent`, `expires_at`, `used_at`, `created_at` |
+| `phone_settings` | the switch, the key of the test's link, the maximum for a day |
 
 The portal shows only the last four digits. The inbox shows nothing.
 
-**To check before building:** the name in front of each message, such as 【…】, and the approved text belong to that project's setup. This site probably needs its own, or fans get a code from a name they do not know.
+**Added while building:**
+
+- **One number gets at most 5 codes in 24 hours,** so that nobody can flood someone else's phone with messages.
+- **A number with no account** waits and counts like any other when a password is reset, and its message goes out after the answer. So neither the answer nor its speed tells who is registered.
+- **The test's link.** Registering and resetting happen without a login, so test accounts alone are not enough: a browser that opened the link from the portal sees the fields, and nobody else does.
+
+**Before real messages:**
+
+1. The name in front of each message, such as 【…】, and the approved text belong to the other project's setup. This site probably needs its own, or fans get a code from a name they do not know.
+2. A Tencent version of `Sender` in `app/sms.py`, its keys in the portal (locked with `app/secret_box.py`), and refusing real messages on a developer's computer.
+3. A stage "open" in `app/phones.py`, possible only with a real sender.
 
 ## 13. Code
 
@@ -351,7 +362,7 @@ Each step is tested first and can be merged alone. The switch stays off for cust
 | 4 | Unread numbers and last message: on the 「聊天」 button, in the chat list and in the inbox | The button's number is the sum of the rows, changes on 「动态」 too, and reading on one phone clears it on the other |
 | 5 | The notice, rules, help card, reports, mutes, admin queue, deleting old messages | Every row of "What the server checks" in section 12 has a test |
 | 6 | The tick box 「真人聊天」, the subscribe page, the ended state, the waiting-time figures, and the steps towards paying on the statistics page | Every row of the table in section 10 has a test |
-| 7 | The phone number: optional when registering, possible to add later, needed for chat, and resetting a password with it. **Only after the owner's go-ahead** | Tapping chat without a number asks for it and then opens the conversation, nobody can write without one, the plan says so before paying, and a code dies after 5 wrong tries |
+| 7 (built, with the stand-in) | The phone number: optional when registering, possible to add later, needed for chat, and resetting a password with it. **Only after the owner's go-ahead** | Tapping chat without a number asks for it and then opens the conversation, nobody can write without one, the plan says so before paying, and a code dies after 5 wrong tries |
 | 8 | A test with your own accounts, then one uploader | The owner has given the go-ahead, and someone is named to answer every day |
 
 After that, in this order: email about unread messages, uploader pictures, voice. Instant delivery only if fans ask for it.
@@ -386,6 +397,13 @@ After that, in this order: email about unread messages, uploader pictures, voice
 - **After it ended,** the messages stay, and the field becomes 「续订」. The uploader may still answer.
 - **「哪些UP主可以聊」** shows for each uploader how many can chat, how many wait, how many for more than a day, and the usual time to an answer over 30 days: the middle one, because one forgotten fan would distort an average.
 - **「数据」** has a new step, 「想聊天，还没订阅」, before the plans and the payment.
+
+**What step 7 adds:** everything in "Phone number check", with a stand-in instead of a provider. `app/sms.py` is where a message would leave (Strategy), `app/phone_codes.py` has the codes and the work before one is sent (Repository), and `app/phones.py` is what the other modules ask (Facade).
+
+- **The switch is in the portal's 「用户」 tab.** While the test runs, the codes stand there. Starting it also makes the chat ask its test accounts for a number; while it is off, the chat is as it was after step 6.
+- **Who chatted before** and has no number reads everything, and finds 「绑定手机号」 in place of the field.
+- **Customer service** finds an account by its whole number and can remove the number. The list shows the last four digits.
+- **「数据」** has a new step, 「想聊天，还没绑定手机号」, and a table of its own: saw the field, asked for a code, added the number, reset the password.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 
