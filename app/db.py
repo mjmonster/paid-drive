@@ -502,6 +502,33 @@ CREATE TABLE IF NOT EXISTS direct_testers (
     user_id TEXT PRIMARY KEY REFERENCES users(id),
     added_at INTEGER NOT NULL
 );
+-- The notice before the first message (app/direct_terms.py), and every wording someone agreed to.
+CREATE TABLE IF NOT EXISTS direct_terms (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS direct_agreements (
+    id TEXT PRIMARY KEY,
+    content_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+-- What the chat knows about a person, for all uploaders (app/direct_people.py).
+CREATE TABLE IF NOT EXISTS direct_people (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    agreed_to TEXT,
+    agreed_at INTEGER,
+    underage_at INTEGER,
+    muted_at INTEGER,
+    muted_reason TEXT,
+    muted_by TEXT
+);
+-- Which uploaders take part in the chat with a person (app/direct_settings.py).
+CREATE TABLE IF NOT EXISTS direct_uploaders (
+    creator_id TEXT PRIMARY KEY REFERENCES creators(id),
+    is_on INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- One for each fan and uploader (app/direct_messages.py). read_to: the last message each side has seen. revision goes up when an older message is removed.
 CREATE TABLE IF NOT EXISTS direct_conversations (
     id TEXT PRIMARY KEY,
@@ -528,6 +555,20 @@ CREATE TABLE IF NOT EXISTS direct_messages (
     UNIQUE (conversation_id, author_id, client_id)
 );
 CREATE INDEX IF NOT EXISTS idx_direct_messages_conversation ON direct_messages(conversation_id, id);
+-- What customer service has to look at (app/direct_cases.py).
+CREATE TABLE IF NOT EXISTS direct_cases (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('report','crisis','minor')),
+    conversation_id TEXT NOT NULL REFERENCES direct_conversations(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+    by_side TEXT,
+    by_user TEXT,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    closed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_direct_cases_conversation ON direct_cases(conversation_id, closed_at);
 CREATE INDEX IF NOT EXISTS idx_direct_messages_author ON direct_messages(author_id, created_at);
 -- The background of an uploader's page (app/backgrounds.py): on show, and waiting for the admin.
 CREATE TABLE IF NOT EXISTS uploader_backgrounds (
@@ -616,6 +657,8 @@ ADDED_COLUMNS = (
     ("subscriptions", "bought_on", "TEXT"),
     ("subscriptions", "ab_page", "TEXT"),
     ("subscriptions", "variant", "TEXT"),
+    # Words nobody may send in the chat with a person, one on each line.
+    ("direct_settings", "banned", "TEXT NOT NULL DEFAULT ''"),
 )
 
 

@@ -11,7 +11,7 @@
     const answer = await fetch('/api' + path, {method, headers: {...(method === 'GET' ? {} : {'X-CSRF-Token': s.csrf}), ...(body === undefined ? {} : {'Content-Type': type || 'application/json'})},
       body: body === undefined ? undefined : type ? body : JSON.stringify(body)});
     const data = await answer.json().catch(() => ({}));
-    if (!answer.ok) throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : V.w('failed')), {status: answer.status});
+    if (!answer.ok) throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : V.w('failed')), {status: answer.status, help: data.help});
     return data;
   }
   function toast(text) {
@@ -63,11 +63,11 @@
   /** While a window is open someone may be logged out, or the chat closed: opening it again then leads to the right place. */
   async function inWindow(path, method = 'GET', body) {
     try { return await api(path, method, body); } catch (error) {
-      if (method === 'GET' && !s.opening && s.page === 'talk' && [401, 403, 404].includes(error.status)) { poll().stop(); route(); }
+      if (method === 'GET' && !s.opening && s.page === 'talk' && [401, 403, 404, 428].includes(error.status)) { poll().stop(); route(); }
       throw error;
     }
   }
-  const talk = () => s.talk ||= window.PDTalk({api: inWindow, draw, find: $, view: V, poll: poll(), told: got => { if ('unread' in got) counted(got); }});
+  const talk = () => s.talk ||= window.PDTalk({api: inWindow, draw, find: $, view: V, poll: poll(), told: got => { if (got.help) show(V.help()); if ('unread' in got) counted(got); }});
 
   // ---- the red number: brought up to date every half minute while one of the main pages is open -------------
   const OFTEN = 30000;
@@ -105,7 +105,7 @@
     if (status === 401) return logIn;
     return [403, 404].includes(status) ? () => go(name === 'inbox' ? '/me' : desk ? '/inbox' : '/u/' + enc(id), true) : null;
   }
-  const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: (id, desk) => talk().open(desk ? `/direct/${enc(id)}/messages` : '/direct/to/' + enc(id)),
+  const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: (id, desk) => s.young && !desk ? (toast(V.w('talk_farewell')), go('/u/' + enc(id), true)) : talk().open(desk ? `/direct/${enc(id)}/messages` : '/direct/to/' + enc(id)),
     async inbox() { s.inbox = await api('/direct/inbox'); inbox(); poll().watch(freshInbox, () => INBOX); },
     async chat() {
       s.list = await api('/social/uploaders');
@@ -175,7 +175,7 @@
     shut();
     if (kind === 'inbox') { if (await (first ? open('talk', first, true) : open('inbox'))) atWork(); return undefined; }
     const name = kind === 'u' ? 'uploader' : kind === 'chat' && first ? 'talk' : ['chat', 'me'].includes(kind) ? kind : 'posts';
-    if (await open(name, first)) arrived(name, APART.includes(name) ? {slug: first} : {});
+    if (await open(name, first)) arrived(name === 'talk' && talk().offers() ? 'talk_offer' : name, APART.includes(name) ? {slug: first} : {});
     return undefined;
   }
   function go(path, instead = false) {
@@ -253,10 +253,12 @@
   const logIn = () => location.assign('/account?next=' + encodeURIComponent(location.pathname));
 
   const ask = (path, body) => api(path.replace(/^\/api/, ''), 'POST', body);
-  async function offer(slug) {
+  /** ``only``: a feature the plans have to include, when someone came for that. */
+  async function offer(slug, only) {
     note('plans', from(slug));
     const [shown, me] = await Promise.all([api('/subscriptions' + (slug ? '?slug=' + encodeURIComponent(slug) : '')), api('/social/me')]);
-    const her = slug ? [s.post?.creator, s.her, ...(s.list?.subscribed || []), ...(s.list?.more || []), ...(s.me?.subscriptions || []).map(sub => sub.creator)].find(one => one?.slug === slug) : null;
+    if (only) shown.plans = shown.plans.filter(plan => plan.features.includes(only));
+    const her = slug ? [s.talk?.other(), s.post?.creator, s.her, ...(s.list?.subscribed || []), ...(s.list?.more || []), ...(s.me?.subscriptions || []).map(sub => sub.creator)].find(one => one?.slug === slug) : null;
     s.offer = {...shown, slug, her, guest: !me.user, all: !slug || !shown.plans.some(plan => plan.creator_id), plan: null};
     plansAgain();
   }
@@ -303,6 +305,10 @@
       s.inbox = {...next, conversations: [...s.inbox.conversations, ...others(next.conversations, s.inbox.conversations)]};
       inbox();
     },
+    'talk-agreement': () => show(V.terms(talk().notice())), 'talk-agree': () => talk().agree(),
+    'talk-leave': () => { s.young = true; return PAGES.talk(s.given[0]); },   // for this visit; nothing is kept about them
+    report: button => show(V.report(button.dataset.id)),
+    'talk-plans': () => offer(talk().other().slug, 'person'),
     'talk-down': () => talk().down(), 'talk-older': () => talk().older(), 'talk-again': button => talk().again(button.dataset.id),
     fold(button) { s.fold = $('sOthers').hidden; $('sOthers').hidden = !s.fold; button.setAttribute('aria-expanded', s.fold); },
     nickname: () => show(V.nickname(s.me.user.nickname)), support: () => show(V.support()),
@@ -326,6 +332,7 @@
   document.addEventListener('submit', event => {
     event.preventDefault();
     if (event.target.dataset.form === 'talk') return talk().write(event.target.elements.text);
+    if (event.target.dataset.form === 'report') return talk().report(event.target.dataset.id, event.target.elements.reason.value.trim()).then(() => { close(); toast(V.w('report_done')); }).catch(wrong);
     return api('/social/nickname', 'PUT', {nickname: event.target.elements.nickname.value}).then(async () => { close(); await PAGES.me(); }).catch(wrong);
   });
   // With a keyboard Enter sends; on a phone it begins a new line. Not while a word is still being chosen.

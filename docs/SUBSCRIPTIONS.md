@@ -5,7 +5,7 @@ Plans are made in the portal's 「订阅」 tab and sold to logged-in customers 
 ## Rules
 
 - A plan is for **one uploader or all of them** (later ones too), for a number of days, at one price. ZPay takes single payments, so nothing renews by itself.
-- **Features** are one line each in `FEATURES`; every line becomes a tick box on every plan. Today: paid posts, AI chat, WeChat (owner, 2026-12-30). A plan of all uploaders with WeChat opens every uploader's. The card is shown while the plan lasts.
+- **Features** are one line each in `FEATURES`; every line becomes a tick box on every plan. Today: paid posts, AI chat, chat with a person, WeChat (owner, 2026-12-30 and 2027-01-01). A plan with the chat with a person is shown and sold only to who can use it (`docs/CHAT_SYSTEM.md`, step 6). A plan of all uploaders with WeChat opens every uploader's. The card is shown while the plan lasts.
 - An order keeps the plan **as it was bought**. Changing or withdrawing a plan changes nothing for those who have it.
 - **Renewing** (the same plan, or the same things for the same uploaders) begins when the time left ends. Anything else begins at once, beside it: nothing is credited for an upgrade.
 - What was **bought for good** stays when a subscription ends. A subscriber sees the files on sale now; a buyer keeps the version bought.

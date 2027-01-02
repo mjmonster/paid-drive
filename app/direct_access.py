@@ -1,17 +1,42 @@
-"""Who may chat with a person (Facade): every route of the chat asks here and nowhere else. Plans, subscriptions that ended
-and mutes are added here later (docs/CHAT_SYSTEM.md, section 10)."""
-from . import direct_settings as settings, uploaders
+"""Who may chat with a person (Facade): every route of the chat asks here and nowhere else (docs/CHAT_SYSTEM.md, section 10)."""
+from . import direct_messages as messages, direct_people as people, direct_settings as settings, direct_terms as terms, subscriptions, uploaders
 
-
-def _open(con) -> bool:
-    return settings.stage(con) == "test"
+NONE, MINOR, OFF, OFFER, ENDED, NOTICE, MUTED, OPEN = "none", "minor", "off", "offer", "ended", "notice", "muted", "open"
+READS = (OFF, ENDED, MUTED, OPEN)      # sees what was said
+FIRST = (MINOR, OFFER, NOTICE)         # sees something else in its place
 
 
 def answers_for(con, user_id) -> list:
     """The uploaders this account answers for, asked anew each time: who is removed loses the inbox at once."""
-    return uploaders.pages_of(con, user_id) if user_id and _open(con) else []
+    return uploaders.pages_of(con, user_id) if user_id and settings.stage(con) == "test" else []
 
 
-def may_chat(con, user_id, creator_id) -> bool:
-    """As a fan of this uploader. Nobody is a fan of a page they look after."""
-    return bool(user_id) and _open(con) and settings.is_tester(con, user_id) and creator_id not in uploaders.pages_of(con, user_id)
+def for_sale(con, user_id, creator_id) -> bool:
+    """Whether a plan with the chat is offered to them for her."""
+    return any(subscriptions.PERSON in p["features"] for p in subscriptions.on_sale(con, creator_id, user_id))
+
+
+def standing(con, mode, user_id, creator_id) -> str:
+    """Where a fan stands with this uploader, the first that fits.
+    NONE: no chat at all. MINOR: closed, everywhere. OFF: she takes part no more; what was said can be read.
+    OFFER: needs a plan that includes it. ENDED: had one; reads, and can renew. NOTICE: first has to agree to the words as
+    they are now. MUTED: reads only. OPEN: reads and writes."""
+    if not settings.is_open_to(con, user_id) or creator_id in uploaders.pages_of(con, user_id):   # nobody is a fan of a page they look after
+        return NONE
+    if people.is_minor(con, user_id):
+        return MINOR
+    talked = messages.of_fan(con, user_id, creator_id) is not None
+    if not settings.uploader_on(con, creator_id):
+        return OFF if talked else NONE
+    if not any(subscriptions.PERSON in s["features"] for s in subscriptions.active(con, mode, user_id, creator_id)):
+        if talked:
+            return ENDED
+        return OFFER if for_sale(con, user_id, creator_id) else NONE
+    if people.agreed_to(con, user_id) != terms.fingerprint(terms.load(con)):
+        return NOTICE
+    return MUTED if people.muted(con, user_id) else OPEN
+
+
+def may_chat(con, mode, user_id, creator_id) -> bool:
+    """Whether the chat with her is there for them at all: her button, her row in the list, the red number."""
+    return standing(con, mode, user_id, creator_id) not in (NONE, MINOR)

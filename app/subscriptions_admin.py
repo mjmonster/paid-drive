@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from . import account_words, accounts, chat_terms, companion_visitors as visitors, creators, model_usage, subscriptions
+from . import account_words, accounts, chat_terms, companion_visitors as visitors, creators, direct_people as people, model_usage, subscriptions
 from .access import audit
 
 
@@ -135,6 +135,8 @@ def register(application, *, base, settings, db, current_admin):
             person = visitors.of_user(con, user["id"])
             if "companion" in plan["features"] and person and person["underage"]:
                 raise HTTPException(409, "AI 聊天只对成年人开放，不能为这个用户开通包含它的套餐。")
+            if subscriptions.PERSON in plan["features"] and people.is_minor(con, user["id"]):
+                raise HTTPException(409, "真人聊天只对成年人开放，不能为这个用户开通包含它的套餐。")
             subscriptions.give(con, settings.app_mode, payload.id, user["id"], plan, payload.reason, session["username"])
             audit(con, "plan_given", f"{user['id']} {plan['id']} by {session['username']}")
             return {}

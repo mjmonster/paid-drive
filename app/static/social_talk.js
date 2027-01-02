@@ -39,6 +39,11 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
 
   async function open(path) {
     const talk = {...await api(path), path};
+    if (!talk.messages) {                            // the notice comes first, or the chat is closed
+      now = talk;
+      draw('talk', talk.notice ? view.notice(talk) : talk.offer ? view.offer(talk) : view.closed(talk));
+      return;
+    }
     talk.after = talk.messages.at(-1)?.id || 0;
     now = talk;
     draw('talk', view.talk(talk));
@@ -92,9 +97,12 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
       try {
         const saved = await deliver(one, path);
         unsent[path] = unsent[path].filter(other => other !== one);
+        if (saved.help) told(saved);
+        if (saved.closed) { poll.stop(); if (now.path === path) await open(path); return; }
         if (now.path === path) add(now, [saved]);
         poll.mended();
       } catch (error) {
+        if (error.help) told(error);
         // Refused for what it says: trying again cannot help. Anything else may be the connection, or too many at once.
         Object.assign(one, {state: [403, 422].includes(error.status) ? 'refused' : 'failed', why: error.status < 500 ? error.message : ''});
       }
@@ -111,6 +119,13 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
     field.value = '';
     return send(one, now.path);
   }
+  /** To exactly the words that were shown. Changed ones are shown instead. */
+  async function agree() {
+    const {path, notice} = now;
+    try { await api('/direct/agree', 'POST', {version: notice.id}); } catch (error) { if (error.status === 409) await open(path); throw error; }
+    await open(path);
+  }
+  const report = (id, reason) => api(now.path.replace(/\/messages$/, '') + '/report', 'POST', {message_id: Number(id), reason});
   const again = id => send(waiting().find(one => one.client_id === id), now.path);
-  return {open, older, write, again, typing, down};
+  return {open, older, write, again, typing, down, agree, report, notice: () => now.notice, other: () => now?.other, offers: () => Boolean(now?.offer)};
 };

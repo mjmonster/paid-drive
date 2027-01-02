@@ -18,13 +18,37 @@ class ChatHarness(UploaderHarness):
         """The portal's 「真人聊天」 tab."""
         return self.client.request(method, ADMIN + "/api/direct" + path, json=body, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url})
 
-    def joined(self, name="小糖"):
+    def chat_plan(self, **changes) -> str:
+        """A plan with 「真人聊天」, by itself."""
+        return self.plan(**{"name": "真人聊天", "creator_id": None, "days": 3660, "features": ["person"], **changes})
+
+    def give(self, name, plan):
+        user = self.rows("SELECT id FROM users WHERE username=?", (name,))[0]["id"]
+        self.ok(self.admin("POST", "/given", {"id": uuid.uuid4().hex, "user_id": user, "plan_id": plan, "reason": "test"}))
+
+    def joined(self, name="小糖", agreed=True, plan=True):
+        """A test account; ``plan``: with one that includes the chat, for every uploader and for years."""
         phone = self.phone()
         self.ok(phone.register(name))
         self.ok(self.desk("POST", "/testers", {"username": name}))
+        if plan:
+            self.give(name, self.chat_plan(on=False))
+        if agreed:
+            self.ok(self.agree(phone))
         return phone
 
+    def agree(self, phone, version=None):
+        return self.say(phone, "/agree", {"version": version or self.ok(self.desk("GET"))["terms"]["id"]})
+
+    def say(self, phone, path, body):
+        return phone.web.post("/api/direct" + path, json=body, headers={"X-CSRF-Token": phone.state()["csrf_token"], "Origin": self.settings.app_url})
+
     def begin_test(self):
+        """The test runs, and both uploaders take part: each has someone who answers."""
+        self.ok(self.phone().register("helper"))
+        self.execute("INSERT INTO uploader_pages(user_id,creator_id,created_at) SELECT users.id,creators.id,1 FROM users,creators WHERE username='helper'")
+        for creator in ("alpha", "beta"):
+            self.ok(self.desk("PUT", f"/uploaders/{creator}", {"on": True}))
         self.ok(self.desk("PUT", "/stage", {"stage": "test"}))
 
     def window(self, phone, slug="alpha-collection", **params):
@@ -65,6 +89,7 @@ class WhoMayChatTests(ChatHarness):
         self.begin_test()
         her = self.invited("alpha", "taotao")
         self.ok(self.desk("POST", "/testers", {"username": "taotao"}))
+        self.give("taotao", self.chat_plan(on=False))
         self.assertEqual((self.window(her).status_code, self.window(her, "beta-collection").status_code), (403, 200))
 
     def test_an_uploader_who_is_not_shown_is_not_found(self):
@@ -217,17 +242,19 @@ class AnsweringTests(InboxHarness):
         self.assertEqual(seen[1], [("在吗", False), ("在的呀", True), ("太好了", False)])
 
     def test_her_window_names_the_fan_by_nickname_only_and_says_how_long_they_subscribe(self):
-        fan, her = self.joined("login_name"), self.invited()
+        fan, her = self.joined("login_name", plan=False), self.invited()
+        self.give("login_name", self.chat_plan(days=30, on=False))
+        self.ok(self.subscribe(fan, self.plan(days=90)))      # without the chat: says nothing about it
         self.ok(self.write(fan))
         conversation = self.rows_of(her)[0]["id"]
-        before = self.ok(self.desk_window(her, conversation))
-        self.assertIsNone(before["other"]["days_left"])
-        self.ok(self.subscribe(fan, self.plan()))
         shown = self.desk_window(her, conversation)
         self.assertEqual(self.ok(shown)["other"]["days_left"], 30)
         self.assertEqual(self.ok(shown)["me"]["slug"], "alpha-collection")
         for answer in (shown, self.inbox(her)):
             self.assertNotIn("login_name", answer.text)
+        self.days = 31
+        self.ok(her.login("taotao"))
+        self.assertIsNone(self.ok(self.desk_window(her, conversation))["other"]["days_left"])
 
     def test_only_who_looks_after_the_page_reads_and_answers(self):
         fan, her, other_page = self.joined(), self.invited(), self.invited("beta", "beibei")
@@ -337,8 +364,8 @@ class NewsTests(InboxHarness):
 class UnreadTests(InboxHarness):
     def setUp(self):
         super().setUp()
-        self.fan, self.her = self.joined(), self.invited()
-        self.ok(self.subscribe(self.fan, self.plan()))
+        self.fan, self.her = self.joined(plan=False), self.invited()
+        self.give("小糖", self.chat_plan(creator_id="alpha", days=30, on=False))
         self.ok(self.write(self.fan, "在吗"))
         self.conversation = self.rows_of(self.her)[0]["id"]
 
@@ -500,7 +527,7 @@ class WayInTests(ChatHarness):
         self.ok(other.register("路人"))
         self.assertEqual([self.uploader(web=p.web)["talk"] for p in (phone, other, self.phone())], ["/chat/alpha-collection", None, None])
         self.ok(self.subscribe(phone, self.plan()))
-        listed, = self.ok(phone.web.get("/api/social/uploaders"))["subscribed"]
+        listed = self.ok(phone.web.get("/api/social/uploaders"))["subscribed"][0]
         self.assertEqual(listed["talk"], "/chat/alpha-collection")
 
     def test_the_window_has_an_address_of_the_app_and_login_leads_back_to_it(self):
@@ -510,9 +537,10 @@ class WayInTests(ChatHarness):
 
     def test_opening_it_is_a_step_in_the_statistics(self):
         phone = self.phone()
-        self.assertEqual(self.post("/api/social/seen", {"step": "talk", "slug": "alpha-collection"}, phone.web).status_code, 204)
-        shown = self.ok(self.client.get(ADMIN + "/api/stats"))["app"]["steps"]
-        self.assertEqual(next(s["visitors"] for s in shown if s["step"] == "talk"), 1)
+        for step in ("talk_offer", "talk"):
+            self.assertEqual(self.post("/api/social/seen", {"step": step, "slug": "alpha-collection"}, phone.web).status_code, 204)
+        shown = {s["step"]: s["visitors"] for s in self.ok(self.client.get(ADMIN + "/api/stats"))["app"]["steps"]}
+        self.assertEqual((shown["talk_offer"], shown["talk"]), (1, 1))
         self.assertRegex((STATIC.parent / "admin_static/stats.js").read_text("utf-8"), r"talk: \['")
 
 
@@ -541,31 +569,36 @@ class WindowTests(unittest.TestCase):
         for (;;) { const [next] = timers.filter(x => x.at <= end).sort((one, two) => one.at - two.at); if (!next) break; clearTimeout(next); clock = next.at; next.fn(); await b.settle(); }
         clock = end; };
       const see = async state => { document.visibilityState = state; await b.fire(document, 'visibilitychange'); };
-      const usual = globalThis.fetch, sent = [], saved = new Map(), asked = [], read = []; let news = [], revision = 0, down = false;
+      const usual = globalThis.fetch, sent = [], saved = new Map(), asked = [], read = [], reported = [], agreed = []; let news = [], revision = 0, down = false;
       globalThis.fetch = async (path, options = {}) => {
-        if (!path.includes('/direct/to/')) return usual(path, options);
         const reply = (status, body) => ({ok: status === 200, status, json: async () => structuredClone(body)});
+        if (path.endsWith('/direct/agree')) { agreed.push(JSON.parse(options.body).version); data.talk = data.later; return reply(data.agreeing, {detail: '协议刚刚更新了'}); }
+        if (!path.includes('/direct/to/')) return usual(path, options);
         if (data.closed) return reply(data.closed, {detail: 'x'});
         if (path.includes('after=')) { const after = Number(path.split('after=')[1]); asked.push([(clock - 1798200000000) / 1000, after]); if (down) throw new TypeError('network'); return reply(200, {messages: news.filter(m => m.id > after), more: false, revision}); }
         if (options.method !== 'POST') return path.includes('before=') ? reply(200, {...data.talk, messages: data.older, more: false}) : reply(200, data.talk);
+        if (path.endsWith('/report')) { reported.push(JSON.parse(options.body)); return reply(200, {}); }
         if (path.endsWith('/read')) { read.push(JSON.parse(options.body).to); return down ? reply(502, {}) : reply(200, {unread: 7, by: {}}); }
         const body = JSON.parse(options.body), answer = data.answers.shift() ?? 'save';
         sent.push(body);
-        if (Array.isArray(answer)) return reply(answer[0], {detail: answer[1]});
+        if (Array.isArray(answer)) return reply(answer[0], {detail: answer[1], ...answer[2]});
         if (!saved.has(body.client_id)) saved.set(body.client_id, {id: 100 + saved.size, mine: true, text: body.text, at: 1798200000});
         if (answer === 'hang') return new Promise(() => {});
         if (answer === 'lose') throw new TypeError('network');
-        return reply(200, saved.get(body.client_id));
+        if (answer.closed) data.talk = data.later;
+        return reply(200, {...saved.get(body.client_id), ...(typeof answer === 'object' ? answer : {})});
       };
       await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
       const shown = () => b.find('#sSaid').innerHTML;
       const write = async text => { b.find('#sWrite').value = text; b.fire(document, 'submit', {target: {dataset: {form: 'talk'}, elements: {text: b.find('#sWrite')}}}); await b.settle(); };   // not waited for: it may be waiting itself
     """
 
-    def open(self, script, messages=(), more=False, older=(), answers=(), closed=None):
+    def open(self, script, messages=(), more=False, older=(), answers=(), closed=None, first=None, later=None, agreeing=200, plans=(), **extra):
         page = {**HER, "signature": "", "background": None, "chat": None, "talk": None, "tags": [], "pictures": [], "locked": 0, "plan": None, "bought": False, "wechat": None, "mine": False}
-        return run(self.OPEN + script, words=WORDS, dir=str(STATIC), closed=closed, page=page, older=list(older), answers=list(answers),
-                   talk={"other": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500, "messages": list(messages), "more": more, "revision": 0, "read_to": 0})
+        who = {"other": TAO, "me": {"username": "fan", "nickname": "糖糖"}, "longest": 500}
+        whole = {**who, "messages": list(messages), "more": more, "revision": 0, "read_to": 0, **extra}
+        return run(self.OPEN + script, words=WORDS, dir=str(STATIC), closed=closed, page=page, older=list(older), answers=list(answers), agreeing=agreeing, plans=list(plans),
+                   talk={**who, **first} if first else whole, later={**who, **later} if later else whole)
 
     def test_both_faces_stand_beside_what_was_said(self):
         shown = self.open("return shown();", [said(1, "在吗"), said(2, "在的<i>", mine=False)])
@@ -676,6 +709,82 @@ class WindowTests(unittest.TestCase):
         script = "const box = b.find('#sSaid'); Object.assign(box, {scrollHeight: 1000, clientHeight: 300, scrollTop: %d}); news = [{id: 2, mine: false, text: '新', at: 1798200000}]; await pass(3); return [box.scrollTop, b.find('#sNew').hidden];"
         self.assertEqual(self.open(script % 100, [said(1)]), [100, False])
         self.assertEqual(self.open(script % 690, [said(1)]), [1000, True])
+
+    # ---- the notice, help and reports ------------------------------------------------------------
+    NOTICE = {"notice": {"id": "v1", "title": "仅限<18>", "text": "谁回复", "enter": "同意18", "leave": "未满18", "link": "协议", "agreement": "一<b>、\n二"}}
+
+    def test_the_notice_stands_in_place_of_the_chat_until_it_is_agreed_to(self):
+        got = self.open("const first = b.find('#talk').innerHTML; await b.click('do', {do: 'talk-agreement'}); const words = b.find('#window').innerHTML; await pass(60); const quiet = asked.length; await b.click('do', {do: 'talk-agree'}); return [first, words, quiet, agreed, b.find('#talk').innerHTML, shown()];", [said(1, "旧消息")], first=self.NOTICE)
+        for words in ("仅限&lt;18&gt;", "谁回复", "同意18", "未满18"):
+            self.assertIn(words, got[0])
+        self.assertNotIn("sWrite", got[0])
+        self.assertIn("一&lt;b&gt;", got[1])
+        self.assertEqual(got[2:4], [0, ["v1"]])
+        self.assertIn("sWrite", got[4])
+        self.assertIn("旧消息", got[5])
+
+    def test_words_that_changed_meanwhile_are_shown_again(self):
+        new = {"notice": {**self.NOTICE["notice"], "id": "v2", "title": "新的标题"}}
+        shown = self.open("await b.click('do', {do: 'talk-agree'}); return b.find('#talk').innerHTML;", first=self.NOTICE, later=new, agreeing=409)
+        self.assertIn("新的标题", shown)
+
+    def test_who_is_too_young_goes_back_and_is_not_asked_again_on_this_visit(self):
+        got = self.open("await b.click('do', {do: 'talk-leave'}); const first = [...went]; location.pathname = '/chat/peach'; for (const fn of listeners.popstate) await fn(); await b.settle(); return [first, went, agreed];", first=self.NOTICE)
+        self.assertEqual(got, [["/u/peach"], ["/u/peach", "/u/peach"], []])
+
+    PLANS = [{"id": "p1", "name": "只看图", "creator_id": "x", "features": ["posts"], "price_cents": 1990, "original_cents": None, "days": 30, "badge": "", "note": "", "includes": ["付费动态"]},
+             {"id": "p2", "name": "能聊天", "creator_id": "x", "features": ["posts", "person"], "price_cents": 4990, "original_cents": None, "days": 30, "badge": "", "note": "", "includes": ["付费动态", "真人聊天"]}]
+    SHOP = "const shop = globalThis.fetch; globalThis.fetch = async (path, options) => path.startsWith('/api/subscriptions') ? {ok: true, status: 200, json: async () => ({plans: data.plans, mine: []})} : path === '/api/social/me' ? {ok: true, status: 200, json: async () => ({user: {}, subscriptions: [], pages: []})} : shop(path, options);"
+
+    def test_who_has_no_plan_is_offered_those_with_the_chat_and_only_those(self):
+        got = self.open("const page = b.find('#talk').innerHTML;" + self.SHOP + "await b.click('do', {do: 'talk-plans'}); return [page, b.find('#window').innerHTML, b.calls.filter(c => c.key.includes('/seen')).map(c => c.body.step), asked.length];", first={"offer": True}, plans=self.PLANS)
+        self.assertIn(WORDS["talk_offer_title"], got[0])
+        self.assertNotIn("sWrite", got[0])
+        self.assertIn("能聊天", got[1])
+        self.assertNotIn("只看图", got[1])
+        self.assertEqual(got[2], ["talk_offer", "plans"])      # its own step: seen, and not subscribed yet
+        self.assertEqual(got[3], 0)
+
+    def test_after_it_ended_the_messages_stay_and_the_field_becomes_a_way_to_renew(self):
+        got = self.open("return [shown(), b.find('#talk').innerHTML];", [said(1, "旧消息")], ended=True, renew=True)
+        self.assertIn("旧消息", got[0])
+        self.assertIn(WORDS["refused_ended"], got[1])
+        self.assertIn('data-do="talk-plans"', got[1])
+        self.assertNotIn("sWrite", got[1])
+        self.assertNotIn('data-do="talk-plans"', self.open("return b.find('#talk').innerHTML;", [said(1)], ended=True, renew=False))
+
+    def test_an_uploader_who_takes_part_no_more_is_read_only(self):
+        shown = self.open("return b.find('#talk').innerHTML;", [said(1)], off=True)
+        self.assertIn(WORDS["refused_off"], shown)
+        self.assertNotIn("sWrite", shown)
+
+    def test_help_comes_at_once_also_when_the_message_was_refused(self):
+        for answer in ({"help": True}, [403, "不能发言", {"help": True}]):
+            with self.subTest(answer=answer):
+                shown = self.open("await write('不想活了'); return [b.find('#window').open, b.find('#window').innerHTML];", answers=[answer])
+                self.assertTrue(shown[0])
+                for number in ("12356", "120", "110"):
+                    self.assertIn(f'href="tel:{number}"', shown[1])
+
+    def test_a_chat_that_was_closed_says_so_and_asks_no_more(self):
+        got = self.open("await write('我15岁'); const before = asked.length; await pass(60); return [b.find('#talk').innerHTML, asked.length - before];", answers=[{"closed": True}], later={"closed": True})
+        self.assertIn(WORDS["talk_minor"], got[0])
+        self.assertNotIn("sWrite", got[0])
+        self.assertEqual(got[1], 0)
+
+    def test_who_is_muted_reads_and_sees_why_in_place_of_the_field(self):
+        got = self.open("return [shown(), b.find('#talk').innerHTML];", [said(1, "旧消息")], muted="骚扰<i>")
+        self.assertIn("旧消息", got[0])
+        self.assertIn(WORDS["talk_muted"].replace("{原因}", "骚扰&lt;i&gt;"), got[1])
+        self.assertNotIn("sWrite", got[1])
+
+    def test_what_the_other_side_wrote_can_be_reported_and_ones_own_cannot(self):
+        got = self.open("const html = shown(); await b.click('do', {do: 'report', id: '2'}); const form = b.find('#window').innerHTML; await b.fire(document, 'submit', {target: {dataset: {form: 'report', id: '2'}, elements: {reason: {value: ' 骂人 '}}}}); return [html, form, reported, b.find('#toast').textContent, b.find('#window').open];",
+                        [said(1), said(2, "骂你", mine=False)])
+        self.assertEqual(got[0].count('data-do="report"'), 1)
+        self.assertIn('data-id="2"', got[1])
+        self.assertEqual(got[2], [{"message_id": 2, "reason": "骂人"}])
+        self.assertEqual(got[3:], [WORDS["report_done"], False])
 
     # ---- what was read -------------------------------------------------------------------------
     def test_what_is_on_screen_is_told_as_read_once_and_the_number_follows(self):
@@ -803,6 +912,15 @@ class InboxPageTests(unittest.TestCase):
         got = self.visit("/inbox", "await new Promise(r => r()); globalThis.fast.forEach(fn => fn()); await b.settle();", before="globalThis.fast = []; globalThis.setTimeout = (fn, ms) => { if (ms === 30000) fast.push(fn); return 1; }; globalThis.clearTimeout = () => {};")
         self.assertEqual([path for _, path, _ in got["asked"]], ["/direct/inbox", "/direct/inbox"])
 
+    def test_who_may_be_in_danger_is_marked(self):
+        shown = self.draw(self.row(urgent=True), self.row(2, urgent=False))
+        self.assertEqual(shown.count(WORDS["inbox_urgent"]), 1)
+
+    def test_a_closed_conversation_has_no_field_to_answer_in(self):
+        shown = view("return V.talk({other: {nickname: '糖糖', days_left: null}, me: data.her, longest: 500, messages: [], closed: true});", her=TAO)
+        self.assertIn(WORDS["refused_minor"], shown)
+        self.assertNotIn("sWrite", shown)
+
     def test_a_row_of_the_inbox_shows_what_was_not_seen(self):
         shown = self.draw(self.row(unread=3), self.row(2, unread=0))
         self.assertEqual(shown.count("s-unread"), 1)
@@ -864,7 +982,7 @@ class PortalTabTests(ChatHarness):
     def tab(self, script):
         return run("""b.serve({}); await b.load(data.files.render, data.direct); const calls = [], said = [];
           const api = async (path, options = {}) => { calls.push([options.method || 'GET', path, options.body ?? null]); return structuredClone(data.overview); };
-          await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); await b.settle(); const html = () => b.find('#app').innerHTML;
+          await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); await b.settle(); const html = () => ['Uploaders', 'Stage', 'Testers', 'Cases', 'People', 'Limits', 'Banned', 'Terms'].map(name => b.find('#ds' + name).innerHTML).join('');
           const submit = (id, values) => b.fire(document, 'submit', {target: {id, elements: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, {value: v}]))}});""" + script,
                    overview=self.ok(self.desk("GET")), direct=str(STATIC.parent / "admin_static/direct.js"))
 
@@ -881,6 +999,43 @@ class PortalTabTests(ChatHarness):
         sent = self.tab("await b.click('di', {di: 'test'}); await submit('diTester', {username: ' 小明 '}); await b.click('di', {di: 'remove', id: 'u1'}); await submit('diLimits', {longest: '300', a_minute: '5', a_day: '20'}); return calls.slice(1);")
         self.assertEqual(sent, [["PUT", "/api/direct/stage", {"stage": "test"}], ["POST", "/api/direct/testers", {"username": "小明"}],
                                 ["DELETE", "/api/direct/testers/u1", None], ["PUT", "/api/direct/limits", {"longest": 300, "a_minute": 5, "a_day": 20}]])
+
+    CASE = "data.overview.cases = [{id: 'k1', kind: 'report', by_side: 'fan', reason: '<u>骂人', created_at: 1798200000, user_id: 'u9', username: '小糖', uploader: '桃桃'}, {id: 'k2', kind: 'crisis', reason: '', created_at: 1798200000, user_id: 'u8', username: '小明', uploader: '桃桃'}];"
+
+    def test_what_has_to_be_looked_at_is_listed_and_its_words_come_only_after_a_tap(self):
+        got = self.tab(self.CASE + "await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); const before = b.find('#dsCases').innerHTML; data.overview.messages = [{id: 5, side: 'uploader', author: 'taotao', text: '<b>你真烦', at: 1798200000, removed: false, about: true}];"
+                       "await b.click('di', {di: 'look', id: 'k1'}); return [before, b.find('#dsCases').innerHTML, calls.at(-1)];")
+        for words in ("&lt;u&gt;骂人", "小糖", "桃桃", "伤害自己"):
+            self.assertIn(words, got[0])
+        self.assertNotIn("你真烦", got[0])
+        self.assertIn("&lt;b&gt;你真烦", got[1])
+        self.assertEqual(got[2], ["POST", "/api/direct/cases/k1/look", None])
+
+    def test_only_a_fan_who_was_reported_can_be_muted_from_the_case(self):
+        show = "await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); return b.find('#dsCases').innerHTML;"
+        self.assertNotIn('data-di="mute"', self.tab(self.CASE + show))      # a fan reported her; another may be in danger
+        self.assertIn('data-di="mute"', self.tab(self.CASE + "data.overview.cases[0].by_side = 'uploader';" + show))
+
+    def test_removing_muting_and_closing_take_two_taps(self):
+        got = self.tab(self.CASE + "await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); b.find('#diWhy').value = '骚扰'; const sent = [];"
+                       "for (const more of [{di: 'message', id: 'k1', message: '5'}, {di: 'mute', id: 'u9'}, {di: 'close', id: 'k1'}, {di: 'unmute', id: 'u9'}, {di: 'adult', id: 'u9'}]) { const n = calls.length; await b.click('di', more); const once = calls.length - n; await b.click('di', more); sent.push([once, calls.slice(n)[0]]); } return sent;")
+        self.assertEqual(got, [[0, ["POST", "/api/direct/cases/k1/remove", {"message_id": 5}]], [0, ["POST", "/api/direct/people/u9/mute", {"reason": "骚扰"}]], [0, ["POST", "/api/direct/cases/k1/close", None]],
+                               [0, ["DELETE", "/api/direct/people/u9/mute", None]], [0, ["POST", "/api/direct/people/u9/adult", None]]])
+
+    def test_each_uploader_is_switched_here_and_shows_how_long_fans_wait(self):
+        got = self.tab("data.overview.uploaders = [{id: 'x', name: '桃桃<i>', on: true, answering: 1, waiting: 3, long: 2, talking: 9, usual_wait: 5400, subscribers: 12, plans: 1}, {id: 'y', name: '乙', on: false, answering: 0, waiting: 0, long: 0, talking: 0, usual_wait: null, subscribers: 0, plans: 0}];"
+                       "await PDDirect.open(b.find('#app'), {api, toast: text => said.push(text), active: () => true}); const shown = b.find('#dsUploaders').innerHTML; await b.click('di', {di: 'join', id: 'y'}); await b.click('di', {di: 'leave', id: 'x'}); const once = calls.filter(c => c[0] === 'PUT').length; await b.click('di', {di: 'leave', id: 'x'}); return [shown, once, calls.filter(c => c[0] === 'PUT')];")
+        for words in ("桃桃&lt;i&gt;", "1.5 小时", "2 人超过一天", "没有人回复"):
+            self.assertIn(words, got[0])
+        self.assertEqual(got[1], 1)
+        self.assertEqual(got[2], [["PUT", "/api/direct/uploaders/y", {"on": True}], ["PUT", "/api/direct/uploaders/x", {"on": False}]])
+
+    def test_the_notice_and_the_words_are_saved(self):
+        terms = self.ok(self.desk("GET"))["terms"]
+        got = self.tab("const fields = Object.fromEntries(data.overview.fields.map(f => [f.name, data.overview.terms[f.name]])); await submit('diTerms', {...fields, keep_days: '200'}); await submit('diBanned', {words: '某某'}); return [html(), ...calls.slice(1)];")
+        self.assertIn("365", got[0])
+        self.assertEqual(got[1], ["PUT", "/api/direct/terms", {**{k: v for k, v in terms.items() if k != "id"}, "keep_days": 200}])
+        self.assertEqual(got[2], ["PUT", "/api/direct/banned", {"words": "某某"}])
 
     def test_the_portal_has_the_tab(self):
         self.assertIn('data-view="direct"', self.client.get(ADMIN).text)

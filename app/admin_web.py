@@ -381,7 +381,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             return settlement(con, creator_id)
 
     accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin)
-    direct_admin.register(application, base=base, db=db, current_admin=current_admin)
+    direct_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     social_admin.register(application, base=base, mode=settings.app_mode, db=db, current_admin=current_admin, limit=limit)
     subscriptions_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, page_editor=page_editor, collection_for=collection_for, app_url=settings.app_url)

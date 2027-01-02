@@ -1,6 +1,6 @@
 # One-to-one chat: design
 
-Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 4 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
+Status: **the owner agreed to this plan on 2027-01-01. Steps 1 to 6 of section 14 are built; the chat is closed to customers.** Code facts are as of that day.
 
 Everything here is **decided**. The phone number (section 12) and opening to customers need the owner's go-ahead first.
 
@@ -309,7 +309,9 @@ The portal shows only the last four digits. The inbox shows nothing.
 | `app/direct_access.py` | Who may read and write (Facade) |
 | `app/direct_rules.py` | What may be said |
 | `app/direct_settings.py` | Switches, limits and texts, with shared defaults |
-| `app/direct_reports.py` | Reports and mutes (Repository) |
+| `app/direct_terms.py` | The notice before the first message and the agreement, kept word for word (Repository) |
+| `app/direct_people.py` | Who agreed, who is under 18, who is muted (Repository) |
+| `app/direct_cases.py` | Reports and other things customer service has to look at (Repository) |
 | `app/direct_web.py` | Routes for fans and for the inbox |
 | `app/direct_admin.py` | Portal routes |
 
@@ -360,6 +362,25 @@ After that, in this order: email about unread messages, uploader pictures, voice
 - Who is reading older messages stays where they are and sees 「有新消息」.
 
 **What step 4 adds:** the red number on 「聊天」, a number and the last message for each uploader, and a number on each row of the inbox. A message counts as read when it was on screen: the window open, the page not hidden, and scrolled to the end. In the inbox one bookmark serves everyone who answers on that page, and "seen" is not "answered": the fan goes on waiting.
+
+**What step 5 adds:** everything in section 12 except the phone number.
+
+- **Consent** is kept with a fingerprint of the words. Changing any of them, or the number of days messages are kept, asks everyone again.
+- **「需要处理」** in the portal's 「真人聊天」 tab holds reports, signs of self-harm and fans who say they are under 18. The words are shown only after a tap, which is written to the audit log. A closed case cannot be opened again.
+- **The help card** is shown even when the message itself is refused. A muted person's message is not delivered, so nobody is told about it.
+- **Under 18:** the chat closes for both sides, and the fan no longer counts as waiting.
+- **Old conversations** are deleted by a look at the start of the site and every six hours. One with an open case waits.
+- **Removed messages** stay in the database, visible only in their case, until the conversation is deleted.
+
+**What step 6 adds:** the chat is sold. `PERSON` in `app/subscriptions.py` is the tick box 「真人聊天」, and `standing` in `app/direct_access.py` answers the whole table of section 10, except the phone number.
+
+- **A plan with the chat is invisible to customers during the test.** `on_sale` leaves it out for everyone but the test accounts, who see it, buy it and use it like customers later. Nobody can pay for a chat they cannot open.
+- **Test accounts need such a plan too,** bought, or opened in 「用户」.
+- **Each uploader is switched on** in 「真人聊天」, and only with an account that answers. When the last one is removed, she counts as switched off. A plan with the chat is offered only on the pages of uploaders who take part.
+- **Before paying,** the page says that the chat is for people over 18. It does not say who answers: that is in the notice.
+- **After it ended,** the messages stay, and the field becomes 「续订」. The uploader may still answer.
+- **「哪些UP主可以聊」** shows for each uploader how many can chat, how many wait, how many for more than a day, and the usual time to an answer over 30 days: the middle one, because one forgotten fan would distort an average.
+- **「数据」** has a new step, 「想聊天，还没订阅」, before the plans and the payment.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

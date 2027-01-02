@@ -2,7 +2,7 @@
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words, companion_visitors as visitors, creators, order_clients, subscriptions
+from . import account_words, companion_visitors as visitors, creators, direct_people as people, order_clients, subscriptions
 
 BASE = "/api/subscriptions"
 
@@ -35,7 +35,7 @@ def register(application, *, settings, db, catalog, gateway, limit, check_csrf, 
             raise HTTPException(404, "未找到这个主页。")
         with db.connection() as con:
             sold = account_words.is_open(con) and creators.visible(collection["status"], mode)
-            return {"plans": subscriptions.on_sale(con, collection["id"]) if sold else [],
+            return {"plans": subscriptions.on_sale(con, collection["id"], request.state.user) if sold else [],
                     "mine": [subscriptions.brief(s) for s in (subscriptions.of_user(con, mode, request.state.user) if request.state.user else []) if s["creator_id"] in (None, collection["id"])]}
 
     @application.post(BASE, include_in_schema=False)
@@ -46,11 +46,13 @@ def register(application, *, settings, db, catalog, gateway, limit, check_csrf, 
         limit("subscribe:" + user_id, 30, 3600)
         with db.transaction() as con:
             plan = subscriptions.get_plan(con, payload.plan_id)
-            if not plan or not plan["on_sale"] or not account_words.is_open(con):
+            if not plan or not subscriptions.may_buy(con, plan, user_id) or not account_words.is_open(con):
                 raise HTTPException(409, "这个套餐已经下架，请刷新页面。")
             person = visitors.of_user(con, user_id)
             if "companion" in plan["features"] and person and person["underage"]:
                 raise HTTPException(409, "AI 聊天只对成年人开放，不能购买包含它的套餐。")
+            if subscriptions.PERSON in plan["features"] and people.is_minor(con, user_id):
+                raise HTTPException(409, "真人聊天只对成年人开放，不能购买包含它的套餐。")
             before = subscriptions.waiting(con, mode, user_id, plan)
             page = catalog.for_slug(payload.slug) if payload.slug else None
             if page and plan["creator_id"] not in (None, page["id"]):

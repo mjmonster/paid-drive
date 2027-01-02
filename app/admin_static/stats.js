@@ -16,7 +16,7 @@ window.PDStats = (() => {
   ];
   const DAILY = METRICS.filter(([key]) => key !== 'subscription_cents');   // the tables are as wide as the page already
   const SOURCES = DAILY.filter(([key]) => !['views', 'orders'].includes(key));
-  const STEPS = {posts: ['看动态', '打开「动态」瀑布流'], post: ['打开一条动态', '点开一条动态看大图'], uploader: ['看UP主主页', '打开UP主的新主页'], chat: ['看聊天页', '打开「聊天」'], talk: ['打开真人聊天', '打开和某位UP主的真人聊天'], me: ['看我的', '打开「我的」'],
+  const STEPS = {posts: ['看动态', '打开「动态」瀑布流'], post: ['打开一条动态', '点开一条动态看大图'], uploader: ['看UP主主页', '打开UP主的新主页'], chat: ['看聊天页', '打开「聊天」'], talk_offer: ['想聊天，还没订阅', '点了真人聊天，看到需要订阅'], talk: ['打开真人聊天', '打开和某位UP主的真人聊天'], me: ['看我的', '打开「我的」'],
     plans: ['打开订阅窗口', '点了订阅，看到套餐'], pay: ['点付款', '在订阅窗口点了付款按钮']};
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
   const duration = value => value == null ? '—' : [Math.floor(value / 60) && Math.floor(value / 60) + ' 分', (value % 60 || value < 60) && value % 60 + ' 秒'].filter(Boolean).join(' ');
