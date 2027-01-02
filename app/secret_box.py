@@ -4,6 +4,8 @@ The secret is made on first use and lives in its own file beside the database, n
 (scripts/backup.py) hold only the database, so a leaked backup cannot be opened. Someone who can read
 the server's whole data folder can: this protects copies of the database, not a broken-into server.
 """
+import hashlib
+import hmac
 import os
 from pathlib import Path
 
@@ -27,6 +29,12 @@ class SecretBox:
 
     def lock(self, text: str) -> str:
         return self._fernet(create=True).encrypt(text.encode()).decode()
+
+    def mark(self, kind: str, text: str) -> str:
+        """Always the same for the same text, and of no use without the secret (HMAC): to find or compare what must not be
+        readable. ``kind`` keeps marks made for different things apart."""
+        self._fernet(create=True)
+        return hmac.new(self.path.read_bytes().strip(), f"{kind}:{text}".encode(), hashlib.sha256).hexdigest()
 
     def open(self, locked: str) -> str | None:
         """None when the secret file is gone or is another one, e.g. after restoring a backup on a new server."""

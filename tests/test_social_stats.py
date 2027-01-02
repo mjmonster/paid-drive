@@ -65,7 +65,7 @@ class StepTests(UsageHarness):
         for web in (one, one, two):
             self.seen("posts", web)
         self.seen("plans", one, slug="alpha-collection")
-        self.assertEqual(self.steps(), {"posts": (2, 3), "post": (0, 0), "uploader": (0, 0), "chat": (0, 0), "talk_offer": (0, 0), "talk": (0, 0), "me": (0, 0), "plans": (1, 1), "pay": (0, 0)})
+        self.assertEqual(self.steps(), {"posts": (2, 3), "post": (0, 0), "uploader": (0, 0), "chat": (0, 0), "talk_offer": (0, 0), "talk_phone": (0, 0), "talk": (0, 0), "me": (0, 0), "plans": (1, 1), "pay": (0, 0)})
         self.assertEqual(self.steps(page="alpha")["posts"], (0, 0))
         self.assertEqual(self.steps(page="alpha")["plans"], (1, 1))
 

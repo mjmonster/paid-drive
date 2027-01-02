@@ -111,8 +111,9 @@ window.PDSocialView = (() => {
     : `<span class="s-person">${side(who)}<span><b>${esc(who.nickname)}</b><small>${who.days_left ? t('fan_plan', {天数: who.days_left}) : t('fan_no_plan')}</small></span></span>`;
   const head = other => `<header class="s-talk-head"><button class="s-round" type="button" data-do="back" aria-label="${t('back')}">${ic('back')}</button>${person(other)}</header>`;
   /** In place of the field: why nobody writes here. */
-  const shut = ({closed: young, muted, ended, off, renew}) => young ? t('refused_minor') : off ? t('refused_off') : muted ? t('talk_muted', {原因: muted})
-    : ended ? t('refused_ended') + (renew ? `<button class="s-btn s-orange s-small" type="button" data-do="talk-plans">${t('talk_renew')}</button>` : '') : '';
+  const shut = ({closed: young, muted, ended, off, renew, phone: words}) => young ? t('refused_minor') : off ? t('refused_off') : muted ? t('talk_muted', {原因: muted})
+    : ended ? t('refused_ended') + (renew ? `<button class="s-btn s-orange s-small" type="button" data-do="talk-plans">${t('talk_renew')}</button>` : '')
+    : words ? `${esc(words.phone_chat_write)}<button class="s-btn s-dark s-small" type="button" data-do="talk-phone">${esc(words.phone_button)}</button>` : '';
   function talk({other, longest, ...state}) {
     const why = shut(state);
     return `${head(other)}<p class="s-rules">${other.slug ? t('talk_rules') : t('desk_rules')}</p>
@@ -123,6 +124,10 @@ window.PDSocialView = (() => {
   const notice = ({other, notice: n}) => `${head(other)}<div class="s-notice"><h1>${esc(n.title)}</h1><p>${esc(n.text)}</p><button class="s-quiet" type="button" data-do="talk-agreement">${esc(n.link)}</button>
       <button class="s-btn s-dark" type="button" data-do="talk-agree">${esc(n.enter)}</button><button class="s-btn s-plainly" type="button" data-do="talk-leave">${esc(n.leave)}</button></div>`;
   const offer = ({other}) => `${head(other)}<div class="s-notice s-offer">${face(other, 's-face-l', '')}<h1>${t('talk_offer_title')}</h1><p>${t('talk_offer_text')}</p><button class="s-btn s-orange" type="button" data-do="talk-plans">${t('talk_offer_button')}</button></div>`;
+  /** ``words``: the texts of the phone number, which the account page uses too. */
+  const phone = ({other, phone: words}) => `${head(other)}<div class="s-notice"><h1>${esc(words.phone_chat_title)}</h1><p>${esc(words.phone_chat_text)}</p>
+      <form class="s-phone" data-form="phone">${window.PDPhone.fields(words, 'register', {label: 's-field', input: '', button: 's-btn s-plainly', said: 's-fine'})}<button class="s-btn s-dark" type="submit">${esc(words.phone_button)}</button></form>
+      <p class="s-fine">${esc(words.phone_chat_fine)}</p><button class="s-btn s-plainly" type="button" data-do="talk-later">${esc(words.phone_chat_later)}</button></div>`;
   const closed = ({other}) => `${head(other)}<div class="s-notice"><p>${t('talk_minor')}</p></div>`;
   /** ``unsent``: what is on its way, or did not arrive, after everything that is saved. */
   function said({me: self, other, messages, more, unsent: rest}) {
@@ -195,7 +200,7 @@ window.PDSocialView = (() => {
     const picked = shown.find(p => p.id === chosen) || shown[0];
     return sheet(t('plans_title'), t('plans_text'), `${groups.one.length && groups.all.length ? `<div class="s-seg"><button type="button" data-do="plans-one" aria-pressed="${!all}">${t('plans_one')}</button><button type="button" data-do="plans-all" aria-pressed="${all}">${t('plans_all')}</button></div>` : ''}
       <p class="s-for">${all ? t('plans_all_text') : her ? `${face(her, 's-face-s')}${esc(her.name)}` : ''}</p>
-      ${shown.map(p => `<label class="s-plan"><input type="radio" name="plan" value="${esc(p.id)}"${p === picked ? ' checked' : ''}><span><b>${esc(p.name)}${p.badge ? `<em>${esc(p.badge)}</em>` : ''}</b><small>${p.includes.map(esc).join(' · ')}${p.note ? `<br>${esc(p.note)}` : ''}</small></span><span class="s-price"><b>¥${esc(yuan(p.price_cents))}</b>${p.original_cents ? `<s>¥${esc(yuan(p.original_cents))}</s>` : ''}<small>${t('plan_days', {天数: p.days})}</small></span></label>`).join('')}
+      ${shown.map(p => `<label class="s-plan"><input type="radio" name="plan" value="${esc(p.id)}"${p === picked ? ' checked' : ''}><span><b>${esc(p.name)}${p.badge ? `<em>${esc(p.badge)}</em>` : ''}</b><small>${p.includes.map(esc).join(' · ')}${p.note ? `<br>${esc(p.note)}` : ''}${p.needs ? `<br>${esc(p.needs)}` : ''}</small></span><span class="s-price"><b>¥${esc(yuan(p.price_cents))}</b>${p.original_cents ? `<s>¥${esc(yuan(p.original_cents))}</s>` : ''}<small>${t('plan_days', {天数: p.days})}</small></span></label>`).join('')}
       <p class="s-wrong" role="alert" hidden></p>${picked ? `<button class="s-btn s-orange" type="button" data-do="pay" data-id="${esc(picked.id)}">${guestHere ? t('plans_login') : t('pay', {价格: yuan(picked.price_cents)})}</button>` : ''}`);
   }
   const waiting = () => sheet(t('plans_title'), '', `<p class="s-empty" role="status">${t('pay_waiting')}</p>`);
@@ -203,5 +208,5 @@ window.PDSocialView = (() => {
   const failed = () => `<button class="s-failed" type="button" data-do="again">${t('failed')}</button>`;
   const empty = () => `<p class="s-empty">${t('no_posts')}</p>`;
 
-  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, notice, offer, closed, terms, report, help, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
+  return {words: given => { texts = given; }, w, nav, unread, brand, columns, card, viewer, moreLabel, settle, uploaders, talk, notice, offer, phone, closed, terms, report, help, said, inbox, uploader, trying, me, guest, nickname, support, plans, waiting, paid, failed, empty, DOTS};
 })();

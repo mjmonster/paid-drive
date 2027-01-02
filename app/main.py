@@ -28,8 +28,10 @@ from .config import BASE_DIR, Settings
 from .db import Database
 from .mail import process_mail_jobs
 from .payment_log import PaymentLog
+from .phones import Phones
 from .payments import PaymentError, ZPay, money_text, new_reference
 from .secret_box import SecretBox
+from .sms import StandIn
 from .unlocks import SELLS, unlocked
 from .variants import ImageVariants, Size
 from .videos import Videos, cover_number
@@ -103,7 +105,10 @@ def create_app(settings: Settings | None = None):
         except ValueError as error:
             raise ValueError(f"content/pages/{collection['id']}.json: {error}") from None
     gateway = ZPay(settings)
-    companion_settings = ModelSettings(db, SecretBox(settings.database_path.parent / "secret.key"))
+    box = SecretBox(settings.database_path.parent / "secret.key")
+    companion_settings = ModelSettings(db, box)
+    sms = StandIn()
+    phones = Phones(db, box, sms)
     companion_model = ChatModel(companion_settings)
     payment_log = PaymentLog(db)
     cookie_name = "paiddrive_live" if settings.app_mode == "live" else "paiddrive_demo"
@@ -173,6 +178,8 @@ def create_app(settings: Settings | None = None):
     application.state.gateway = gateway
     application.state.companion_model = companion_model
     application.state.videos = videos
+    application.state.sms = sms
+    application.state.phones = phones
 
     def renew_session(session):
         """A visit gives the session its full time again, at most once a day. True when it did."""
@@ -816,11 +823,11 @@ def create_app(settings: Settings | None = None):
         return {"url": f"{settings.app_url}/video/{video_id}?token={token}", "minutes": VIDEO_LINK_SECONDS // 60}
 
     chat_desk = companion_public.register(application, site=chat_site, check_csrf=check_csrf, send_picture=lambda media_id, size: send_page_media(media_id, size, public=False))
-    account_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_csrf=check_csrf, chat=chat_desk, html=STATIC / "account.html")
+    account_web.register(application, settings=settings, db=db, catalog=catalog, limit=limit, check_csrf=check_csrf, chat=chat_desk, phones=phones, html=STATIC / "account.html")
     subscription_web.register(application, settings=settings, db=db, catalog=catalog, gateway=gateway, limit=limit, check_csrf=check_csrf, settle_if_paid=settle_if_paid, shown_variant=shown_variant)
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
-                       check_origin=check_origin, chat_site=chat_site, check_order=check_order)
+                       check_origin=check_origin, chat_site=chat_site, check_order=check_order, phones=phones)
 
     @application.get("/payment/done", include_in_schema=False)
     def payment_done():

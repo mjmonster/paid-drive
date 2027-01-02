@@ -601,7 +601,7 @@ class WindowTests(unittest.TestCase):
         if (answer.closed) data.talk = data.later;
         return reply(200, {...saved.get(body.client_id), ...(typeof answer === 'object' ? answer : {})});
       };
-      await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
+      await b.load(...['render', 'subscribe', 'visits', 'phone', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
       const shown = () => b.find('#sSaid').innerHTML;
       const write = async text => { b.find('#sWrite').value = text; b.fire(document, 'submit', {target: {dataset: {form: 'talk'}, elements: {text: b.find('#sWrite')}}}); await b.settle(); };   // not waited for: it may be waiting itself
     """
@@ -974,7 +974,7 @@ class InboxPageTests(unittest.TestCase):
               : {me: data.her, other: {nickname: '糖糖', days_left: null}, longest: 500, messages: [], more: false};
             return {ok: data.status === 200, status: data.status, json: async () => structuredClone(data.status === 200 ? body : {detail: 'x'})};
           };
-          await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
+          await b.load(...['render', 'subscribe', 'visits', 'phone', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
           """ + script + """ return {went, asked, told: b.calls.filter(c => c.key.includes('/seen')).map(c => c.body.step), inbox: b.find('#inbox').innerHTML, hidden: b.find('#tabs').hidden};""",
                    path=path, words=WORDS, dir=str(STATIC), status=status, her=TAO, rows=[self.row(1), self.row(2)])
 
@@ -1032,7 +1032,7 @@ class RedNumberTests(unittest.TestCase):
           const replies = {'GET /api/social': {csrf_token: 'c', words: data.words, demo: true, unread: data.unread, asks: data.asks}, 'POST /api/social/seen': {}, 'POST /api/social/stay': {}, 'GET /api/social/posts': {posts: [], next: null},
             'GET /api/social/me': {user: null, subscriptions: [], pages: [], inbox: null}, 'GET /api/social/uploaders': {subscribed: [data.her], more: []}, 'GET /api/direct/unread': {unread: 0, by: {peach: {last: '旧的', unread: 0}}}};
           b.serve(replies);
-          await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
+          await b.load(...['render', 'subscribe', 'visits', 'phone', 'social_view', 'social_poll', 'social_talk', 'social'].map(name => `${data.dir}/${name}.js`));
           const number = () => b.find('#sUnread').hidden ? '' : b.find('#sUnread').textContent, asked = () => b.calls.filter(c => c.key === 'GET /api/direct/unread').length;
           const says = (unread, last) => { replies['GET /api/direct/unread'] = {unread, by: {peach: {last, unread}}}; };
         """ + script, words=WORDS, dir=str(STATIC), path=path, asks=asks, unread=unread, her=her)

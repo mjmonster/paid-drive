@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, subscriptions, uploaders, user_stats
+from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, phone_web, phones as numbers, subscriptions, uploaders, user_stats
 from .access import audit, normalize_email
 from .auth import DUMMY_HASH, hash_password, verify_password
 
@@ -30,10 +30,12 @@ class LoginForm(Form):
 class RegisterForm(LoginForm):
     agreement: str = Field(max_length=40)      # the id of the text that was shown
     invite: str | None = Field(default=None, max_length=100)
+    phone: str | None = Field(default=None, max_length=30)     # with the code that was sent to it, or not at all
+    code: str = Field(default="", max_length=10)
 
 
 class StepForm(Form):
-    step: Literal["opened"]                    # the page's only news; the server sees the other steps itself
+    step: Literal["opened", "phone_seen"]                    # the page's only news; the server sees the other steps itself
 
 
 class InviteForm(Form):
@@ -53,7 +55,7 @@ class ResetForm(PasswordForm):
     who: str = Field(max_length=254)           # a user name or an email
 
 
-def register(application, *, settings, db, catalog, limit, check_csrf, chat, html):
+def register(application, *, settings, db, catalog, limit, check_csrf, chat, phones, html):
     """``chat``: the fans' desk of the AI chat (app/companion_public.py), which owns that cookie."""
 
     def address(request):
@@ -112,14 +114,16 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
         me = None
         if user:
             visitor, here = visitors.of_user(con, user["id"]), guest(con, request)
-            me = {"username": user["username"], "email": user["email"],
+            me = {"username": user["username"], "email": user["email"], "phone": numbers.last4(con, user["id"]),
                   "purchases": [{**p, **page_of(con, p["creator_id"])} for p in accounts.purchases(con, user["id"], settings.app_mode)],
                   "subscriptions": [{**{key: s[key] for key in ("name", "starts_at", "expires_at", "daily_replies")}, "creator": page_of(con, s["creator_id"]) if s["creator_id"] else None}
                                     for s in subscriptions.of_user(con, settings.app_mode, user["id"])],
                   "chats": [{**page_of(con, fan["creator_id"]), "left": fan["paid_left"]} for fan in (fans.used_by(con, visitor["id"]) if visitor else [])],
                   "pages": [page_of(con, creator_id) for creator_id in uploaders.pages_of(con, user["id"])],
                   "loose": {"purchases": accounts.loose_purchases(con, request.state.sid), "chats": len(fans.used_by(con, here["id"])) if here else 0}}
-        return {"csrf_token": request.state.csrf, "open": wording.is_open(con), "words": wording.load(con), "agreement": wording.agreement(con), "me": me}
+        return {"csrf_token": request.state.csrf, "open": wording.is_open(con), "words": wording.load(con), "agreement": wording.agreement(con), "phone": phone_offered(con, request), "me": me}
+
+    phone_offered, phone_proof = phone_web.register(application, settings=settings, db=db, phones=phones, limit=limit, check_csrf=check_csrf, address=address, user_of=user_of, described=described, enter=enter, valid=valid)
 
     @application.get(BASE, include_in_schema=False)
     def account(request: Request):
@@ -128,7 +132,7 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
 
     @application.post(BASE + "/step", status_code=204, include_in_schema=False)
     def report_step(payload: StepForm, request: Request):
-        """The page shows the form to register, for the statistics."""
+        """The page shows the form to register, or the fields for a phone number, for the statistics."""
         check_csrf(request)
         limit("account-step:" + address(request), 600, 60)   # many phones share an address
         with db.transaction() as con:
@@ -144,6 +148,7 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
             with db.transaction() as con:   # kept also when it is refused
                 user_stats.step(con, settings.app_mode, request.state.sid, "tried")
         name, password = valid(accounts.check_name, payload.username), valid(accounts.check_password, payload.password)
+        proven = phone_proof(request, payload) if payload.phone else None
         secret = hash_password(password)   # slow on purpose, so not while the database is held
         with db.transaction() as con:
             if not payload.invite and not wording.is_open(con):
@@ -156,9 +161,13 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
                 raise HTTPException(409, str(error)) from None
             if payload.invite and not uploaders.accept(con, payload.invite, user_id):
                 raise HTTPException(400, GONE)
+            if proven:
+                phones.claim(con, proven, user_id)
             renew(con, request, user_id)
             if not payload.invite:
                 user_stats.step(con, settings.app_mode, request.state.sid, "done", user_id)
+                if proven:
+                    user_stats.step(con, settings.app_mode, request.state.sid, "phone_done")
             take(con, request, response, user_id)
             audit(con, "account_created", user_id)
             return described(con, request)
@@ -263,5 +272,11 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
             return described(con, request)
 
     @application.get("/account", include_in_schema=False)
-    def account_page():
-        return FileResponse(html, media_type="text/html", headers={"X-Robots-Tag": "noindex, nofollow"})
+    def account_page(phone_test: str = ""):
+        """``phone_test``: from the link the portal shows while phone numbers are a test."""
+        page = FileResponse(html, media_type="text/html", headers={"X-Robots-Tag": "noindex, nofollow"})
+        if phone_test:
+            with db.connection() as con:
+                if numbers.key_fits(con, phone_test):
+                    page.set_cookie(numbers.COOKIE, phone_test, max_age=7 * 86400, secure=settings.app_mode == "live", httponly=True, samesite="lax", path="/")
+        return page

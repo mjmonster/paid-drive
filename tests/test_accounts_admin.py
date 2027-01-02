@@ -159,11 +159,11 @@ class WordsTests(AdminHarness):
 
     def test_an_agreement_that_does_not_say_that_visits_are_kept_is_pointed_out(self):
         overview = self.ok(self.call("GET"))
-        self.assertFalse(overview["agreement_behind"])
+        self.assertEqual(overview["agreement_missing"], [])
         self.assertIn("使用本站的日期", overview["words"]["agreement"])
         overview = self.ok(self.call("PUT", "/words", {**overview["words"], "agreement": "自己写的协议"}))
-        self.assertTrue(overview["agreement_behind"])
-        self.assertIn("使用本站的日期", overview["agreement_sentence"])
+        sentence, = overview["agreement_missing"]
+        self.assertIn("使用本站的日期", sentence)
 
     def test_the_account_agreement_says_how_the_site_sells_and_what_it_keeps(self):
         text = self.phone().state()["agreement"]["text"]

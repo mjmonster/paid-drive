@@ -17,7 +17,7 @@ window.PDStats = (() => {
   ];
   const DAILY = METRICS.filter(([key]) => key !== 'subscription_cents');   // the tables are as wide as the page already
   const SOURCES = DAILY.filter(([key]) => !['views', 'orders'].includes(key));
-  const STEPS = {posts: ['看动态', '打开「动态」瀑布流'], post: ['打开一条动态', '点开一条动态看大图'], uploader: ['看UP主主页', '打开UP主的新主页'], chat: ['看聊天页', '打开「聊天」'], talk_offer: ['想聊天，还没订阅', '点了真人聊天，看到需要订阅'], talk: ['打开真人聊天', '打开和某位UP主的真人聊天'], me: ['看我的', '打开「我的」'],
+  const STEPS = {posts: ['看动态', '打开「动态」瀑布流'], post: ['打开一条动态', '点开一条动态看大图'], uploader: ['看UP主主页', '打开UP主的新主页'], chat: ['看聊天页', '打开「聊天」'], talk_offer: ['想聊天，还没订阅', '点了真人聊天，看到需要订阅'], talk_phone: ['想聊天，还没绑定手机号', '有套餐，看到需要绑定手机号'], talk: ['打开真人聊天', '打开和某位UP主的真人聊天'], me: ['看我的', '打开「我的」'],
     plans: ['打开订阅窗口', '点了订阅，看到套餐'], pay: ['点付款', '在订阅窗口点了付款按钮']};
   const USERS = [
     ['registered', '注册用户', '全部账号，不含受邀的UP主'], ['new', '新注册', '这段时间里注册的账号'],
@@ -30,6 +30,7 @@ window.PDStats = (() => {
   const USER_DAYS = [USERS[1], ['active', '活跃用户', '当天用过本站的账号'], ['buyers', '付款用户', '当天付过款的账号'], USERS[10]];
   const USER_SOURCES = [['registered', '注册', '这段时间里注册的账号'], ['paying', '其中付过款', ''], ['revenue_cents', '付款金额', '这些账号到现在一共付了多少，包含 AI 聊天']];
   const USER_STEPS = [['visitors', '来过网站', '来过的浏览器'], ['opened', '打开注册页', '看到注册表单'], ['tried', '点了注册', '点过注册按钮，包括没有成功的'], ['done', '注册成功', ''], ['paid', '注册后付款', '注册以后付过款']];
+  const USER_PHONE = [['phone_seen', '看到手机号一栏', '注册页、账号页或聊天里'], ['phone_sent', '获取验证码', '点了获取验证码，并且通过了检查'], ['phone_done', '绑定成功', ''], ['phone_forgot', '忘记密码，获取验证码', ''], ['phone_reset', '用手机号重设了密码', '']];
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
   const duration = value => value == null ? '—' : [Math.floor(value / 60) && Math.floor(value / 60) + ' 分', (value % 60 || value < 60) && value % 60 + ' 秒'].filter(Boolean).join(' ');
   const FORMATS = {conversion: percent, renewal: percent, average_cents: value => value == null ? '—' : '¥' + yuan(value), quick_leave: percent, stay_seconds: duration, revenue_cents: value => '¥' + yuan(value), subscription_cents: value => '¥' + yuan(value)};
@@ -92,12 +93,15 @@ window.PDStats = (() => {
   function usersPart() {
     const {users} = s.data, title = '<h2 class="stats-title">注册用户</h2>';
     if (!users) return `${title}<p class="stats-note">账号属于整个网站，不属于某个主页。请在上方选择「全部主页」查看。</p>`;
-    const {since, totals, steps, returned, sources, days} = users;
+    const {since, totals, steps, returned, sources, days, phone} = users;
     return `${title}${tiles(USERS, totals)}
       ${steps ? `<h2 class="stats-title">注册用户：从访问到付款</h2>
       <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col" title="占来过网站的浏览器的比例">占比</th><th scope="col">浏览器</th></tr></thead>
         <tbody>${USER_STEPS.map(([key, label, help]) => `<tr><th scope="row" title="${esc(help)}">${label}</th>${share(steps.visitors ? steps[key] / steps.visitors : 0)}<td>${show('', steps[key])}</td></tr>`).join('')}</tbody></table>
       <p class="stats-note">从 ${esc(steps.since)} 算起，按浏览器计算。</p>` : ''}
+      ${phone ? `<h2 class="stats-title">注册用户：手机号</h2>
+      <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col">浏览器</th></tr></thead>
+        <tbody>${USER_PHONE.map(([key, label, help]) => `<tr><th scope="row" title="${esc(help)}">${label}</th><td>${show('', phone[key])}</td></tr>`).join('')}</tbody></table>` : ''}
       ${sources.length ? `<h2 class="stats-title">注册用户：来自哪个渠道</h2>
       <table class="stats-table"><thead><tr><th scope="col">来源</th>${heads(USER_SOURCES)}</tr></thead>
         <tbody>${sources.map(r => `<tr><th scope="row">${esc(r.label)}</th>${cells(USER_SOURCES, r)}</tr>`).join('')}</tbody></table>` : ''}
