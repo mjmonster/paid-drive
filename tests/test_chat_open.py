@@ -155,19 +155,53 @@ class ChatForEveryoneTests(ProviderMixin, PhoneMixin, InboxHarness):
     def talk(self, phone=None):
         return self.uploader(web=(phone or self.phone()).web)["talk"]
 
-    def test_it_opens_only_after_phone_numbers_did(self):
-        self.assertEqual(self.desk("PUT", "/stage", {"stage": "on"}).status_code, 422)
-        self.start_phones()
-        self.assertEqual(self.desk("PUT", "/stage", {"stage": "on"}).status_code, 422)   # a test is not enough
-        self.open_chat()
-        self.assertEqual(self.ok(self.desk("GET"))["stage"], "on")
+    def chatting(self, name="路人"):
+        """A customer with the plan who agreed to the notice."""
+        fan = self.customer(name)
+        self.give(name, self.ok(fan.web.get("/api/subscriptions?slug=alpha-collection"))["plans"][0]["id"])
+        self.ok(self.agree(fan))
+        return fan
 
-    def test_phone_numbers_cannot_be_closed_under_an_open_chat(self):
+    def test_it_opens_without_phone_numbers_and_nobody_is_asked_for_one(self):
+        self.ok(self.desk("PUT", "/stage", {"stage": "on"}))
+        fan = self.customer()
+        plan, = self.ok(fan.web.get("/api/subscriptions?slug=alpha-collection"))["plans"]
+        self.assertNotIn("needs", plan)
+        self.give("路人", plan["id"])
+        self.ok(self.agree(fan))
+        self.assertNotIn("phone", self.ok(self.window(fan)))
+        self.ok(self.write(fan, "你好"))
+
+    def test_phone_numbers_can_be_closed_under_an_open_chat_and_it_goes_on_without(self):
         self.open_chat()
-        for stage in ("off", "test"):
-            self.assertEqual(self.accounts_tab("PUT", "/phone/stage", {"stage": stage}).status_code, 422)
-        self.ok(self.desk("PUT", "/stage", {"stage": "test"}))
+        fan = self.chatting()
+        self.assertEqual(self.write(fan).status_code, 403)
         self.start_phones("off")
+        self.assertNotIn("phone", self.ok(self.window(fan)))
+        self.ok(self.write(fan))
+
+    def test_a_test_of_phone_numbers_under_an_open_chat_asks_only_the_test_accounts(self):
+        """Customers cannot see the fields then, so asking them would lock them out."""
+        self.ok(self.desk("PUT", "/stage", {"stage": "on"}))
+        fan, tester = self.chatting(), self.joined()
+        self.start_phones("test")
+        self.assertNotIn("needs", self.ok(fan.web.get("/api/subscriptions?slug=alpha-collection"))["plans"][0])
+        self.ok(self.write(fan))
+        self.assertIn("phone", self.ok(self.window(tester)))
+        self.assertEqual(self.write(tester).status_code, 403)
+
+    def test_phone_numbers_opened_later_are_asked_for_and_what_was_said_stays(self):
+        self.ok(self.desk("PUT", "/stage", {"stage": "on"}))
+        fan = self.chatting()
+        self.ok(self.write(fan, "以前的"))
+        self.phones_open()
+        shown = self.ok(self.window(fan))
+        self.assertEqual([m["text"] for m in shown["messages"]], ["以前的"])
+        self.assertIn("phone", shown)
+        self.assertEqual(self.write(fan).status_code, 403)
+        self.ok(self.ask(fan))
+        self.ok(self.bind(fan, code=self.asked[-1]["TemplateParamSet"][0]))
+        self.ok(self.write(fan))
 
     def test_a_customer_goes_the_whole_way_from_the_plan_to_an_answer(self):
         self.open_chat()
@@ -223,6 +257,14 @@ class PhonePortalTests(ProviderMixin, PhoneHarness):
         self.assertNotIn("最近的验证码", got["shown"])       # they really went out
         self.assertEqual((got["once"], got["sent"]), (0, [["PUT", "/api/accounts/phone/stage", {"stage": "on"}]]))
 
+    def test_it_can_be_closed_under_an_open_chat_with_two_taps_and_a_warning(self):
+        self.phones_open()
+        self.ok(self.client.put(self.settings.admin_path + "/api/direct/stage", json={"stage": "on"}, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url}))
+        got = self.tab("const shown = part(); await b.click('us', {us: 'phone-close'}); const once = changes().length; await b.click('us', {us: 'phone-close'}); return {shown, once, sent: changes()};")
+        self.assertIn('data-us="phone-close"', got["shown"])
+        self.assertIn("us-warn", got["shown"])
+        self.assertEqual((got["once"], got["sent"]), (0, [["PUT", "/api/accounts/phone/stage", {"stage": "off"}]]))
+
     def test_the_keys_are_typed_here_and_only_their_end_comes_back(self):
         self.ok(self.save_keys())
         got = self.tab("const shown = b.find('#usSms').innerHTML; const f = {id: 'usSmsForm', elements: Object.fromEntries(Object.entries({secret_id: '', secret_key: '', app_id: '1400000000', sign_name: '测试', template_id: '9'}).map(([k, value]) => [k, {value}]))}; f.elements.minutes = {checked: false};"
@@ -246,13 +288,18 @@ class ChatPortalTests(unittest.TestCase):
           const api = async (path, options = {}) => { calls.push([options.method || 'GET', path, options.body ?? null]); return structuredClone(data.overview); };
           await PDDirect.open(b.find('#app'), {api, toast() {}, active: () => true}); await b.settle(); const shown = () => b.find('#dsStage').innerHTML;""" + script, overview=data, direct=str(ROOT / "app/admin_static/direct.js"))
 
-    def test_opening_needs_phone_numbers_first_and_two_taps(self):
-        before = self.tab("test", False, "return shown();")
-        self.assertNotIn('data-di="on"', before)
-        self.assertIn("手机号验证", before)
-        got = self.tab("test", True, "const first = shown(); await b.click('di', {di: 'on'}); const once = calls.length; await b.click('di', {di: 'on'}); return {first, once, sent: calls.at(-1)};")
-        self.assertIn('data-di="on"', got["first"])
-        self.assertEqual((got["once"], got["sent"]), (1, ["PUT", "/api/direct/stage", {"stage": "on"}]))
+    def test_opening_takes_two_taps_and_says_whether_numbers_are_checked(self):
+        script = "const first = shown(); await b.click('di', {di: 'on'}); const once = calls.length; await b.click('di', {di: 'on'}); return {first, once, sent: calls.at(-1)};"
+        for checked in (False, True):
+            with self.subTest(checked=checked):
+                got = self.tab("test", checked, script)
+                self.assertIn('data-di="on"', got["first"])
+                self.assertEqual("us-warn" in got["first"], not checked)
+                self.assertEqual((got["once"], got["sent"]), (1, ["PUT", "/api/direct/stage", {"stage": "on"}]))
+
+    def test_an_open_chat_without_numbers_keeps_the_warning(self):
+        self.assertIn("us-warn", self.tab("on", False, "return shown();"))
+        self.assertNotIn("us-warn", self.tab("on", True, "return shown();"))
 
     def test_an_open_chat_goes_back_to_the_test_with_two_taps(self):
         got = self.tab("on", True, "const first = shown(); await b.click('di', {di: 'shut'}); const once = calls.length; await b.click('di', {di: 'shut'}); return {first, once, sent: calls.at(-1)};")

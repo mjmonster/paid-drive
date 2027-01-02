@@ -1,7 +1,7 @@
 """The chat with a person: its switch, its test accounts and its limits (Repository).
 
-Closed, a test for the accounts the admin names, or open to everyone with a plan that has it. It opens only when everyone can
-prove a phone number (docs/CHAT_SYSTEM.md, section 14).
+Closed, a test for the accounts the admin names, or open to everyone with a plan that has it. Whether people
+have to prove a phone number first is a switch of its own (app/phones.py).
 """
 import json
 
@@ -38,11 +38,9 @@ def _store(con, to, kept: Limits):
                 (to, kept.model_dump_json(), now()))
 
 
-def switch(con, to, phones_open):
+def switch(con, to):
     if to not in STAGES:
         raise ValueError("没有这个选项。")
-    if to == "on" and not phones_open:
-        raise ValueError("还不能开放：请先在「用户」里把手机号验证对所有人开放。")
     _store(con, to, limits(con))
 
 

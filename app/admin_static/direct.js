@@ -48,11 +48,12 @@ window.PDDirect = (() => {
       <p class="stats-note">只有打开的UP主，才会卖和显示「真人聊天」。关闭后，以前的消息还能看，但粉丝不能再发，已经付的钱由客服处理。最后一个UP主账号被取消关联时，会自动当作关闭。通常多久回复，是从粉丝第一条没回复的消息算起，取中间值。</p>`;
   }
   function stage() {
-    const at = s.data.stage, ready = s.data.phones_open, button = (action, label, cls) => `<button type="button" class="${cls}" data-di="${action}">${s.armed === action ? '确认' + label : label}</button>`;
+    const at = s.data.stage, checked = s.data.phones_open, button = (action, label, cls) => `<button type="button" class="${cls}" data-di="${action}">${s.armed === action ? '确认' + label : label}</button>`;
     el('dsStage').innerHTML = `<h2 class="stats-title">真人聊天</h2><p class="us-switch"><span class="cr-status${at === 'off' ? '' : ' active'}">${{off: '未开放', test: '测试中', on: '已开放'}[at]}</span>
-      <span class="cr-tools">${at !== 'on' && ready ? button('on', '对所有人开放', 'go') : ''}${{off: button('test', '开始测试', ready ? '' : 'go'), test: button('off', '停止测试', 'danger'), on: button('shut', '停止开放，回到测试', 'danger')}[at]}</span></p>
-      <p class="stats-note">${at === 'on' ? '所有人都能在打开了真人聊天的UP主那里看到聊天按钮和套餐，订阅并绑定手机号后可以聊。请每天查看收件箱和上面的「需要处理」。停止开放后，已经订阅的顾客也不能再聊，钱由客服处理。'
-        : `测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。UP主账号在「我的」里打开「收件箱」回复。${ready ? '对所有人开放前，请确认：打开的UP主每天都有人回复，套餐和价格没有问题，协议和提示已经确认过。' : '要对所有人开放，请先在「用户」里接入短信，并把手机号验证对所有人开放。'}`} 「新版」需要先开放，或者用预览链接打开。</p>`;
+      <span class="cr-tools">${at !== 'on' ? button('on', '对所有人开放', 'go') : ''}${{off: button('test', '开始测试'), test: button('off', '停止测试', 'danger'), on: button('shut', '停止开放，回到测试', 'danger')}[at]}</span></p>
+      <p class="stats-note">${at === 'on' ? `所有人都能在打开了真人聊天的UP主那里看到聊天按钮和套餐，${checked ? '订阅并绑定手机号' : '订阅'}后可以聊。请每天查看收件箱和上面的「需要处理」。停止开放后，已经订阅的顾客也不能再聊，钱由客服处理。`
+        : `测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。UP主账号在「我的」里打开「收件箱」回复。对所有人开放前，请确认：打开的UP主每天都有人回复，套餐和价格没有问题，协议和提示已经确认过。`} 「新版」需要先开放，或者用预览链接打开。</p>
+      ${checked ? '' : `<p class="us-warn">手机号验证没有对所有人开放，顾客${at === 'on' ? '现在' : '将'}不用验证手机号就能真人聊天。以后在「用户」里开放手机号验证，没有绑定的人就要先绑定才能继续发消息，以前的消息还能看。</p>`}`;
   }
   function testers() {
     const all = s.data.testers;

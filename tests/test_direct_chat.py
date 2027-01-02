@@ -79,9 +79,6 @@ class WhoMayChatTests(ChatHarness):
         self.ok(self.desk("DELETE", "/testers/" + listed["user_id"]))
         self.assertEqual(self.window(phone).status_code, 403)
 
-    def test_it_cannot_be_opened_for_everyone_yet(self):
-        self.assertEqual(self.desk("PUT", "/stage", {"stage": "on"}).status_code, 422)
-
     def test_a_name_without_an_account_is_refused(self):
         self.assertEqual(self.desk("POST", "/testers", {"username": "没有这个人"}).status_code, 404)
 
