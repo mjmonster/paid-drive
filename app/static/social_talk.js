@@ -9,7 +9,7 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
   const NEAR = 80;                                   // this close to the end counts as reading the newest
   const {inTime} = window.PDPoll, nap = ms => new Promise(done => setTimeout(done, ms));
   const unsent = {};          // by path, as long as the page is open: never kept on the phone, which may be shared
-  let now = null, queue = Promise.resolve();
+  let now = null, visit = 0, queue = Promise.resolve();
   const name = () => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
   const box = () => find('sSaid');
   const waiting = () => unsent[now.path] ||= [];
@@ -28,7 +28,9 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
   /** What the other side wrote counts as read when it was really on screen: this page open, not hidden, and scrolled to the
    *  end. ``told`` gets the answer, which has the red number. When it fails, the next look for news tries again. */
   async function seen() {
-    const talk = now, last = talk.messages.filter(m => !m.mine).at(-1)?.id || 0;
+    const talk = now;
+    if (!talk) return;
+    const last = talk.messages.filter(m => !m.mine).at(-1)?.id || 0;
     if (!last || last <= talk.read_to || talk.telling || document.visibilityState === 'hidden' || find('talk').hidden || !atEnd()) return;
     talk.telling = true;
     try {
@@ -37,8 +39,12 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
     } catch { /* later */ } finally { talk.telling = false; }
   }
 
+  /** The page is left, or opened anew: nothing of this conversation stays to be written in, and an answer still on its way
+   *  counts for nothing. Messages already sent go on to where they were meant for. */
+  function leave() { visit += 1; now = null; draw('talk', ''); }
   async function open(path) {
-    const talk = {...await api(path), path};
+    const mine = visit += 1, talk = {...await api(path), path};
+    if (mine !== visit) return;                      // another one was opened meanwhile
     if (!talk.messages) {                            // the notice comes first, or the chat is closed
       now = talk;
       draw('talk', talk.notice ? view.notice(talk) : talk.offer ? view.offer(talk) : view.closed(talk));
@@ -70,7 +76,7 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
     return got.more ? news() : undefined;
   }
   /** Someone types: who was quiet may get an answer soon. */
-  function typing() { const quiet = pace() === QUIET; lively(); if (quiet) poll.now(); }
+  function typing() { if (!now) return; const quiet = pace() === QUIET; lively(); if (quiet) poll.now(); }
   async function older() {
     const talk = now, {messages, more} = await api(`${talk.path}?before=${talk.messages[0].id}`);
     if (talk !== now) return;
@@ -98,22 +104,22 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
         const saved = await deliver(one, path);
         unsent[path] = unsent[path].filter(other => other !== one);
         if (saved.help) told(saved);
-        if (saved.closed) { poll.stop(); if (now.path === path) await open(path); return; }
-        if (now.path === path) add(now, [saved]);
+        if (saved.closed) { poll.stop(); if (now?.path === path) await open(path); return; }
+        if (now?.path === path) add(now, [saved]);
         poll.mended();
       } catch (error) {
         if (error.help) told(error);
         // Refused for what it says: trying again cannot help. Anything else may be the connection, or too many at once.
         Object.assign(one, {state: [403, 422].includes(error.status) ? 'refused' : 'failed', why: error.status < 500 ? error.message : ''});
       }
-      if (now.path === path && box()) said();
+      if (now?.path === path && box()) said();
     });
     said(); down(); lively();
     return queue;
   }
   function write(field) {
     const text = field.value.trim();
-    if (!text) return undefined;
+    if (!text || !now) return undefined;
     const one = {client_id: name(), text};
     waiting().push(one);
     field.value = '';
@@ -122,10 +128,10 @@ window.PDTalk = ({api, draw, find, view, poll, told}) => {
   /** To exactly the words that were shown. Changed ones are shown instead. */
   async function agree() {
     const {path, notice} = now;
-    try { await api('/direct/agree', 'POST', {version: notice.id}); } catch (error) { if (error.status === 409) await open(path); throw error; }
-    await open(path);
+    try { await api('/direct/agree', 'POST', {version: notice.id}); } catch (error) { if (error.status === 409 && now?.path === path) await open(path); throw error; }
+    if (now?.path === path) await open(path);
   }
   const report = (id, reason) => api(now.path.replace(/\/messages$/, '') + '/report', 'POST', {message_id: Number(id), reason});
   const again = id => send(waiting().find(one => one.client_id === id), now.path);
-  return {open, older, write, again, typing, down, agree, report, notice: () => now.notice, other: () => now?.other, offers: () => Boolean(now?.offer)};
+  return {open, leave, older, write, again, typing, down, agree, report, notice: () => now?.notice, other: () => now?.other, offers: () => Boolean(now?.offer)};
 };
