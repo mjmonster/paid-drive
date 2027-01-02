@@ -50,6 +50,26 @@ server {
         proxy_pass http://127.0.0.1:8091;
     }
 
+    # Scripts, styles and the list of posts are text, and go out at about a third of their
+    # size. Only these two: an answer that holds a secret (a CSRF token, a WeChat number)
+    # must not be compressed, because its length could give the secret away (BREACH).
+    # Pictures and videos are compressed already.
+    location /assets/ {
+        gzip on;
+        gzip_vary on;
+        gzip_min_length 1000;
+        gzip_types text/css text/javascript application/javascript image/svg+xml;
+        proxy_pass http://127.0.0.1:8091;
+    }
+
+    location = /api/social/posts {
+        gzip on;
+        gzip_vary on;
+        gzip_min_length 1000;
+        gzip_types application/json;
+        proxy_pass http://127.0.0.1:8091;
+    }
+
     # The server's line is 3 Mbps out. After a quick first megabyte each video (about
     # 1.1 Mbps) gets 1.3 Mbps, so two people can watch and pages still load.
     location /video/ {

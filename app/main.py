@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, experiments, image_storage, order_clients, pack_orders, page as pages, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_refusals, direct_terms, direct_web, experiments, import_web, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -134,12 +134,27 @@ def create_app(settings: Settings | None = None):
                 wait = 60
             await asyncio.sleep(wait)
 
+    def forget_old_chats():
+        with db.transaction() as con:
+            direct_messages.delete_old(con, direct_terms.load(con).keep_days)
+            direct_refusals.forget_old(con)
+
+    async def chat_worker():
+        """Conversations with people that are older than the agreement says: at the start, then every six hours."""
+        while True:
+            try:
+                await asyncio.to_thread(forget_old_chats)
+            except Exception:   # e.g. a locked database: the next look is soon enough
+                logging.getLogger("paiddrive.chat").exception("chat worker")
+            await asyncio.sleep(6 * 3600)
+
     @asynccontextmanager
     async def lifespan(application):
         workers = []
         if settings.run_background_jobs:
             workers.append(asyncio.create_task(video_worker()))
             workers.append(asyncio.create_task(post_worker()))
+            workers.append(asyncio.create_task(chat_worker()))
             if settings.email_enabled:
                 workers.append(asyncio.create_task(mail_worker()))
         try:
@@ -221,41 +236,63 @@ def create_app(settings: Settings | None = None):
             return pack, lambda trade_no: pack_orders.settle(db, pack["id"], trade_no)
         return (plan, lambda trade_no: subscriptions.settle(db, plan["id"], trade_no)) if plan else (None, None)
 
-    async def settle_if_paid(order):
-        """Ask ZPay about a pending order; settle it if paid. Fail-soft: gateway
-        trouble leaves it pending so the browser simply polls again."""
+    async def ask_zpay(order) -> tuple:
+        """Ask ZPay about a pending order; settle it if paid. (outcome, reason), as in the payment trail. Fail-soft:
+        gateway trouble leaves it pending."""
         reference = order["reference"]
-        log = lambda outcome, reason=None, **details: payment_log.record("check", outcome, reference, reason, **details)
+
+        def log(outcome, reason=None, **details):
+            payment_log.record("check", outcome, reference, reason, **details)
+            return outcome, reason
+
         try:
             status = await gateway.query(reference)
         except PaymentError as error:
-            log("failed", error.reason)
-            return False
+            return log("failed", error.reason)
         # Same bar as the notify path: our order, our amount, a provider trade number.
         if status.foreign:
-            log("rejected", "other_merchant", trade_no=status.trade_no)
-        elif not status.paid:
-            log("pending", "unpaid")
-        elif status.reference != reference:
-            log("rejected", "reference_mismatch", trade_no=status.trade_no, reply_ref=status.reference)
-        elif status.cents != order["amount_cents"]:
-            log("rejected", "amount_mismatch", trade_no=status.trade_no,
-                paid=money_text(status.cents) if status.cents is not None else None,
-                expected=money_text(order["amount_cents"]))
-        elif not status.trade_no:
-            log("rejected", "no_trade_no")
-        else:
-            try:
-                live_order(reference)[1](status.trade_no)
-            except HTTPException:
-                log("rejected", "trade_conflict", trade_no=status.trade_no)
-                raise
-            log("accepted", trade_no=status.trade_no)
-            return True
-        return False
+            return log("rejected", "other_merchant", trade_no=status.trade_no)
+        if not status.paid:
+            return log("pending", "unpaid")
+        if status.reference != reference:
+            return log("rejected", "reference_mismatch", trade_no=status.trade_no, reply_ref=status.reference)
+        if status.cents != order["amount_cents"]:
+            return log("rejected", "amount_mismatch", trade_no=status.trade_no,
+                       paid=money_text(status.cents) if status.cents is not None else None,
+                       expected=money_text(order["amount_cents"]))
+        if not status.trade_no:
+            return log("rejected", "no_trade_no")
+        try:
+            live_order(reference)[1](status.trade_no)
+        except HTTPException:
+            log("rejected", "trade_conflict", trade_no=status.trade_no)
+            raise
+        return log("accepted", trade_no=status.trade_no)
+
+    async def settle_if_paid(order) -> bool:
+        """For the buyer's browser, which simply asks again."""
+        return (await ask_zpay(order))[0] == "accepted"
+
+    async def check_order(reference) -> tuple:
+        """For customer service: (outcome, reason) for one of our orders, or (None, None). One already paid is not asked about again."""
+        order, _ = live_order(reference)
+        if not order:
+            return None, None
+        if order["status"] == "paid":
+            return "accepted", "already_paid"
+        try:
+            return await ask_zpay(order)
+        except HTTPException:
+            return "rejected", "trade_conflict"
 
     chat_site = companion_talks.Site(db=db, catalog=catalog, model=companion_model, app_mode=settings.app_mode, gateway=gateway,
                                      settle_if_paid=settle_if_paid, limit=limit, support_qr=settings.support_qr_path is not None)
+
+    social_home, social_open = social_web.register(application, settings=settings, db=db, catalog=catalog, videos=videos, static=STATIC, check_csrf=check_csrf, limit=limit, chat_open=chat_site.open_to_fans, talk_open=lambda con, user_id, creator_id: direct_access.may_chat(con, settings.app_mode, user_id, creator_id),
+                                                  talks=lambda con, user_id: direct_web.talks(con, settings.app_mode, user_id), inbox=direct_web.waiting)
+
+    import_web.register(application, db=db, limit=limit)
+    direct_web.register(application, settings=settings, db=db, catalog=catalog, check_csrf=check_csrf)
 
     def mine(request, collection_id):
         with db.connection() as con:
@@ -266,7 +303,7 @@ def create_app(settings: Settings | None = None):
         # Public CSS/JS and the provider callback need no browser session.
         path = request.url.path
         in_admin = bool(settings.admin_path) and (path == settings.admin_path or path.startswith(settings.admin_path + "/"))
-        needs_session = not in_admin and not path.startswith("/assets/") and path not in {"/health", "/favicon.ico", "/api/payments/zpay/notify", "/support-qr"}
+        needs_session = not in_admin and not path.startswith(("/assets/", import_web.BASE + "/")) and path not in {"/health", "/favicon.ico", "/api/payments/zpay/notify", "/support-qr"}
         if needs_session:
             raw = request.cookies.get(cookie_name, "")
             sid = token_hash(raw) if raw else ""
@@ -281,7 +318,9 @@ def create_app(settings: Settings | None = None):
             request.state.sid, request.state.csrf, request.state.user = sid, csrf, session["user_id"] if session else None
         # Limit large request bodies before JSON/form processing.
         body_limit = 16384
-        if in_admin and (path.endswith("/api/uploads") or path.endswith("/poster")):
+        if in_admin and (path.endswith(("/api/uploads", "/api/social/pictures", "/poster"))):
+            body_limit = pages.MAX_UPLOAD_BYTES
+        elif path == import_web.BASE + "/pictures" or path.startswith(social_web.BASE + "/uploaders/") and path.endswith("/background"):
             body_limit = pages.MAX_UPLOAD_BYTES
         elif in_admin and path.endswith("/api/videos"):
             body_limit = float("inf")   # the route checks the login first, then counts the bytes as they arrive
@@ -364,6 +403,7 @@ def create_app(settings: Settings | None = None):
             ready_videos = videos.ready(con, current["id"])
             chat = companion_public.entrance(chat_site, con, current)
             subscribe = subscriptions.offered(con, settings.app_mode, request.state.user, current["id"])
+            social = {"back": social_words.load(con)["back"]} if social_open(con, request) else None
             user, words = request.state.user and accounts.get(con, request.state.user), account_words.load(con)
             account = {"name": user["username"] if user else None, "open": account_words.is_open(con), "required": account_words.login_required(con, request.state.user), **{key: words[key] for key in ("entry", "mine", "top_entry", "top_mine", "save_prompt", "kept")}}
         for_sale = creators.for_sale(current, content)
@@ -384,7 +424,7 @@ def create_app(settings: Settings | None = None):
         return {
             "site": {"name": "PaidDrive", "mode": settings.app_mode, "support_qr_url": "/support-qr",
                      "support_is_placeholder": settings.support_qr_path is None,
-                     "email_enabled": settings.email_enabled, "mail_mode": settings.mail_mode},
+                     "email_enabled": settings.email_enabled, "mail_mode": settings.mail_mode, "social": social},
             "csrf_token": request.state.csrf, "collection": public,
             "access": {"unlocked": opened, "purchase_id": purchase["id"] if purchase else None,
                        "order_reference": purchase["reference"] if purchase else None,
@@ -700,8 +740,7 @@ def create_app(settings: Settings | None = None):
         """The picture itself. Whoever calls this has checked that it may be seen."""
         def picture():
             with db.connection() as con:
-                row = con.execute("SELECT data,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
-            return image_storage.restore(row["data"], row["mime"])
+                return pages.picture(con, media_id)
 
         # Uploads are never rewritten in place, so the media id names fixed bytes.
         headers = cache_for_a_year(public=public)
@@ -775,7 +814,7 @@ def create_app(settings: Settings | None = None):
     subscription_web.register(application, settings=settings, db=db, catalog=catalog, gateway=gateway, limit=limit, check_csrf=check_csrf, settle_if_paid=settle_if_paid, shown_variant=shown_variant)
     admin_web.register(application, settings=settings, db=db, catalog=catalog, variants=variants, videos=videos,
                        converted_video=converted_video, poster_response=poster_response, limit=limit,
-                       check_origin=check_origin, chat_site=chat_site)
+                       check_origin=check_origin, chat_site=chat_site, check_order=check_order)
 
     @application.get("/payment/done", include_in_schema=False)
     def payment_done():
@@ -800,6 +839,9 @@ def create_app(settings: Settings | None = None):
         return FileResponse(STATIC / "companion_chat.html", media_type="text/html", headers={"X-Robots-Tag": "noindex, nofollow"})
 
     @application.get("/")
+    def front(request: Request, preview: str = ""):
+        return social_home(request, preview[:100]) or page()
+
     @application.get("/c/{slug}")
     @application.get("/payment/return")
     @application.get("/recover")

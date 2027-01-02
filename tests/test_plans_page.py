@@ -47,6 +47,15 @@ class PlansTabTests(PlanHarness):
         got = self.tab("const id = data.found.subscriptions[0].id; await b.click('pl', {pl: 'revoke', id}); const once = calls.filter(c => c[0] === 'PUT').length; await b.click('pl', {pl: 'revoke', id}); return [once, calls.find(c => c[0] === 'PUT')[2]];")
         self.assertEqual(got, [0, {"on": True}])
 
+    def test_plans_opened_by_customer_service_are_listed_and_ended_with_two_taps(self):
+        plan, phone = self.plan(), self.subscriber()
+        user = self.rows("SELECT id FROM users")[0]["id"]
+        self.ok(self.admin("POST", "/given", {"id": "a" * 32, "user_id": user, "plan_id": plan, "reason": "<补开>"}))
+        got = self.tab("const shown = b.find('#plPeople').innerHTML, id = data.found.given[0].id; await b.click('pl', {pl: 'end', id}); const once = calls.filter(c => c[0] === 'PUT').length; await b.click('pl', {pl: 'end', id}); return {shown, once, put: calls.find(c => c[0] === 'PUT')};")
+        for words in ("客服开通", "小明", "&lt;补开&gt;", "owner", "有效"):
+            self.assertIn(words, got["shown"])
+        self.assertEqual((got["once"], got["put"]), (0, ["PUT", f"/api/subscriptions/given/{'a' * 32}/revoked", {"on": True}]))
+
     def test_what_is_wrong_with_a_plan_is_said_in_words(self):
         for wrong, words in (({"days": 0}, "天数"), ({"price_cents": 0}, "价格"), ({"features": []}, "勾选"), ({"original_cents": 1}, "原价")):
             with self.subTest(wrong=wrong):

@@ -67,6 +67,20 @@ class NginxConfigurationTests(unittest.TestCase):
         self.assertLess(rate * 2, 3_000_000, "two viewers must fit in the 3 Mbps line")
         self.assertIn("proxy_pass http://127.0.0.1:8092;", block)
 
+    def test_https_compresses_scripts_and_the_feed_and_nothing_with_a_secret(self):
+        """An answer that holds a secret must not be compressed: its length could give the secret away (BREACH)."""
+        import re
+        result = render_config("photos.example.org", "https", 8092)
+        blocks = dict(re.findall(r"location ([^{]+?) \{(.*?)\n    \}", result[result.index("listen 443"):], re.S))
+        self.assertEqual({place for place, block in blocks.items() if "gzip on;" in block}, {"/assets/", "= /api/social/posts"})
+        self.assertEqual(result.count("gzip on;"), 2)
+        for place, kinds in (("/assets/", ("text/css", "text/javascript")), ("= /api/social/posts", ("application/json",))):
+            with self.subTest(place=place):
+                types = re.search(r"gzip_types ([^;]+);", blocks[place]).group(1).split()
+                self.assertLessEqual(set(kinds), set(types))
+                self.assertIn("gzip_vary on;", blocks[place])
+                self.assertIn("proxy_pass http://127.0.0.1:8092;", blocks[place])
+
     def test_every_https_location_passes_the_real_visitor_address(self):
         """nginx drops inherited proxy_set_header lines as soon as a location sets its own."""
         import re
@@ -113,6 +127,11 @@ class DeployScriptTests(unittest.TestCase):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertIn("nginx -t", text)
         self.assertIn("never served publicly", text)  # https refuses demo mode
+
+    def test_the_tests_of_a_release_see_every_folder_they_read(self):
+        text = self.SCRIPT.read_text("utf-8")
+        for folder in ("tests", "deploy", ".agents"):
+            self.assertIn(f'-v "$ROOT/{folder}:/app/{folder}:ro,Z"', text)
 
     def test_update_applies_env_changes_when_the_code_is_already_current(self):
         """Editing .env (e.g. APP_MODE=live) and running update must restart with it."""

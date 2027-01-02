@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, earnings, experiments, image_storage, orders, page as pages, stats, subscriptions, subscriptions_admin, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, direct_admin, earnings, experiments, orders, page as pages, social_admin, social_stats, stats, subscriptions, subscriptions_admin, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -87,7 +87,7 @@ class CreatorOrder(BaseModel):
 
 
 def register(application, *, settings, db, catalog, variants, videos, converted_video, poster_response,
-             limit, check_origin, chat_site):
+             limit, check_origin, chat_site, check_order):
     base = settings.admin_path
     if not base:
         return
@@ -147,6 +147,14 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     @application.get(base + "/users.js", include_in_schema=False)
     def users_js():
         return static("users.js", "text/javascript")
+
+    @application.get(base + "/direct.js", include_in_schema=False)
+    def direct_script():
+        return static("direct.js", "text/javascript")
+
+    @application.get(base + "/social.js", include_in_schema=False)
+    def social_script():
+        return static("social.js", "text/javascript")
 
     @application.get(base + "/plans.js", include_in_schema=False)
     def plans_js():
@@ -295,7 +303,8 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         with db.connection() as con:
             # Name each page by its persona (profile name) when it has one.
             choices = [{"id": c["id"], "slug": c["slug"], "title": pages.load(con, c)["profile"].get("name") or c["title"]} for c in listed]
-            return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page)}
+            return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page),
+                    "app": social_stats.report(con, catalog, settings.app_mode, days, page)}
 
     @application.post(base + "/api/orders/search", include_in_schema=False)
     def search_orders(payload: OrderSearch, request: Request):
@@ -312,6 +321,17 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         if not found:
             raise HTTPException(404, "未找到这笔订单。")
         return found
+
+    @application.post(base + "/api/orders/{reference}/check", include_in_schema=False)
+    async def check_payment(reference: str, request: Request):
+        """Customer service asks ZPay about an order whose payment we never heard of. Only ZPay's yes opens anything."""
+        session = current_admin(request, write=True)
+        outcome, reason = await check_order(reference)
+        if not outcome:
+            raise HTTPException(404, "未找到这笔订单。")
+        with db.transaction() as con:
+            audit(con, "payment_checked", f"{reference} {outcome} by {session['username']}")
+            return {"outcome": outcome, "reason": reason, "order": orders.detail(con, settings.app_mode, reference)}
 
     @application.get(base + "/api/earnings", include_in_schema=False)
     def get_earnings(request: Request):
@@ -361,6 +381,8 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             return settlement(con, creator_id)
 
     accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin)
+    direct_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
+    social_admin.register(application, base=base, mode=settings.app_mode, db=db, current_admin=current_admin, limit=limit)
     subscriptions_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, page_editor=page_editor, collection_for=collection_for, app_url=settings.app_url)
 
@@ -423,17 +445,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
         limit("admin-upload:" + client_ip(request), 120, 3600)
         if kind not in {"public", "private"}:
             raise HTTPException(422, "图片类型不正确。")
-        data = await request.body()
-        if len(data) > pages.MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "图片不能超过 5 MB。")
-        mime = pages.sniff_image(data)
-        if not mime:
-            raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
-        data, mime = await asyncio.to_thread(image_storage.compact, data, mime)
-        media_id = uuid.uuid4().hex
-        with db.transaction() as con:
-            con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)",
-                        (media_id, collection["id"], kind, mime, data, now()))
+        media_id = await asyncio.to_thread(pages.keep_picture, db, collection["id"], kind, await request.body())
         return {"id": media_id, "kind": kind, "url": f"{base}/api/page-media/{media_id}"}
 
     @application.post(base + "/api/videos", include_in_schema=False)
@@ -510,14 +522,13 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     def admin_media(media_id: str, request: Request, size: Size | None = None):
         current_admin(request)
         with db.connection() as con:
-            row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
-        if not row:
+            picture = pages.picture(con, media_id)
+        if not picture:
             raise HTTPException(404, "未找到这张图片。")
-        copy = variants.get("page-" + media_id, size, lambda: image_storage.restore(row["data"], row["mime"])[0]) if size else None   # same key as the public page
+        copy = variants.get("page-" + media_id, size, lambda: picture[0]) if size else None   # same key as the public page
         if copy:
             return FileResponse(copy, media_type="image/webp")
-        data, mime = image_storage.restore(row["data"], row["mime"])
-        return Response(data, media_type=mime, headers={"Content-Security-Policy": SANDBOX})
+        return Response(picture[0], media_type=picture[1], headers={"Content-Security-Policy": SANDBOX})
 
     @application.get(base + "/api/items/{collection_id}/{version}/{item_id}", include_in_schema=False)
     def admin_item(collection_id: str, version: str, item_id: str, request: Request):

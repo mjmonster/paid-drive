@@ -196,6 +196,17 @@ CREATE TABLE IF NOT EXISTS visitor_sources (
     PRIMARY KEY (mode, visitor)
 );
 CREATE INDEX IF NOT EXISTS idx_page_visits_visitor ON page_visits(mode, visitor, day, collection_id);
+-- What people did in the new app (app/social_stats.py). No page = the site's own; no post = a step that is about none.
+CREATE TABLE IF NOT EXISTS social_steps (
+    day TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    step TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    post TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    times INTEGER NOT NULL,
+    PRIMARY KEY (day, mode, step, collection_id, post, visitor)
+);
 -- Payment trail (app/payment_log.py): notify / status-check outcomes for known orders.
 CREATE TABLE IF NOT EXISTS payment_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -408,6 +419,25 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     revoked_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, expires_at);
+-- Plans customer service opened without a payment, with the plan as it was then. Never in `subscriptions`: every row there is money.
+CREATE TABLE IF NOT EXISTS given_plans (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    plan_id TEXT NOT NULL REFERENCES plans(id),
+    name TEXT NOT NULL,
+    creator_id TEXT REFERENCES creators(id),
+    days INTEGER NOT NULL,
+    features_json TEXT NOT NULL,
+    daily_replies INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    given_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    starts_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_given_plans_user ON given_plans(user_id, expires_at);
 -- AI replies used of a subscription's daily ones, per Beijing day. scope = the uploader, or '' for a plan of all uploaders.
 CREATE TABLE IF NOT EXISTS daily_replies (
     user_id TEXT NOT NULL REFERENCES users(id),
@@ -452,6 +482,126 @@ CREATE TABLE IF NOT EXISTS companion_activity (
     kind TEXT NOT NULL,
     n INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, mode, audience, creator_id, fan_id, kind)
+);
+-- The new app (app/social_words.py): its switch, and the texts that differ from the shared ones. One row.
+CREATE TABLE IF NOT EXISTS social_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    words_json TEXT NOT NULL DEFAULT '{}',
+    stage TEXT NOT NULL DEFAULT 'off',
+    preview_key TEXT,
+    updated_at INTEGER NOT NULL
+);
+-- The chat with a person (docs/CHAT_SYSTEM.md). The AI chat has tables of its own, companion_*, and neither reads the other's.
+CREATE TABLE IF NOT EXISTS direct_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    stage TEXT NOT NULL,
+    limits_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS direct_testers (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    added_at INTEGER NOT NULL
+);
+-- The notice before the first message (app/direct_terms.py), and every wording someone agreed to.
+CREATE TABLE IF NOT EXISTS direct_terms (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    content_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS direct_agreements (
+    id TEXT PRIMARY KEY,
+    content_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+-- What the chat knows about a person, for all uploaders (app/direct_people.py).
+CREATE TABLE IF NOT EXISTS direct_people (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    agreed_to TEXT,
+    agreed_at INTEGER,
+    underage_at INTEGER,
+    muted_at INTEGER,
+    muted_reason TEXT,
+    muted_by TEXT
+);
+-- Which uploaders take part in the chat with a person (app/direct_settings.py).
+CREATE TABLE IF NOT EXISTS direct_uploaders (
+    creator_id TEXT PRIMARY KEY REFERENCES creators(id),
+    is_on INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+-- One for each fan and uploader (app/direct_messages.py). read_to: the last message each side has seen. revision goes up when an older message is removed.
+CREATE TABLE IF NOT EXISTS direct_conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    creator_id TEXT NOT NULL REFERENCES creators(id),
+    fan_read_to INTEGER NOT NULL DEFAULT 0,
+    uploader_read_to INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE (user_id, creator_id)
+);
+-- AUTOINCREMENT: an id is never used twice, also after old messages were deleted. side: whose bubble it is; author_id: the account that typed it.
+CREATE TABLE IF NOT EXISTS direct_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES direct_conversations(id) ON DELETE CASCADE,
+    side TEXT NOT NULL CHECK(side IN ('fan','uploader')),
+    author_id TEXT NOT NULL REFERENCES users(id),
+    client_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('text','image','voice')),
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    removed_at INTEGER,
+    removed_by TEXT,
+    UNIQUE (conversation_id, author_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_conversation ON direct_messages(conversation_id, id);
+-- What customer service has to look at (app/direct_cases.py).
+CREATE TABLE IF NOT EXISTS direct_cases (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('report','crisis','minor')),
+    conversation_id TEXT NOT NULL REFERENCES direct_conversations(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES direct_messages(id) ON DELETE CASCADE,
+    by_side TEXT,
+    by_user TEXT,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    closed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_direct_cases_conversation ON direct_cases(conversation_id, closed_at);
+-- Messages that were not sent because of what they said (app/direct_refusals.py): counted, without their words.
+CREATE TABLE IF NOT EXISTS direct_refusals (
+    day TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    side TEXT NOT NULL CHECK(side IN ('fan','uploader')),
+    creator_id TEXT NOT NULL,
+    why TEXT NOT NULL,
+    times INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    PRIMARY KEY (day, user_id, side, creator_id, why)
+);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_author ON direct_messages(author_id, created_at);
+-- The background of an uploader's page (app/backgrounds.py): on show, and waiting for the admin.
+CREATE TABLE IF NOT EXISTS uploader_backgrounds (
+    creator_id TEXT PRIMARY KEY,
+    picture TEXT,
+    waiting TEXT,
+    sent_by TEXT,
+    sent_at INTEGER
+);
+-- Posts without an uploader (app/gallery.py). Their pictures are in page_media with an empty collection_id.
+CREATE TABLE IF NOT EXISTS gallery_posts (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    pictures_json TEXT NOT NULL,
+    publish_at INTEGER NOT NULL
+);
+-- Size and main colour of a picture (app/picture_facts.py). Can be deleted at any time: it is worked out again.
+CREATE TABLE IF NOT EXISTS picture_facts (
+    key TEXT PRIMARY KEY,
+    width INTEGER,
+    height INTEGER,
+    tone TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_payouts_creator ON payouts(creator_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference, id);
@@ -505,13 +655,28 @@ ADDED_COLUMNS = (
     # The account an order was placed with. NULL = none: it belongs to the browser.
     ("orders", "user_id", "TEXT"),
     ("companion_visitors", "user_id", "TEXT"),
+    # The name others see (app/nicknames.py), and how often it was changed on the last day it was. NULL = a made-up one.
+    ("users", "nickname", "TEXT"),
+    ("users", "nickname_day", "TEXT"),
+    ("users", "nickname_changes", "INTEGER NOT NULL DEFAULT 0"),
     # Her page sells by subscription (app/subscriptions.py `subscribing`), and WeChat by itself.
     ("creators", "subscribing", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "wechat_alone", "INTEGER NOT NULL DEFAULT 1"),
+    # 动态: whose latest posts come first (app/social_top.py).
+    ("social_settings", "top_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # The key an agent adds posts with (app/imports.py), as a hash, and when it was made. NULL = none.
+    ("social_settings", "import_key", "TEXT"),
+    ("social_settings", "import_key_at", "INTEGER"),
+    # The WeChat article a post without an uploader was made from, its account, and who said it may be used. NULL = made by the admin.
+    ("gallery_posts", "source", "TEXT"),
+    ("gallery_posts", "account", "TEXT"),
+    ("gallery_posts", "rights", "TEXT"),
     # The uploader's page it was bought on, also for a plan of all uploaders, and that page's A/B test, as in orders.
     ("subscriptions", "bought_on", "TEXT"),
     ("subscriptions", "ab_page", "TEXT"),
     ("subscriptions", "variant", "TEXT"),
+    # Words nobody may send in the chat with a person, one on each line.
+    ("direct_settings", "banned", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -524,6 +689,7 @@ def add_missing_columns(con):
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_companion_visitors_user ON companion_visitors(user_id) WHERE user_id IS NOT NULL")
     con.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id) WHERE user_id IS NOT NULL")
     con.execute("CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id) WHERE user_id IS NOT NULL")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_gallery_posts_source ON gallery_posts(source) WHERE source IS NOT NULL")
     one_account_per_email(con)
 
 

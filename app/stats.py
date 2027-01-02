@@ -25,6 +25,12 @@ def day_of(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, CHINA).strftime("%Y-%m-%d")
 
 
+def window(days: int) -> tuple[str, str]:
+    """The first and the last of the latest ``days`` China days."""
+    today = datetime.fromtimestamp(now(), CHINA).date()
+    return (today - timedelta(days=max(1, min(int(days), MAX_DAYS)) - 1)).isoformat(), today.isoformat()
+
+
 def visitor_id(session_id: str) -> str:
     return hashlib.sha256(("page-stats:" + session_id).encode()).hexdigest()[:32]
 
@@ -46,7 +52,7 @@ def record(con, mode: str, collection_id: str, session_id: str, kind: str, times
 
 def moved(con, old_session: str, new_session: str):
     """The browser got a new session: it stays the same visitor, with the same page of a running test."""
-    for table in ("page_visits", "visitor_sources", "experiment_assignments"):
+    for table in ("page_visits", "visitor_sources", "experiment_assignments", "social_steps"):
         con.execute(f"UPDATE {table} SET visitor=? WHERE visitor=?", (visitor_id(new_session), visitor_id(old_session)))
 
 

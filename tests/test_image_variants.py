@@ -4,6 +4,9 @@ Phones show a photo at ~400 CSS px, so the page asks for a resized WebP and
 keeps the untouched original for downloads. The paywall must not move.
 """
 
+import unittest
+from pathlib import Path
+import re
 import io
 
 from PIL import Image
@@ -183,3 +186,11 @@ class AvatarTests(AdminHarness):
         self.assertEqual(opened(response).size, (240, 240))
         self.assertEqual(opened(self.client.get(f"{ADMIN}/api/page-media/{media}")).size, (1200, 800))
         self.assertEqual(self.other_client().get(f"{ADMIN}/api/page-media/{media}", params={"size": "avatar"}).status_code, 401)
+
+
+class OneDoorTests(unittest.TestCase):
+    def test_stored_pictures_are_read_and_written_in_one_place(self):
+        """So that a change of how they are kept reaches every page, also the ones added later."""
+        app = Path(__file__).resolve().parents[1] / "app"
+        reads = re.compile(r"SELECT[^\"]*\bdata\b[^\"]*FROM page_media")
+        self.assertEqual({file.name: len(reads.findall(file.read_text("utf-8"))) for file in app.glob("*.py") if reads.search(file.read_text("utf-8"))}, {"page.py": 1})

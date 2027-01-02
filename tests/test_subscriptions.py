@@ -59,6 +59,15 @@ class PlanTests(PlanHarness):
         self.assertEqual([p["id"] for p in self.offers()["plans"]], [own, everyone])
         self.assertEqual([p["id"] for p in self.offers(slug="beta-collection")["plans"]], [everyone, other])
 
+    def test_without_an_uploader_the_plans_for_all_are_offered(self):
+        """「我的」 renews a plan for all uploaders, which is no uploader's."""
+        self.plan(creator_id="alpha", name="只有她")
+        self.plan(creator_id=None, name="全部")
+        offers = lambda: [plan["name"] for plan in self.ok(self.phone().web.get("/api/subscriptions"))["plans"]]
+        self.assertEqual(offers(), ["全部"])
+        self.execute("UPDATE creators SET status='removed' WHERE id='alpha'")
+        self.assertEqual(offers(), ["全部"])
+
     def test_a_new_plan_is_not_on_sale_until_the_admin_says_so(self):
         plan = self.plan(on=False)
         self.assertEqual(self.offers()["plans"], [])
@@ -180,8 +189,8 @@ class AccessTests(PlanHarness):
         self.assertEqual([(s["name"], s["creator"]) for s in phone.me["subscriptions"]], [("全站会员", None)])
 
 
-class LiveSubscriptionTests(test_app.IsolatedProject):
-    """The real site: nothing opens before ZPay confirms, and one payment counts once."""
+class LiveHarness(test_app.IsolatedProject):
+    """The real site, with a plan on sale and someone logged in. ``answer``: what ZPay says when asked."""
     notify = test_app.LivePaymentTests.notify
 
     def notification(self, order, trade="provider-payment-1"):
@@ -216,6 +225,10 @@ class LiveSubscriptionTests(test_app.IsolatedProject):
 
     def terms(self):
         return self.rows("SELECT status,starts_at,expires_at FROM subscriptions ORDER BY rowid")
+
+
+class LiveSubscriptionTests(LiveHarness):
+    """Nothing opens before ZPay confirms, and one payment counts once."""
 
     def test_it_is_charged_at_its_price_and_opens_when_zpay_confirms(self):
         order = self.place()

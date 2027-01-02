@@ -14,11 +14,11 @@ from typing import Callable, Literal
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 # Longest edge in pixels. A thumb fills a grid tile on a 3x phone screen;
-# display fills the lightbox.
-SIZES = {"thumb": 720, "display": 1600}
+# display fills the lightbox. Feed is for the two columns of 动态, where many load at once over a 3 Mbps line.
+SIZES = {"feed": 560, "thumb": 720, "display": 1600}
 # Avatars are circles of up to 78 CSS px (234 on a 3x screen): a centred square, as the page crops them.
 AVATAR = 240
-Size = Literal["avatar", "thumb", "display"]
+Size = Literal["avatar", "feed", "thumb", "display"]
 
 
 class ImageVariants:

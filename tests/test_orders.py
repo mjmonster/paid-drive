@@ -279,6 +279,39 @@ class OrderScriptTests(OrdersMixin, CreatorHarness):
         self.assertIn("223.104.63.10", opened)
         self.assertEqual(asked["q"], reference)
 
+    WAITING = "Object.assign(data.detail, {status: 'pending', method: 'alipay', paid_at: null}); Object.assign(data.found.orders[0], {status: 'pending', paid_at: null});"
+
+    def checked(self, answer):
+        """The tab after 「核实支付」, for what the server answers."""
+        reference = self.bought(self.phone())
+        return self.open(self.WAITING + """
+          const said = b.find('#toast'), path = `POST ${data.base}/api/orders/${data.detail.reference}/check`;
+          await b.click('open-order', {openOrder: data.detail.reference});
+          b.serve({[path]: {...data.answer, order: {...data.detail, status: data.answer.outcome === 'accepted' ? 'paid' : 'pending'}}});
+          const before = html();
+          await b.click('od', {od: 'check', id: data.detail.reference});
+          return {before, after: html(), asked: b.calls.filter(c => c.key === path).length, said: said.textContent};
+        """.replace("data.answer", "(" + answer + ")"), reference)
+
+    def test_an_unpaid_order_can_be_checked_with_the_payment_platform(self):
+        got = self.checked("{outcome: 'accepted', reason: null}")
+        self.assertIn('data-od="check"', got["before"])
+        self.assertEqual(got["asked"], 1)
+        self.assertIn("已确认付款", got["said"])
+        self.assertNotIn('data-od="check"', got["after"])
+        self.assertNotIn("未付款</span>", got["after"])
+
+    def test_a_check_that_finds_no_payment_says_why_and_opens_nothing(self):
+        for answer, words in (("{outcome: 'pending', reason: 'unpaid'}", "还没有付款"), ("{outcome: 'rejected', reason: 'amount_mismatch'}", "金额不一致"), ("{outcome: 'failed', reason: 'unreachable'}", "连不上支付平台")):
+            with self.subTest(answer=answer):
+                got = self.checked(answer)
+                self.assertIn(words, got["said"])
+                self.assertIn('data-od="check"', got["after"])
+
+    def test_a_paid_or_simulated_order_has_nothing_to_check(self):
+        for change in ("", "Object.assign(data.detail, {status: 'pending'});"):
+            self.assertNotIn('data-od="check"', self.open(change + "await b.click('open-order', {openOrder: data.detail.reference}); return html();", self.bought(self.phone())))
+
     def test_what_a_buyer_typed_or_sent_cannot_become_markup(self):
         reference = self.bought(self.phone())
         self.execute("UPDATE orders SET email='<img src=x>@a.b'")

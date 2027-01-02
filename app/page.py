@@ -16,6 +16,8 @@ import json
 import re
 import uuid
 
+from fastapi import HTTPException
+
 from . import image_storage
 from .access import audit, now
 
@@ -420,12 +422,22 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
 
 # ---- storage -------------------------------------------------------------
 
-def load(con, collection) -> dict:
-    row = con.execute("SELECT content_json FROM pages WHERE collection_id=?", (collection["id"],)).fetchone()
-    if not row:
+def saved(con, collection_id) -> str | None:
+    """A page as it is kept. The same text is the same page, so it also says whether anything changed."""
+    row = con.execute("SELECT content_json FROM pages WHERE collection_id=?", (collection_id,)).fetchone()
+    return row and row["content_json"]
+
+
+def opened(text, collection) -> dict:
+    """What ``saved`` gave, ready to use."""
+    if text is None:
         return seed(collection)
-    content = json.loads(row["content_json"])
+    content = json.loads(text)
     return {**content, "feed": {"edited_label": EDITED_LABEL, **content["feed"]}, "subscribe": _subscribe(content.get("subscribe")), "schedule": _schedule(content.get("schedule"))}   # pages saved before there were any
+
+
+def load(con, collection) -> dict:
+    return opened(saved(con, collection["id"]), collection)
 
 
 def store(con, collection_id, content):
@@ -462,6 +474,27 @@ def sniff_image(data: bytes):
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return next((mime for magic, mime in IMAGE_SIGNATURES if data.startswith(magic)), None)
+
+
+def keep_picture(db, collection_id, kind, data) -> str:
+    """Store an upload and answer its id. The one place uploads go through. Packing takes a moment: call it in a thread."""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "图片不能超过 5 MB。")
+    mime = sniff_image(data)
+    if not mime:
+        raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
+    data, mime = image_storage.compact(data, mime)
+    media_id = uuid.uuid4().hex
+    with db.transaction() as con:
+        con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)", (media_id, collection_id, kind, mime, data, now()))
+    return media_id
+
+
+def picture(con, media_id) -> tuple[bytes, str] | None:
+    """A stored picture as browsers open it, and its type. The one place they are read, as `keep_picture` is for writing:
+    who changes how they are kept changes these two."""
+    row = con.execute("SELECT data,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
+    return image_storage.restore(row["data"], row["mime"]) if row else None
 
 
 # ---- committed starting page (content/pages/<collection id>.json) ----------
@@ -574,8 +607,7 @@ def export_seed(con, collection, content_root):
         media_id = _get(out, path)
         if not media_id:
             continue
-        row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
-        data, mime = image_storage.restore(row["data"], row["mime"])
+        data, mime = picture(con, media_id)
         name = "-".join(map(str, path)) + _EXTENSIONS[mime]
         (folder / name).write_bytes(data)
         _put(out, path, {"file": f"{cid}/{name}"})

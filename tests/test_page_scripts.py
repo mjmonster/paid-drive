@@ -19,7 +19,7 @@ def run(script, **data):
               "(async () => {%s})().then(r => process.stdout.write(JSON.stringify(r), () => process.exit(0)), e => {console.error(e); process.exit(1);})"
               % (json.dumps(str(ROOT / "tests/browser_stub.js")), script))
     files = {name: str(ROOT / "app" / path) for name, path in (
-        ("render", "static/render.js"), ("app", "static/app.js"), ("subscribe", "static/subscribe.js"), ("creators", "admin_static/creators.js"),
+        ("render", "static/render.js"), ("app", "static/app.js"), ("subscribe", "static/subscribe.js"), ("visits", "static/visits.js"), ("creators", "admin_static/creators.js"),
         ("settlements", "admin_static/settlements.js"), ("orders", "admin_static/orders.js"), ("stats", "admin_static/stats.js"),
         ("editor", "admin_static/editor.js"))}
     out = subprocess.run([NODE, "-e", source], input=json.dumps({"files": files, "base": ADMIN, **data}),
@@ -461,6 +461,15 @@ class StatsScriptTests(CreatorHarness):
                 self.assertIn(f'停留时长</span><span class="stat-value">{shown}<', html)
                 self.assertIn(f'很快离开</span><span class="stat-value">{"—" if seconds is None else "25.0%"}<', html)
 
+    def test_the_tab_shows_the_steps_of_the_new_app_and_its_best_posts(self):
+        stats = self.stats()
+        self.assertNotIn("新版：", self.open("return b.find('#app').innerHTML;", stats=stats))   # nobody used it: nothing to show
+        stats["app"] = {"visitors": 4, "steps": [{"step": "posts", "visitors": 4, "times": 9}, {"step": "plans", "visitors": 1, "times": 1}],
+                        "posts": [{"by": "桃桃", "text": "<b>海边", "visitors": 3, "plans": 1, "pay": 0}, {"by": None, "text": None, "visitors": 1, "plans": 0, "pay": 0}]}
+        html = self.open("return b.find('#app').innerHTML;", stats=stats)
+        for text in ("新版：", "看动态", "打开订阅窗口", "25.0%", "&lt;b&gt;海边", "已删除"):
+            self.assertIn(text, html)
+
     def test_source_names_from_links_are_escaped(self):
         stats = self.stats()
         stats["sources"][0]["label"] = "<img src=x>"
@@ -471,7 +480,7 @@ class StatsScriptTests(CreatorHarness):
           Object.assign(location, {pathname: data.path, search: data.search, host: 'shop.example'});
           document.referrer = data.referrer;
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           return b.calls.find(c => c.key === 'POST /api/stats/event').body;
         """, page=self.visit("beta-collection").json(), search=search, referrer=referrer, path=path)
 
@@ -499,7 +508,7 @@ class StayScriptTests(CreatorHarness):
           const show = async state => { document.visibilityState = state; await b.fire(document, 'visibilitychange'); };
           location.pathname = '/c/beta-collection';
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, 'POST /api/stats/stay': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
         """ + script + """
           await b.settle();
           return b.calls.filter(c => c.key === 'POST /api/stats/stay').map(c => c.body);
@@ -534,7 +543,7 @@ class ScrollCueTests(CreatorHarness):
           b.find('#scrollCue').rect = {left: 370, right: 416, top: 856, bottom: 914};
           b.find('#app ' + data.button).rect = {left: 30, right: 400, top: data.top, bottom: data.top + 44};
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           return b.find('#scrollCue').classList.contains('is-on');
         """, page=self.visit("beta-collection").json(), top=pay_top, button=button)
 
@@ -543,6 +552,40 @@ class ScrollCueTests(CreatorHarness):
 
     def test_the_cue_steps_aside_for_a_buyers_zip_button_too(self):
         self.assertFalse(self.cue_shown(816, ".owned-card .btn"))
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class NewAppLinkTests(CreatorHarness):
+    """The new app leads here for what is sold on this page, and has a way back."""
+    def arrive(self, hash="", social={"back": "回去"}, path="/c/beta-collection", **page_has):
+        page = {**self.visit("beta-collection").json(), **page_has}
+        page["site"]["social"] = social
+        return run("""
+          Object.assign(location, {pathname: data.path, hash: data.hash});
+          let back = '';
+          for (const top of ['#app .cover-top', '#app .bpage', '#app .return-recovery']) b.find(top).insertAdjacentHTML = (where, html) => { back += html; };
+          window.PDBPage = {render: () => '', layout() {}};
+          b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}});
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
+          return {modal: b.find('#modalContent').innerHTML, back};
+        """, page=page, hash=hash, path=path)
+
+    def test_a_link_for_her_wechat_or_her_posts_opens_the_payment_window(self):
+        for hash in ("#wechat", "#buy"):
+            with self.subTest(hash=hash):
+                self.assertIn("去支付宝付款", self.arrive(hash)["modal"])
+        self.assertEqual(self.arrive()["modal"], "")
+
+    def test_there_is_a_way_back_only_while_the_new_app_is_open(self):
+        self.assertIn('href="/u/beta-collection"', self.arrive()["back"])
+        self.assertNotIn("/u/", self.arrive(social=None)["back"])
+
+    def test_every_kind_of_page_has_the_way_back_in_the_admins_word(self):
+        for path, more, to in (("/c/beta-collection", {}, "/u/beta-collection"), ("/c/beta-collection", {"variant": "b", "bpage": {"texts": [], "offers": []}}, "/u/beta-collection"), ("/payment/return", {}, "/")):
+            with self.subTest(path=path, more=more):
+                back = self.arrive(path=path, **more)["back"]
+                self.assertIn(f'href="{to}"', back)
+                self.assertIn('aria-label="回去"', back)
 
 
 @unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
@@ -556,7 +599,7 @@ class ParkedOrderTests(CreatorHarness):
           location.pathname = '/c/beta-collection';
           b.store.set('paiddrive.pendingOrder', 'o1');
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/orders/o1/refresh': data.order, 'POST /api/stats/event': {}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           await b.fire(document, 'visibilitychange');
           await b.click('action', {action: 'purchase', tier: 'wechat'});
           return {modal: b.find('#modalContent').innerHTML, bootstraps: b.calls.filter(c => c.key === 'GET /api/bootstrap').length};
@@ -588,7 +631,7 @@ class CheckoutEmailTests(CreatorHarness):
           window.open = () => ({close() {}, location: {}});
           b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {},
             'POST /api/orders': {id: 'o1', reference: 'R1', status: 'pending', collection_slug: 'alpha-collection', pay_url: 'https://pay/1'}});
-          await b.load(data.files.render, data.files.subscribe, data.files.app);
+          await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
           await b.click('action', {action: 'purchase', tier: 'wechat'});
           const shown = b.find('#modalContent').innerHTML;
           const form = {dataset: {form: 'checkout', tier: 'wechat'}, elements: {email: {value: data.email}}, reportValidity: () => true, querySelector: () => b.find("#payButton")};

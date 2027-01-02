@@ -4,6 +4,7 @@ Run with ``python -m unittest discover -s tests -v`` from the project root.
 """
 from dataclasses import replace
 import os
+import re
 import unittest
 from unittest.mock import patch
 
@@ -306,6 +307,12 @@ class AdminAccessTests(AdminHarness):
         self.assertIn(429, codes)
         locked_out = self.client.post(ADMIN + "/api/login", json={"username": "owner", "password": self.password}, headers=ORIGIN)
         self.assertEqual(locked_out.status_code, 429)
+
+    def test_every_tab_stays_in_sight_however_many_there_are(self):
+        # A row that scrolls sideways without a scrollbar hid 「数据」 as soon as two more tabs were added.
+        rules = " ".join(re.findall(r"(?m)^\.toolbar \.seg\{([^}]*)\}", self.client.get(ADMIN + "/editor.css").text))
+        self.assertIn("flex-wrap:wrap", rules)
+        self.assertNotIn("overflow", rules)
 
     def test_session_cookie_is_scoped_to_the_hidden_path(self):
         self.login()

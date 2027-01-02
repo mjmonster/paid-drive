@@ -165,12 +165,12 @@ class VideoPostRules(IsolatedProject):
     def setUp(self):
         super().setUp()
         self.collection = dict(self.collections[0], subtitle="", description="", creator="作者")
-        self.content = pages.seed(self.collection)
+        self.page = pages.seed(self.collection)
 
     def clean(self, post, items, videos):
-        self.content["posts"] = pages.seed(self.collection)["posts"]
-        self.content["posts"][post]["items"] = items
-        return pages.validate(self.content, self.collection, {}, videos)["posts"][post]["items"]
+        self.page["posts"] = pages.seed(self.collection)["posts"]
+        self.page["posts"][post]["items"] = items
+        return pages.validate(self.page, self.collection, {}, videos)["posts"][post]["items"]
 
     def test_videos_follow_the_post_like_uploaded_pictures(self):
         self.assertEqual(self.clean(0, ["image-1", {"video": "v"}], {"v": "public"}), ["image-1", {"video": "v"}])
@@ -181,17 +181,17 @@ class VideoPostRules(IsolatedProject):
                 self.clean(post, [{"video": "v"}], videos)
 
     def test_a_video_cannot_be_used_where_a_picture_belongs(self):
-        self.content["cover"]["image"] = "v"
+        self.page["cover"]["image"] = "v"
         with self.assertRaises(ValueError):
             self.clean(0, [], {"v": "public"})
 
     def test_exported_starting_pages_leave_videos_out(self):
-        self.content["posts"][0]["items"] = ["image-1", {"video": "v"}]
+        self.page["posts"][0]["items"] = ["image-1", {"video": "v"}]
         self.start_app()
         from app.db import Database
         db = Database(self.settings.database_path)
         with db.transaction() as con:
-            pages.store(con, "alpha", self.content)
+            pages.store(con, "alpha", self.page)
             target = pages.export_seed(con, self.app.state.catalog.get("alpha"), self.root / "content")
         self.assertEqual(json.loads(target.read_text("utf-8"))["posts"][0]["items"], ["image-1"])
 
@@ -409,7 +409,7 @@ class VideoPageTests(VideoHarness):
       location.pathname = '/c/alpha-collection';
       Object.defineProperty(globalThis, 'navigator', {value: {userAgent: data.agent || 'Safari'}, configurable: true});
       b.serve({'GET /api/bootstrap': data.page, 'POST /api/stats/event': {}, [`POST /api/videos/${data.video}/link`]: {url: 'http://t/video/x?token=abc', minutes: 30}});
-      await b.load(data.files.render, data.files.subscribe, data.files.app);
+      await b.load(data.files.render, data.files.subscribe, data.files.visits, data.files.app);
       const html = b.find('#app').innerHTML;
       const player = Object.assign(b.find('video'), {log: [], play() { this.log.push('play'); return Promise.resolve(); },
         pause() { this.log.push('pause'); }, removeAttribute(n) { this.log.push('drop ' + n); }, load() { this.log.push('load'); }});
