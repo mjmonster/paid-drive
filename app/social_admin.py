@@ -4,8 +4,11 @@ import uuid
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import backgrounds, creators, gallery, page as pages, social_top, social_words as words
+from . import backgrounds, creators, gallery, imports, page as pages, social_top, social_words as words
 from .access import audit, now
+
+
+EVERY_TEXT = words.TEXTS + words.PORTAL_TEXTS
 
 
 class Form(BaseModel):
@@ -40,11 +43,11 @@ def register(application, *, base, mode, db, current_admin, limit):
 
     def overview(con) -> dict:
         key, names = words.preview_key(con), {c["id"]: c["name"] for c in creators.names(con)}
-        return {"stage": words.stage(con), "preview": f"/?preview={key}" if key else None, "words": words.load(con),
+        return {"stage": words.stage(con), "preview": f"/?preview={key}" if key else None, "import_key_at": imports.key_made_at(con), "words": words.load(con, EVERY_TEXT),
                 "top": social_top.chosen(con, mode), "top_most": {"creators": social_top.MOST_UPLOADERS, "posts": social_top.MOST_POSTS},
                 "uploaders": [{"id": c["id"], "name": c["name"]} for c in creators.public(con, mode)],
                 "backgrounds": [{**waiting, "name": names.get(waiting["creator_id"], waiting["creator_id"])} for waiting in backgrounds.waiting(con)],
-                "fields": [{"name": t.name, "group": t.group, "label": t.label, "usual": t.usual, "longest": t.longest} for t in words.TEXTS]}
+                "fields": [{"name": t.name, "group": t.group, "label": t.label, "usual": t.usual, "longest": t.longest} for t in EVERY_TEXT]}
 
     def change(request, event, reference, work, answer=overview):
         """One change in one transaction, with who made it. ``work`` answers False when there was nothing to change."""
@@ -79,6 +82,16 @@ def register(application, *, base, mode, db, current_admin, limit):
     @application.put(base + "/backgrounds/{creator_id}", include_in_schema=False)
     def decide_background(creator_id: str, payload: DecisionForm, request: Request):
         return change(request, "background_" + ("agreed" if payload.ok else "refused"), creator_id, lambda con: backgrounds.decide(con, creator_id, payload.ok))
+
+    @application.post(base + "/import-key", include_in_schema=False)
+    def new_import_key(request: Request):
+        made = []
+        answer = change(request, "import_key_made", "", lambda con: made.append(imports.new_key(con)))
+        return {**answer, "key": made[0]}
+
+    @application.delete(base + "/import-key", include_in_schema=False)
+    def end_import_key(request: Request):
+        return change(request, "import_key_ended", "", imports.end_key)
 
     # ---- posts without an uploader ------------------------------------------------------
     def posts(con) -> dict:

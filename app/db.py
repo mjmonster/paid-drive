@@ -653,6 +653,13 @@ ADDED_COLUMNS = (
     ("creators", "wechat_alone", "INTEGER NOT NULL DEFAULT 1"),
     # 动态: whose latest posts come first (app/social_top.py).
     ("social_settings", "top_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # The key an agent adds posts with (app/imports.py), as a hash, and when it was made. NULL = none.
+    ("social_settings", "import_key", "TEXT"),
+    ("social_settings", "import_key_at", "INTEGER"),
+    # The WeChat article a post without an uploader was made from, its account, and who said it may be used. NULL = made by the admin.
+    ("gallery_posts", "source", "TEXT"),
+    ("gallery_posts", "account", "TEXT"),
+    ("gallery_posts", "rights", "TEXT"),
     # The uploader's page it was bought on, also for a plan of all uploaders, and that page's A/B test, as in orders.
     ("subscriptions", "bought_on", "TEXT"),
     ("subscriptions", "ab_page", "TEXT"),
@@ -671,6 +678,7 @@ def add_missing_columns(con):
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_companion_visitors_user ON companion_visitors(user_id) WHERE user_id IS NOT NULL")
     con.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id) WHERE user_id IS NOT NULL")
     con.execute("CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id) WHERE user_id IS NOT NULL")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_gallery_posts_source ON gallery_posts(source) WHERE source IS NOT NULL")
     one_account_per_email(con)
 
 

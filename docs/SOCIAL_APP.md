@@ -26,6 +26,7 @@ The routes are in `app/social_web.py` and `app/social_admin.py`; the pages in `a
 - **Nickname:** 2 to 20 characters, 3 changes a day, never an uploader's name. Until one is chosen it is made up, such as 粉丝4821.
 - **Background:** an uploader sends her own; it is shown after the admin agreed. Until then, and without one, it is her page's cover.
 - **Posts without an uploader** are free: there is nobody to subscribe to.
+- **WeChat articles** become such posts through an agent: the skill `.agents/skills/wechat-import` (Claude Code finds it by the link in `.claude/skills`) collects, asks about permission, shows a preview and schedules. It uses the import key from 「新版」, which opens only `/api/import/*` (`app/imports.py`, `app/import_web.py`). An article is taken once; deleting its post frees it. Where a post came from is shown in the portal only. The lower 8% of a picture is cut off only for accounts that are the owner's or agreed to it.
 - **Paying:** plans are bought in the app. WeChat, and posts sold once, lead to her old page with the payment window open.
 
 - **Way back:** every page but 动态, 聊天 and 我的 has a back button. Her old page has one while the new app is open. The AI chat keeps its own close button.
