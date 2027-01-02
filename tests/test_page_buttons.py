@@ -174,6 +174,23 @@ class PurchaseButtonTests(TierHarness):
         self.assertEqual(tiers(r["card"]), ["wechat"])
         self.assertRegex(r["card"], r'class="pay-price"><i>¥</i><span[^>]*>12</span>')
 
+    def test_the_price_card_can_be_switched_off_while_the_other_buttons_still_sell(self):
+        content = self.admin_page()["content"]
+        content["offer"]["on"] = False
+        self.assertEqual(self.save(content, self.csrf).status_code, 200)
+        r = self.render()
+        self.assertEqual(r["card"], "")
+        self.assertEqual(tiers(r["hero"]), ["wechat"])
+        self.assertEqual(set(tiers(r["posts"])), {"content"})
+        self.assertEqual(self.order("content").status_code, 200)
+
+    def test_a_page_saved_before_the_switch_keeps_its_price_card(self):
+        content = self.admin_page()["content"]
+        content["offer"].pop("on", None)
+        self.assertEqual(self.save(content, self.csrf).status_code, 200)
+        self.assertIs(self.admin_page()["content"]["offer"]["on"], True)
+        self.assertEqual(tiers(self.render()["card"]), ["content"])
+
     def test_row_avatars_are_small_and_wait_until_they_scroll_into_view(self):
         media = self.client.post(ADMIN + "/api/uploads", params={"slug": "beta-collection"}, content=PNG, headers={"X-CSRF-Token": self.csrf, **ORIGIN}).json()["id"]
         page = self.client.get(ADMIN + "/api/page", params={"slug": "beta-collection"}).json()["content"]

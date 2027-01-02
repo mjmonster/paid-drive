@@ -513,6 +513,7 @@
       badge.icon = names[(names.indexOf(badge.icon) + 1) % names.length];
     }
     else if (action === 'toggle-highlights') state.content.profile.highlights_on = state.content.profile.highlights_on === false;
+    else if (action === 'toggle-offer') state.content.offer.on = state.content.offer.on === false;
     else if (action === 'remove-highlight') {
       (state.content.profile.highlights || []).splice(i, 1);
     }

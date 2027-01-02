@@ -263,6 +263,26 @@ class EditorScriptTests(CreatorHarness):
         self.assertEqual(result, {"before": "true", "after": "false", "editable": True, "visitor": False,
                                   "on": False, "titles": ["闲置出售", "语音聊天"]})
 
+    def test_the_price_card_can_be_switched_off_and_on_and_its_text_is_kept(self):
+        self.edit("alpha-collection", lambda c: c["offer"].update(button="马上解锁"))
+        result = self.open("""
+          const page = () => b.find('#app').innerHTML;
+          const toggle = () => b.click('edit', {edit: 'toggle-offer'});
+          const checked = () => page().match(/data-edit="toggle-offer"[^>]*aria-checked="(\\w+)"/)?.[1];
+          const offer = async () => { await b.fire(b.find('#saveBtn'), 'click'); return b.calls.findLast(c => c.key.startsWith('PUT')).body.content.offer; };
+          const seen = async () => { await b.click('view', {view: 'visitor'}); const shown = page().includes('马上解锁'); await b.click('view', {view: 'edit'}); return shown; };
+          const before = [checked(), await seen()];
+          await toggle();
+          const off = [checked(), await seen()], editable = page().includes('data-field="offer.button"');
+          await toggle();
+          const again = [checked(), await seen()];
+          await toggle();
+          const saved = await offer();   // the stub answers a save with the page as it was, so this comes last
+          return {before, off, editable, again, on: saved.on, button: saved.button};
+        """)
+        self.assertEqual(result, {"before": ["true", True], "off": ["false", False], "editable": True, "again": ["true", True],
+                                  "on": False, "button": "马上解锁"})
+
     def test_a_badges_icon_is_changed_by_clicking_it(self):
         result = self.badges("""
           const icon = () => page().match(/data-edit="swap-highlight-icon" data-i="1"[^>]*>(<svg.*?<\\/svg>)/)?.[1];

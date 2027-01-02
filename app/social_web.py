@@ -1,4 +1,5 @@
 """Public routes of the new app (动态 / 聊天 / 我的). Every one of them asks `opened` first (Guard)."""
+import asyncio
 import hmac
 from typing import Literal
 
@@ -146,7 +147,7 @@ def register(application, *, settings, db, catalog, videos, static, check_csrf, 
             if not collection or collection["id"] not in uploaders.pages_of(con, request.state.user):
                 raise HTTPException(403, "只能修改自己的主页。")
         limit("background:" + request.state.user, 10, 86400)
-        picture = pages.keep_picture(db, collection["id"], "private", await request.body())
+        picture = await asyncio.to_thread(pages.keep_picture, db, collection["id"], "private", await request.body())
         with db.transaction() as con:
             backgrounds.send(con, collection["id"], picture, request.state.user)
             audit(con, "background_sent", collection["id"])

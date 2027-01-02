@@ -18,6 +18,7 @@ import uuid
 
 from fastapi import HTTPException
 
+from . import image_storage
 from .access import audit, now
 
 SHORT, LINE, RICH = 40, 200, 3000
@@ -122,7 +123,7 @@ def seed(collection) -> dict:
         "peers": dict(PEERS_DEFAULT),
         "subscribe": dict(SUBSCRIBE_DEFAULT),
         "schedule": dict(SCHEDULE_DEFAULT),
-        "offer": {"eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
+        "offer": {"on": True, "eyebrow": "一次解锁", "title": f"一次付款，解锁全部 <em>{len(items)} 张</em>" if items else "一次付款，解锁全部内容",
                   "desc": "付款后可反复查看和下载。", "line": "", "price_note": "一次付清",
                   "tag": "可反复查看", "button": "解锁全部内容", "show_count": True,
                   "count_label": "人已解锁", "count_text": "", "dock_button": "解锁"},
@@ -339,7 +340,8 @@ def validate(content, collection, media_kinds, video_kinds=MappingProxyType({}))
         "peers": _peers(content.get("peers")),
         "subscribe": _subscribe(content.get("subscribe")),
         "schedule": _schedule(content.get("schedule")),
-        "offer": {"eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
+        "offer": {"on": offer.get("on") is not False,   # pages saved before the switch: on
+                  "eyebrow": _plain(offer.get("eyebrow"), SHORT, "价格卡小标签"), "title": _rich(offer.get("title"), LINE, "价格卡标题"),
                   "desc": _plain(offer.get("desc"), LINE, "价格卡说明"), "line": _plain(offer.get("line"), LINE, "价格卡补充"),
                   "price_note": _plain(offer.get("price_note"), SHORT, "价格备注"), "tag": _plain(offer.get("tag"), SHORT, "价格卡角标"),
                   "button": _plain(offer.get("button"), 20, "按钮文字") or "解锁", "show_count": offer.get("show_count") is not False,
@@ -475,12 +477,13 @@ def sniff_image(data: bytes):
 
 
 def keep_picture(db, collection_id, kind, data) -> str:
-    """Store an upload and answer its id. The one place uploads go through."""
+    """Store an upload and answer its id. The one place uploads go through. Packing takes a moment: call it in a thread."""
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "图片不能超过 5 MB。")
     mime = sniff_image(data)
     if not mime:
         raise HTTPException(415, "只支持 JPG、PNG、WebP 或 GIF 图片。")
+    data, mime = image_storage.compact(data, mime)
     media_id = uuid.uuid4().hex
     with db.transaction() as con:
         con.execute("INSERT INTO page_media(id,collection_id,kind,mime,data,created_at) VALUES(?,?,?,?,?,?)", (media_id, collection_id, kind, mime, data, now()))
@@ -491,7 +494,7 @@ def picture(con, media_id) -> tuple[bytes, str] | None:
     """A stored picture as browsers open it, and its type. The one place they are read, as `keep_picture` is for writing:
     who changes how they are kept changes these two."""
     row = con.execute("SELECT data,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
-    return (row["data"], row["mime"]) if row else None
+    return image_storage.restore(row["data"], row["mime"]) if row else None
 
 
 # ---- committed starting page (content/pages/<collection id>.json) ----------
