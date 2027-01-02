@@ -31,7 +31,7 @@ MOST_BYTES, MOST_UPLOAD = 30 * 1024 * 1024, 5 * 1024 * 1024
 # What the person said about an account's pictures, and how much of the lower edge goes (its mark stands there).
 RIGHTS = {"own": ("自己的公众号", 0.08), "agreed": ("对方同意使用并去掉标记", 0.08), "repost": ("对方只同意转载", 0), "none": ("没有授权", 0)}
 BEIJING, DAY = 8 * 3600, 86400
-FIRST, LAST, APART = 8 * 60, 23 * 60 + 30, 30    # minutes of the day in Beijing, and between two posts
+FIRST, LAST = 8 * 60, 23 * 60 + 30    # minutes of the day in Beijing
 LEAD = 15 * 60    # seconds to look at the preview before the first post could be due
 BROWSER = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9"}
 
@@ -298,18 +298,12 @@ class Site:
 
 
 # ---- from an article to what will be shown -----------------------------------------------------------
-def random_times(count, start, taken, hours, chance=random) -> list:
-    """``count`` random moments by day in Beijing within ``hours``, each half an hour from every other and from ``taken``."""
-    free = [at for at in range((start + LEAD) // 60 * 60 + 60, start + hours * 3600 + 1, 60) if FIRST <= (at + BEIJING) % DAY // 60 <= LAST
-            and all(abs(at - other) >= APART * 60 for other in taken)]
-    for _ in range(100):    # an unlucky first choice can leave too little room for the others
-        left, chosen = free, []
-        while left and len(chosen) < count:
-            chosen.append(chance.choice(left))
-            left = [at for at in left if abs(at - chosen[-1]) >= APART * 60]
-        if len(chosen) == count:
-            return chosen
-    raise Stop(f"{hours} 小时内排不下 {count} 篇（每天 8:00 到 23:30，每篇至少隔半小时）。请加上 --hours 48 或更长。")
+def random_times(count, start, hours, chance=random) -> list:
+    """``count`` random moments by day in Beijing within ``hours``."""
+    by_day = [at for at in range((start + LEAD) // 60 * 60 + 60, start + hours * 3600 + 1, 60) if FIRST <= (at + BEIJING) % DAY // 60 <= LAST]
+    if not by_day:
+        raise Stop(f"接下来 {hours} 小时都不在 8:00 到 23:30 之间。请加上 --hours 24 或更长。")
+    return [chance.choice(by_day) for _ in range(count)]
 
 
 def _encoded(image, kind) -> bytes:
@@ -384,10 +378,10 @@ def prepare(options, web, site):
     unknown = sorted({post["account"] for _, post in posts} - set(accounts))
     if unknown:
         raise Stop("还没有人确认能不能用这些公众号的图片：" + "、".join(f"「{name}」" for name in unknown) + "。请先问用户，再用 account 记下。")
-    planned = site.ask("GET", "/posts").json()["posts"] if site.ready else []
-    there, ready, skipped, notes = {post["source"] for post in planned}, [], [], []
+    there = {post["source"] for post in site.ask("GET", "/posts").json()["posts"]} if site.ready else set()
+    ready, skipped, notes = [], [], []
     if not site.ready:
-        notes.append("还没有设置网站和密钥，所以没有和网站上已排好的动态错开时间。")
+        notes.append("还没有设置网站和密钥，所以没有检查哪些文章已经导入过。")
     for folder, post in posts:
         why = "没有授权" if accounts[post["account"]] == "none" else "已经导入过" if post.get("post_id") or post["source"] in there or re.split(r"[?#]", post["source"])[0] in there else ""
         if why:
@@ -408,8 +402,7 @@ def prepare(options, web, site):
         ready.append((folder, post, rights))
     now = int(time.time())
     late = [post for _, post, _ in ready if not (post["publish_at"] or 0) > now + LEAD]
-    taken = [post["publish_at"] for post in planned] + [post["publish_at"] for _, post, _ in ready if post not in late]
-    for post, at in zip(late, random_times(len(late), now, taken, options.hours)):
+    for post, at in zip(late, random_times(len(late), now, options.hours)):
         post["publish_at"] = at
     for folder, post, _ in ready:
         _save(folder, post)
