@@ -30,6 +30,30 @@ class UploaderHarness(FeedHarness):
         return self.portal("PUT", f"/backgrounds/{creator_id}", {"ok": ok})
 
 
+class RenamedTests(UploaderHarness):
+    """Links that were shared before her address changed keep working, as /c/ links do."""
+    def setUp(self):
+        super().setUp()
+        self.ok(self.edit_address("taotao"))
+
+    def edit_address(self, slug):
+        return self.client.patch(ADMIN + "/api/creators/alpha", json={"slug": slug},
+                               headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url})
+
+    def test_her_page_opens_under_the_old_address_and_says_the_new_one(self):
+        self.assertEqual(self.uploader("alpha-collection")["slug"], "taotao")
+        self.assertEqual(self.uploader("taotao")["slug"], "taotao")
+
+    def test_a_shared_post_opens_too(self):
+        post = self.ok(self.other_client().get("/api/social/posts/alpha-collection/p-free"))
+        self.assertEqual((post["id"], post["creator"]["slug"]), ("p-free", "taotao"))
+
+    def test_an_old_address_of_someone_who_is_not_shown_stays_closed(self):
+        self.execute("UPDATE creators SET status='removed' WHERE id='alpha'")
+        for path in ("/api/social/uploaders/alpha-collection", "/api/social/posts/alpha-collection/p-free"):
+            self.assertEqual(self.other_client().get(path).status_code, 404)
+
+
 class ListTests(UploaderHarness):
     def test_subscribed_uploaders_come_first_and_the_rest_is_more(self):
         self.assertEqual(self.slugs(), {"subscribed": [], "more": ["alpha-collection", "beta-collection"]})

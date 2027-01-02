@@ -477,6 +477,13 @@ def keep_picture(db, collection_id, kind, data) -> str:
     return media_id
 
 
+def picture(con, media_id) -> tuple[bytes, str] | None:
+    """A stored picture as browsers open it, and its type. The one place they are read, as `keep_picture` is for writing:
+    who changes how they are kept changes these two."""
+    row = con.execute("SELECT data,mime FROM page_media WHERE id=?", (media_id,)).fetchone()
+    return (row["data"], row["mime"]) if row else None
+
+
 # ---- committed starting page (content/pages/<collection id>.json) ----------
 # Image slots hold {"file": "<collection id>/<name>.<ext>"} relative to content/pages/.
 # It is imported once, when the collection has no saved page; later admin edits
@@ -587,9 +594,9 @@ def export_seed(con, collection, content_root):
         media_id = _get(out, path)
         if not media_id:
             continue
-        row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
-        name = "-".join(map(str, path)) + _EXTENSIONS[row["mime"]]
-        (folder / name).write_bytes(row["data"])
+        data, mime = picture(con, media_id)
+        name = "-".join(map(str, path)) + _EXTENSIONS[mime]
+        (folder / name).write_bytes(data)
         _put(out, path, {"file": f"{cid}/{name}"})
     target = content_root / "pages" / f"{cid}.json"
     target.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", "utf-8")

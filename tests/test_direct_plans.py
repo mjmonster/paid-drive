@@ -2,7 +2,7 @@
 may buy such a plan, and how long fans wait."""
 import unittest
 
-from test_direct_chat import InboxHarness
+from test_direct_chat import ChatHarness, InboxHarness
 from test_page_admin import ADMIN
 
 
@@ -202,6 +202,19 @@ class WaitingTests(PlanHarness):
     def test_how_many_have_the_chat_now(self):
         self.ok(self.subscribe(self.fan("buyer"), self.sold))
         self.assertEqual((self.figures()["subscribers"], self.figures("beta")["subscribers"]), (4, 3))
+
+
+class RenewingForAllTests(ChatHarness):
+    def test_a_chat_plan_for_all_can_be_renewed_whoever_takes_no_part(self):
+        self.begin_test()
+        plan, fan = self.chat_plan(), self.joined(plan=False)
+        self.give("小糖", plan)
+        offers = lambda: [p["id"] for p in self.ok(fan.web.get("/api/subscriptions"))["plans"]]
+        self.assertEqual(offers(), [plan])
+        self.ok(self.desk("PUT", "/uploaders/alpha", {"on": False}))     # the first uploader
+        self.assertEqual(offers(), [plan])
+        self.ok(self.desk("PUT", "/uploaders/beta", {"on": False}))      # nobody is left to chat with
+        self.assertEqual(offers(), [])
 
 
 if __name__ == "__main__":

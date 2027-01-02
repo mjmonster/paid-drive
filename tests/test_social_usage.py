@@ -109,3 +109,41 @@ class OutsideStatisticsTests(unittest.TestCase):
         found = re.findall(r'<script charset.*?</script>\n<script>.*?</script>', old)
         self.assertEqual(len(found), 1)
         self.assertIn(found[0], new)
+
+
+@unittest.skipUnless(NODE, "Node is needed to run the browser scripts")
+class WayBackTests(unittest.TestCase):
+    """The page's own back button beside the phone's, over a history that works like a browser's."""
+    def walk(self, script, path="/chat", state=None):
+        return run("""
+          const stack = [{path: '/elsewhere', state: null}, {path: data.path, state: data.state}]; let at = 1;
+          const show = () => { location.pathname = stack[at].path; history.state = stack[at].state; };
+          Object.assign(history, {
+            pushState(state, _, path) { stack.splice(at + 1, 99, {path, state}); at += 1; show(); },
+            replaceState(state, _, path) { stack[at] = {path, state}; show(); },
+            back() { move(-1); }});
+          const move = by => { at = Math.max(0, Math.min(stack.length - 1, at + by)); show(); if (at) for (const fn of listeners.popstate) fn({state: history.state}); };
+          globalThis.innerWidth = 390; globalThis.IntersectionObserver = class { observe() {} };
+          b.find('#tabs').children = []; b.find('#sTrack').parentElement = {clientWidth: 366}; location.host = 'shop.example'; document.referrer = ''; show();
+          b.serve({'GET /api/social': {csrf_token: 'c', words: data.words, demo: true}, 'GET /api/social/posts': {posts: [], next: null}, 'GET /api/social/uploaders': {subscribed: [], more: []},
+            'GET /api/social/uploaders/peach': data.her, 'GET /api/social/me': {user: null, subscriptions: [], pages: []}, 'POST /api/social/seen': {}, 'POST /api/social/stay': {}});
+          await b.load(...['render', 'subscribe', 'visits', 'social_view', 'social'].map(name => `${data.dir}/${name}.js`));
+          const tap = async path => { const link = {href: 'http://t' + path}; await b.fire(document, 'click', {target: {closest: s => s === 'a[data-go]' ? link : null, id: ''}}); };
+          const phone = async by => { move(by); await b.settle(); }, back = () => b.click('do', {do: 'back'});
+          """ + script + " return location.pathname;", path=path, state=state, words=WORDS, her=HER_PAGE, dir=str(STATIC))
+
+    def test_it_goes_back_to_the_page_before(self):
+        self.assertEqual(self.walk("await tap('/me'); await tap('/u/peach'); await back();"), "/me")
+
+    def test_who_came_by_a_link_gets_the_list(self):
+        self.assertEqual(self.walk("await back();", path="/u/peach"), "/chat")
+
+    def test_after_the_phones_own_back_button_it_does_not_leave_the_site(self):
+        self.assertEqual(self.walk("await tap('/me'); await phone(-1); await back();", path="/u/peach"), "/chat")
+
+    def test_after_going_forward_again_it_knows_the_way(self):
+        self.assertEqual(self.walk("await tap('/me'); await tap('/u/peach'); await phone(-1); await phone(1); await back();"), "/me")
+
+    def test_it_still_knows_after_the_page_was_loaded_anew(self):
+        self.assertEqual(self.walk("await tap('/u/peach'); await phone(-1); await phone(1); await back();", path="/chat"), "/chat")
+        self.assertEqual(self.walk("await back();", path="/u/peach", state={"inside": 1}), "/elsewhere")   # the page before, whatever it is here
