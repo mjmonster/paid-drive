@@ -20,6 +20,7 @@ The routes are in `app/social_web.py` and `app/social_admin.py`; the pages in `a
 ## Rules
 
 - **Switch:** off, preview (only who opened the preview link), on. Each preview has a new link.
+- **Chat of one uploader:** 「关闭聊天」 in 「UP主」 leaves her page as it is and takes away her AI chat and her chat with a person: the buttons, the inbox, and on her page the plans that include a chat (`creators.chat_on`). The switches in 「AI 分身」 and 「真人聊天」 stay as they were and count again once it is on. A new way into a chat must ask `open_to_fans` or `direct_access`, which ask this switch.
 - **Registration:** while it is closed, the portal warns beside the switch: visitors could then neither register nor subscribe.
 - **Former addresses:** links with an uploader's old address keep working, as on `/c/` (`creators.at`).
 - **Who sees what** is decided where it always was (`unlocked`, `page.for_viewer`). A locked picture is a number, nothing else. Posts without a picture to see are left out.

@@ -43,7 +43,7 @@ window.PDDirect = (() => {
   const wait = seconds => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} 分钟` : seconds < 86400 ? `${Math.round(seconds / 360) / 10} 小时` : `${Math.round(seconds / 8640) / 10} 天`;
   function uploaders() {
     el('dsUploaders').innerHTML = `<h2 class="stats-title">哪些UP主可以聊</h2><table class="stats-table"><thead><tr>${['UP主', '能聊的订阅', '在等回复', '通常多久回复', '近 30 天在聊', ''].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${s.data.uploaders.map(u =>
-      `<tr><th scope="row">${esc(u.name)} <span class="cr-status${u.on ? ' active' : ''}">${u.on ? '已打开' : '未打开'}</span>${u.answering ? '' : '<br><small>没有人回复：先在「用户」里邀请UP主账号</small>'}${u.on && !u.plans ? '<br><small class="us-warn">没有上架包含「真人聊天」的套餐</small>' : ''}</th>
+      `<tr><th scope="row">${esc(u.name)} <span class="cr-status${u.on ? ' active' : ''}">${u.on ? '已打开' : '未打开'}</span>${u.chat_on ? '' : '<br><small>她的聊天已在「UP主」里整个关闭，这里的设置暂时不起作用</small>'}${u.answering ? '' : '<br><small>没有人回复：先在「用户」里邀请UP主账号</small>'}${u.on && !u.plans ? '<br><small class="us-warn">没有上架包含「真人聊天」的套餐</small>' : ''}</th>
       <td>${u.subscribers}</td><td>${u.waiting}${u.long ? `<br><small class="us-warn">${u.long} 人超过一天</small>` : ''}</td><td>${u.usual_wait == null ? '—' : wait(u.usual_wait)}</td><td>${u.talking}</td><td class="cr-tools">${u.on ? tool('leave', '关闭', u.id, 'danger') : tool('join', '打开', u.id, 'go')}</td></tr>`).join('')}</tbody></table>
       <p class="stats-note">只有打开的UP主，才会卖和显示「真人聊天」。关闭后，以前的消息还能看，但粉丝不能再发，已经付的钱由客服处理。最后一个UP主账号被取消关联时，会自动当作关闭。通常多久回复，是从粉丝第一条没回复的消息算起，取中间值。</p>`;
   }

@@ -43,7 +43,7 @@ def register(application, *, base, settings, db, current_admin):
         names, plans = {c["id"]: c["name"] for c in creators.names(con)}, subscriptions.plans(con)
         return {"stage": chat.stage(con), "phones_open": phones.stage(con) == "on", "testers": chat.testers(con), "limits": chat.limits(con).model_dump(),
                 "terms": {"id": terms.fingerprint(terms.load(con)), **terms.load(con).model_dump()}, "fields": terms.FIELDS,
-                "uploaders": [{"id": c["id"], "name": c["name"], "on": chat.uploader_on(con, c["id"]), "answering": chat.answering(con, c["id"]), **messages.figures(con, c["id"]),
+                "uploaders": [{"id": c["id"], "name": c["name"], "on": chat.set_on(con, c["id"]), "chat_on": creators.chat_on(con, c["id"]), "answering": chat.answering(con, c["id"]), **messages.figures(con, c["id"]),
                                "subscribers": subscriptions.holders(con, settings.app_mode, subscriptions.PERSON, c["id"]),
                                "plans": sum(subscriptions.PERSON in p["features"] and p["on_sale"] and p["creator_id"] in (None, c["id"]) for p in plans)}
                               for c in creators.names(con) if creators.status(con, c["id"]) != "removed"],

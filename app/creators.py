@@ -46,7 +46,7 @@ def missing(content) -> list:
 
 # ---- reads ---------------------------------------------------------------
 
-_LISTING = ("SELECT c.id,c.slug,c.status,v.manifest_json,"
+_LISTING = ("SELECT c.id,c.slug,c.status,c.chat_on,v.manifest_json,"
             "json_extract(p.content_json,'$.profile.name') page_name,"
             "json_extract(p.content_json,'$.profile.avatar') avatar "
             "FROM creators c JOIN collection_versions v ON v.collection_id=c.id AND v.version=c.version "
@@ -87,13 +87,20 @@ def listing(con, mode) -> list:
         manifest = json.loads(r["manifest_json"])
         content = pages.load(con, manifest)
         result.append({"id": r["id"], "slug": r["slug"], "status": r["status"], "title": manifest["title"], "name": _name(r), "avatar": r["avatar"],
-                       "price_cents": content["price_cents"], "missing": missing(content), "public": visible(r["status"], mode)})
+                       "price_cents": content["price_cents"], "missing": missing(content), "public": visible(r["status"], mode), "chat_on": bool(r["chat_on"])})
     return result
 
 
 def status(con, creator_id) -> str | None:
     found = con.execute("SELECT status FROM creators WHERE id=?", (creator_id,)).fetchone()
     return found["status"] if found else None
+
+
+def chat_on(con, creator_id) -> bool:
+    """Whether she has chat at all. The AI chat and the chat with a person each have a switch of their own below this one,
+    and ask here first; every button, plan and list that leads to a chat asks them."""
+    found = con.execute("SELECT chat_on FROM creators WHERE id=?", (creator_id,)).fetchone()
+    return bool(found and found["chat_on"])
 
 
 # ---- changes (ValueError carries the message for the admin) ----------------
@@ -143,6 +150,11 @@ def change_status(con, collection, status):
         if gaps:
             raise ValueError("启用前请先填好：" + "、".join(gaps) + "。")
     con.execute("UPDATE creators SET status=? WHERE id=?", (status, collection["id"]))
+
+
+def switch_chat(con, creator_id, on):
+    """Changes nothing else: what she had set up, and what was said and paid, is there again when it is switched on."""
+    con.execute("UPDATE creators SET chat_on=? WHERE id=?", (on, creator_id))
 
 
 def reorder(con, ids) -> bool:

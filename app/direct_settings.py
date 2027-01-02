@@ -7,6 +7,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import creators
 from .access import now
 
 STAGES = ("off", "test", "on")
@@ -67,6 +68,11 @@ def answering(con, creator_id) -> int:
 
 
 def uploader_on(con, creator_id) -> bool:
+    """Whether fans can chat with her: her own setting here, under her switch for all chat."""
+    return creators.chat_on(con, creator_id) and set_on(con, creator_id)
+
+
+def set_on(con, creator_id) -> bool:
     """Switched on, and someone is there to answer: when the last one is removed she is closed by itself."""
     row = con.execute("SELECT is_on FROM direct_uploaders WHERE creator_id=?", (creator_id,)).fetchone()
     return bool(row and row["is_on"]) and answering(con, creator_id) > 0

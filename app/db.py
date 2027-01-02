@@ -729,6 +729,8 @@ ADDED_COLUMNS = (
     # Her page sells by subscription (app/subscriptions.py `subscribing`), and WeChat by itself.
     ("creators", "subscribing", "INTEGER NOT NULL DEFAULT 0"),
     ("creators", "wechat_alone", "INTEGER NOT NULL DEFAULT 1"),
+    # Whether she has any chat, with her AI or with a person (app/creators.py `chat_on`). Above the switches of both.
+    ("creators", "chat_on", "INTEGER NOT NULL DEFAULT 1"),
     # 动态: whose latest posts come first (app/social_top.py).
     ("social_settings", "top_json", "TEXT NOT NULL DEFAULT '{}'"),
     # The key an agent adds posts with (app/imports.py), as a hash, and when it was made. NULL = none.
