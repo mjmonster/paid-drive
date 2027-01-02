@@ -159,6 +159,8 @@ class Feed:
         creator = None if slug == NOBODY else creators.at(con, self.mode, slug)
         if not creator and slug != NOBODY:
             return None
+        if not creator and not any(post["id"] == post_id for post in gallery.out(con)):    # given to an uploader since the link was shared
+            creator = next((c for c in creators.public(con, self.mode) if any(post["id"] == post_id for post in self._hers(con, c, sid).view.posts)), None)
         her = creator and self._hers(con, creator, sid)
         found = next((post for post in (her.view.posts if her else gallery.out(con)) if post["id"] == post_id), None)
         return next(iter(self._written(con, [(her, found)])), None) if found else None

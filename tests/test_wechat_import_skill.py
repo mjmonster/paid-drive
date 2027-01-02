@@ -13,8 +13,10 @@ from unittest.mock import patch
 import httpx
 from PIL import Image
 
+from app import page as pages
 from app.access import now
-from test_wechat_import_site import LINK, ImportHarness
+from app.db import Database
+from test_wechat_import_site import HER, LINK, ImportHarness
 
 SCRIPT = Path(__file__).parents[1] / ".agents/skills/wechat-import/scripts/wechat_import.py"
 if not SCRIPT.parents[3].is_dir():
@@ -164,7 +166,7 @@ class PublishTests(SkillHarness):
 
     def prepare(self, *folders):
         """The code of what was shown."""
-        return json.loads(self.ok_tool("prepare", *folders))["code"]
+        return json.loads(self.ok_tool("prepare", *folders, "--uploader", HER))["code"]
 
     def shown(self, folder):
         return [Image.open(path) for path in sorted((folder / "成品").iterdir())]
@@ -223,11 +225,14 @@ class PublishTests(SkillHarness):
         folder = self.collect()
         code = self.prepare(folder)
         self.ok_tool("publish", folder, "--code", code)
-        listed = self.ok(self.portal("GET", "/gallery"))["posts"][0]
-        self.assertEqual((listed["source"], listed["account"], listed["rights"], listed["publish_at"]), (LINK, "山间摄影", "own", self.post(folder)["publish_at"]))
-        self.assertEqual(self.nobodys(), [])
-        self.days = 2
-        post, = self.nobodys()
+        listed, = self.ok(self.portal("GET"))["imported"]
+        at = self.post(folder)["publish_at"]
+        self.assertEqual((listed["source"], listed["account"], listed["rights"], listed["publish_at"]), (LINK, "山间摄影", "own", at))
+        words = "海边的下午\n\n风很大。"
+        self.assertNotIn(words, [post["text"] for post in self.feed()["posts"]])
+        with patch("app.page.now", return_value=at):
+            pages.publish_due(Database(self.settings.database_path))
+        post = next(post for post in self.feed()["posts"] if post["text"] == words)
         self.assertEqual((post["text"], [(p["width"], p["height"]) for p in post["pictures"]]), ("海边的下午\n\n风很大。", [(900, 1104)] * 2))
 
     def test_nothing_is_published_that_was_not_shown(self):
@@ -240,15 +245,15 @@ class PublishTests(SkillHarness):
         (folder / "post.json").write_text(json.dumps(post), "utf-8")
         next((folder / "成品").iterdir()).write_bytes(self.pictures["a"])
         self.assertEqual(self.run_tool("publish", folder, "--code", code)[0], 1)
-        self.assertEqual(self.ok(self.portal("GET", "/gallery"))["posts"], [])
+        self.assertEqual(self.ok(self.portal("GET"))["imported"], [])
 
     def test_publishing_again_adds_nothing_twice(self):
         folder = self.collect()
         code = self.prepare(folder)
         self.ok_tool("publish", folder, "--code", code)
         self.ok_tool("publish", folder, "--code", code)
-        self.assertEqual(len(self.ok(self.portal("GET", "/gallery"))["posts"]), 1)
-        self.assertIn("已经导入过", self.ok_tool("prepare", self.collect()))
+        self.assertEqual(len(self.ok(self.portal("GET"))["imported"]), 1)
+        self.assertIn("已经导入过", self.ok_tool("prepare", self.collect(), "--uploader", HER))
 
     def test_a_wrong_key_is_said_and_never_shown(self):
         folder = self.collect()
@@ -265,11 +270,17 @@ class PublishTests(SkillHarness):
             self.assertEqual(self.run_tool("prepare", folder)[0], 1)
 
     # ---- for one uploader ------------------------------------------------------------
-    def test_without_naming_anyone_the_post_has_no_uploader(self):
+    def test_without_naming_anyone_it_stops_and_says_who_there_is(self):
+        code, said = self.run_tool("prepare", self.collect())
+        self.assertEqual((code, "--uploader" in said, HER in said), (1, True, True))
+
+    def test_what_was_prepared_before_an_uploader_was_needed_is_not_published(self):
         folder = self.collect()
-        said = json.loads(self.ok_tool("prepare", folder))
-        self.assertIsNone(said["uploader"])
-        self.assertIn("没有UP主", (folder.parent / "预览.html").read_text("utf-8"))
+        self.prepare(folder)
+        post = {**self.post(folder), "uploader": None}
+        (folder / "post.json").write_text(json.dumps(post), "utf-8")
+        code, said = self.run_tool("publish", folder, "--code", tool._code([(folder, post, tool.DEFAULT_RIGHTS)]))
+        self.assertEqual((code, "--uploader" in said), (1, True))
 
     def test_an_uploader_is_named_by_name_or_address_and_gets_the_post(self):
         slug, name = "alpha-collection", "小桃"
@@ -284,7 +295,7 @@ class PublishTests(SkillHarness):
                 self.assertEqual(at % 1800, 0)    # her posts come out on the full and half hour
                 self.ok_tool("publish", folder, "--code", said["code"])
                 self.assertIn(("海边的下午<br><br>风很大。", at, 2), [(post["text"], post["publish_at"], len(post["items"])) for post in self.hers()])
-        self.assertEqual(self.ok(self.portal("GET", "/gallery"))["posts"], [])
+        self.assertEqual(self.nobodys(), [])
         self.assertIn("已经导入过", self.ok_tool("prepare", self.collect(), "--uploader", slug))
 
     def test_someone_unknown_is_said_with_who_there_is(self):
@@ -312,11 +323,12 @@ class PublishTests(SkillHarness):
         (folder / "post.json").write_text(json.dumps(post), "utf-8")
         self.assertEqual(self.run_tool("publish", folder, "--code", code)[0], 1)
 
-    def test_preparing_again_can_change_or_drop_the_uploader(self):
+    def test_preparing_again_can_change_the_uploader(self):
         folder = self.collect()
-        self.ok_tool("prepare", folder, "--uploader", "alpha-collection")
-        self.ok_tool("publish", folder, "--code", self.prepare(folder))
-        self.assertEqual(len(self.ok(self.portal("GET", "/gallery"))["posts"]), 1)
+        self.prepare(folder)
+        code = json.loads(self.ok_tool("prepare", folder, "--uploader", "beta-collection"))["code"]
+        self.ok_tool("publish", folder, "--code", code)
+        self.assertEqual([post["creator_id"] for post in self.ok(self.portal("GET"))["imported"]], ["beta"])
 
     def test_the_uploaders_can_be_listed(self):
         self.assertIn("alpha-collection", self.ok_tool("uploaders"))

@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, direct_admin, earnings, experiments, orders, page as pages, social_admin, social_stats, sources, stats, subscriptions, subscriptions_admin, user_stats, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, direct_admin, earnings, experiments, orders, page as pages, social_admin, social_stats, social_words, sources, stats, subscriptions, subscriptions_admin, user_stats, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -246,11 +246,12 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             count = pages.payer_count(con, collection["id"], settings.app_mode)
             peers = creators.row(con, settings.app_mode, collection["id"])
             offered = subscriptions.offered(con, settings.app_mode, None, collection["id"])
+            words = social_words.load(con, social_words.PORTAL_TEXTS)
         items = [{"id": item["id"], "title": item["title"], "width": item["width"], "height": item["height"],
                   "is_preview": index < collection["preview_count"],
                   "url": f"{base}/api/items/{collection['id']}/{collection['version']}/{item['id']}"}
                  for index, item in enumerate(collection["items"])]
-        return {"content": content, "payer_count": count, "mode": settings.app_mode, "peers": peers, "subscribe": {"on": offered["on"], "plans": offered["plans"]},
+        return {"content": content, "words": {name: words[name] for name in ("hide_button", "show_button", "hidden_badge", "hide_save")}, "payer_count": count, "mode": settings.app_mode, "peers": peers, "subscribe": {"on": offered["on"], "plans": offered["plans"]},
                 "collection": {"id": collection["id"], "slug": collection["slug"], "version": collection["version"],
                                "status": collection["status"], "public": creators.visible(collection["status"], settings.app_mode),
                                "title": collection["title"], "currency": collection["currency"],
@@ -409,7 +410,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
 
     accounts_admin.register(application, base=base, settings=settings, db=db, catalog=catalog, current_admin=current_admin, phones=phones)
     direct_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
-    social_admin.register(application, base=base, mode=settings.app_mode, db=db, current_admin=current_admin, limit=limit)
+    social_admin.register(application, base=base, mode=settings.app_mode, db=db, catalog=catalog, current_admin=current_admin, limit=limit)
     subscriptions_admin.register(application, base=base, settings=settings, db=db, current_admin=current_admin)
     companion_admin.register(application, base=base, site=chat_site, current_admin=current_admin, page_editor=page_editor, collection_for=collection_for, app_url=settings.app_url)
 

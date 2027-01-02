@@ -199,7 +199,7 @@
     draw('post', V.viewer(s.post));
     if (!$('post').open) $('post').showModal();
     rest();
-    arrived('post', {slug, post: id});
+    arrived('post', {slug: s.post.creator?.slug || '-', post: id});     // an old link may name no uploader, or her former address
     const words = $('sWords');
     if (words) $('sMore').hidden = words.scrollHeight <= words.clientHeight + 1;
     return undefined;

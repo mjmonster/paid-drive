@@ -740,6 +740,8 @@ ADDED_COLUMNS = (
     ("gallery_posts", "source", "TEXT"),
     ("gallery_posts", "account", "TEXT"),
     ("gallery_posts", "rights", "TEXT"),
+    # Only the admin sees it until it is shown again. For posts of an uploader it is kept in her page.
+    ("gallery_posts", "hidden", "INTEGER NOT NULL DEFAULT 0"),
     # The uploader's page it was bought on, also for a plan of all uploaders, and that page's A/B test, as in orders.
     ("subscriptions", "bought_on", "TEXT"),
     ("subscriptions", "ab_page", "TEXT"),

@@ -328,19 +328,19 @@ def _words(post, rights) -> str:
 
 
 def _length(post, rights) -> int:
-    """As the site counts: on an uploader's page each line break and sign of markup takes more room."""
-    words = _words(post, rights)
-    return len(html.escape(words, quote=False).replace("\n", "<br>") if post.get("uploader") else words)
+    """As the site counts: each line break and sign of markup takes more room."""
+    return len(html.escape(_words(post, rights), quote=False).replace("\n", "<br>"))
 
 
-def _uploader(site, named) -> dict | None:
-    """Who the posts are for: by her name or her address, None when nobody was named."""
-    if not named:
-        return None
+def _uploader(site, named) -> dict:
+    """Who the posts are for, by her name or her address. Nobody is never guessed."""
     there = site.ask("GET", "/uploaders").json()["uploaders"]
+    who = "。现在有：" + "、".join(f"{her['name']}（{her['slug']}）" for her in there)
+    if not named:
+        raise Stop("每条动态都要属于一位UP主，请用 --uploader 指定" + who)
     found = [her for her in there if her["slug"] == named] or [her for her in there if her["name"] == named]
     if len(found) != 1:
-        raise Stop((f"有 {len(found)} 位UP主叫「{named}」，请用主页链接里的名字" if found else f"没有找到UP主「{named}」") + "。现在有：" + "、".join(f"{her['name']}（{her['slug']}）" for her in there))
+        raise Stop((f"有 {len(found)} 位UP主叫「{named}」，请用主页链接里的名字" if found else f"没有找到UP主「{named}」") + who)
     return found[0]
 
 
@@ -374,7 +374,7 @@ def _preview(ready) -> str:
         out = [picture for picture in post["pictures"] if not picture["use"]]
         show = lambda path: f'<img src="{html.escape(folder.name)}/{path}" alt="">'
         cut = RIGHTS[rights][1]
-        return f"""<article><h2>{_clock(post['publish_at'])} · {html.escape(post['account'])}</h2><p class="n">{html.escape("UP主：" + post["uploader"]["name"]) if post.get("uploader") else "没有UP主"} · {RIGHTS[rights][0]}{f'，已裁掉底部 {cut:.0%}' if cut else ''}</p>
+        return f"""<article><h2>{_clock(post['publish_at'])} · {html.escape(post['account'])}</h2><p class="n">{html.escape("UP主：" + post["uploader"]["name"])} · {RIGHTS[rights][0]}{f'，已裁掉底部 {cut:.0%}' if cut else ''}</p>
           <pre>{html.escape(_words(post, rights))}</pre><div>{''.join(show('成品/' + path.name) for path in _pictures(folder))}</div>
           {f"<details open><summary>没有放进去的图片</summary><div class='s'>{''.join('<figure>' + show('原图/' + p['file']) + f'<figcaption>{html.escape(p["file"] + " " + p["why"])}</figcaption></figure>' for p in out)}</div></details>" if out else ''}
           {f"<details open><summary>删掉的文字</summary><pre>{html.escape(chr(10).join(post['removed']))}</pre></details>" if post['removed'] else ''}
@@ -388,10 +388,8 @@ def prepare(options, web, site):
     site = Site(site)
     her = _uploader(site, options.uploader)
     posts = [(folder, _load(folder)) for folder in options.folders]
-    there = {post["source"] for post in site.ask("GET", "/posts").json()["posts"]} if site.ready else set()
+    there = {post["source"] for post in site.ask("GET", "/posts").json()["posts"]}
     ready, skipped, notes = [], [], []
-    if not site.ready:
-        notes.append("还没有设置网站和密钥，所以没有检查哪些文章已经导入过。")
     for folder, post in posts:
         why = "已经导入过" if post.get("post_id") or post["source"] in there or re.split(r"[?#]", post["source"])[0] in there else ""
         if why:
@@ -399,7 +397,7 @@ def prepare(options, web, site):
             notes.append(f"{folder.name}：{why}，跳过。")
             continue
         rights = DEFAULT_RIGHTS
-        post["uploader"] = her and {"slug": her["slug"], "name": her["name"]}
+        post["uploader"] = {"slug": her["slug"], "name": her["name"]}
         used = [picture for picture in post["pictures"] if picture["use"]]
         if not 0 < len(used) <= MOST_PICTURES:
             raise Stop(f"{folder.name}：要留 1 到 {MOST_PICTURES} 张图片，现在是 {len(used)} 张。请改 post.json 里的 use。")
@@ -411,9 +409,9 @@ def prepare(options, web, site):
             data = _finished((folder / "原图" / picture["file"]).read_bytes(), RIGHTS[rights][1] if picture["crop"] else 0)
             (folder / "成品" / picture["file"]).write_bytes(data)
         ready.append((folder, post, rights))
-    if her and len(ready) > her["room"]:
+    if len(ready) > her["room"]:
         raise Stop(f"「{her['name']}」的主页最多 50 条动态，现在只放得下 {her['room']} 条。请先在后台删除旧的，或少导入几篇。")
-    now, step = int(time.time()), HALF_HOUR if her else 60
+    now, step = int(time.time()), HALF_HOUR
     late = [post for _, post, _ in ready if not (post["publish_at"] or 0) > now + LEAD or post["publish_at"] % step]
     for post, at in zip(late, random_times(len(late), now, options.hours, step=step)):
         post["publish_at"] = at
@@ -422,7 +420,7 @@ def prepare(options, web, site):
     ready.sort(key=lambda one: one[1]["publish_at"])
     for place in {folder.parent for folder, _, _ in ready}:
         (place / "预览.html").write_text(_preview([one for one in ready if one[0].parent == place]), "utf-8")
-    print(json.dumps({"code": _code(ready) if ready else None, "uploader": her and her["name"], "preview": sorted({str(folder.parent / "预览.html") for folder, _, _ in ready}),
+    print(json.dumps({"code": _code(ready) if ready else None, "uploader": her["name"], "preview": sorted({str(folder.parent / "预览.html") for folder, _, _ in ready}),
                       "posts": [{"folder": str(folder), "title": post["title"], "account": post["account"], "time": _clock(post["publish_at"]), "pictures": len(_pictures(folder))} for folder, post, _ in ready],
                       "skipped": skipped, "notes": notes}, ensure_ascii=False, indent=2))
 
@@ -435,10 +433,12 @@ def publish(options, web, site):
         raise Stop("确认码不对：内容和用户看过的预览不一样。请重新 prepare，让用户再看一次。")
     if late := [folder.name for folder, post, _ in ready if not post.get("post_id") and post["publish_at"] <= time.time()]:
         raise Stop("发布时间已经过了，请重新 prepare：" + "、".join(late))
+    if nobodys := [folder.name for folder, post, _ in ready if not post.get("uploader")]:
+        raise Stop("还没有指定UP主，请用 --uploader 重新 prepare：" + "、".join(nobodys))
     done = []
     for folder, post, rights in ready:
         if not post.get("post_id"):
-            sent, hers = post.setdefault("uploaded", {}), {"uploader": post["uploader"]["slug"]} if post.get("uploader") else {}
+            sent, hers = post.setdefault("uploaded", {}), {"uploader": post["uploader"]["slug"]}
             pictures = []
             for path in _pictures(folder):
                 digest = ":".join([*hers.values(), hashlib.sha256(data := path.read_bytes()).hexdigest()])    # a picture belongs to one page
@@ -450,7 +450,7 @@ def publish(options, web, site):
                                                       "pictures": list(dict.fromkeys(pictures)), "publish_at": post["publish_at"], **hers})
             post["post_id"] = "已经在网站上" if answer.status_code == 409 else answer.json()["id"]
             _save(folder, post)
-        done.append({"title": post["title"], "uploader": (post.get("uploader") or {}).get("name"), "time": _clock(post["publish_at"]), "id": post["post_id"]})
+        done.append({"title": post["title"], "uploader": post["uploader"]["name"], "time": _clock(post["publish_at"]), "id": post["post_id"]})
     print(json.dumps({"published": done}, ensure_ascii=False, indent=2))
 
 
@@ -467,7 +467,7 @@ def main(argv=None, *, web=None, site=None) -> int:
     step = steps.add_parser("prepare", help="裁剪、排时间、出预览")
     step.add_argument("folders", nargs="+", type=Path)
     step.add_argument("--hours", type=int, default=24, choices=range(1, 30 * 24 + 1), metavar="小时")
-    step.add_argument("--uploader", metavar="UP主", help="放进这位UP主的主页：名字，或主页链接 /c/ 后面的部分。不写就是没有UP主")
+    step.add_argument("--uploader", metavar="UP主", help="放进这位UP主的主页：名字，或主页链接 /c/ 后面的部分。必须指定")
     step.set_defaults(run=prepare)
     step = steps.add_parser("publish", help="把用户看过的预览定时发布")
     step.add_argument("folders", nargs="+", type=Path)

@@ -423,6 +423,7 @@ p.cp-ready{max-width:none;font-size:14px}
 .us .cr-status{white-space:nowrap}
 
 /* posts with a publishing time */
+.post.is-hidden>:not(.post-tools,.schedule-mark),.so-item.is-hidden>img,.so-item.is-hidden b{opacity:.45}
 .schedule-mark{margin:0 0 8px}
 .schedule-message{color:#c0392b;min-height:20px;margin-top:8px!important}
 .schedule-queue{margin-bottom:14px;padding:12px 14px;border-radius:12px;background:#fff4ed;font-size:12.5px}
@@ -434,6 +435,7 @@ p.cp-ready{max-width:none;font-size:14px}
 
 /* 「新版」 tab */
 .so-item{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}.so-item>img{width:84px;height:84px;object-fit:cover;border-radius:12px;flex:none}.so-item>img.so-wide{width:200px;height:120px}
+.so-to{height:30px;max-width:180px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12px}
 .so-item b{display:block;font-size:14px;overflow-wrap:anywhere}
 .so-pictures{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.so-pictures>span{display:flex;flex-direction:column;gap:4px;align-items:center;font-size:12px}.so-pictures img{width:96px;height:120px;object-fit:cover;border-radius:10px}
 .so-add{width:96px;height:120px;border:1.5px dashed #aab0b8;border-radius:10px;display:grid;place-items:center;font-size:13px;cursor:pointer}

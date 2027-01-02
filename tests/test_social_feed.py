@@ -1,4 +1,6 @@
 """动态: every uploader's posts together, newest first, and only those with a picture the visitor may see."""
+import json
+import uuid
 import io
 
 from PIL import Image
@@ -32,6 +34,17 @@ class FeedHarness(SocialHarness):
         answer = self.client.post(ADMIN + "/api/uploads", params={"slug": slug, "kind": kind}, content=data or photo(),
                                   headers={"X-CSRF-Token": self.csrf, "Content-Type": "image/png", "Origin": self.settings.app_url})
         return self.ok(answer)["id"]
+
+    def loose(self, data=None):
+        """A picture uploaded in 「新版」, before it is anyone's."""
+        return self.ok(self.client.post(ADMIN + "/api/social/pictures", content=data or photo(), headers={"X-CSRF-Token": self.csrf, "Content-Type": "image/png", "Origin": self.settings.app_url}))["id"]
+
+    def leftover(self, *pictures, text="街景", publish_at=None, source=None, account=None, rights=None) -> str:
+        """A post without an uploader, as they were made before every post had to belong to one."""
+        post_id = uuid.uuid4().hex[:16]
+        self.execute("INSERT INTO gallery_posts(id,text,pictures_json,publish_at,source,account,rights) VALUES(?,?,?,?,?,?,?)",
+                     (post_id, text, json.dumps(list(pictures) or [self.loose()]), publish_at or now(), source, account, rights))
+        return post_id
 
     def feed(self, web=None, **params):
         return self.ok((web or self.other_client()).get("/api/social/posts", params=params))

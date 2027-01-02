@@ -115,7 +115,7 @@ class WordTests(SocialHarness):
         listed = {field["name"]: field for field in shown["fields"]}
         public = set(self.app_state().json()["words"])
         self.assertEqual(public - set(listed), set())
-        self.assertEqual({listed[name]["group"] for name in set(listed) - public}, {"导入公众号文章（只有后台看到）"})
+        self.assertEqual({listed[name]["group"] for name in set(listed) - public}, {"导入公众号文章（只有后台看到）", "发布、隐藏和归属（只有后台看到）"})
         self.assertEqual(listed["locked"]["usual"], "这张图片上锁了")
         self.assertTrue(all(field["label"] and field["group"] for field in listed.values()))
 

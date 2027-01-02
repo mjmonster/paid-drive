@@ -34,7 +34,7 @@ window.PDPage = (() => {
 
   // Unix seconds as Beijing time, "2030-01-01 20:00", whatever clock this computer keeps.
   const beijing = seconds => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 16).replace('T', ' ');
-  const isOut = p => !p.waiting;   // the server's rule (page.py is_out), for the editor
+  const isOut = p => !p.waiting;   // its time has come; whether it is hidden besides is asked apart (page.py is_out is both)
 
   function avatar(view, ctx, lazy = false) {
     const id = view.profile.avatar;
@@ -314,7 +314,7 @@ window.PDPage = (() => {
   function post(v, ctx, p, i) {
     const showPaid = !p.locked || ctx.unlocked || ctx.editing;
     const head = `<div class="post-head"><div class="post-ava">${avatar(v, ctx)}</div><div class="post-meta"><span class="post-name">${esc(v.profile.name)}</span><span class="post-when">${text('span', 'post-time', `posts.${i}.time`, p.time, {placeholder: '时间，如 今天 08:42'})}${p.edited_at && !blank(v.feed.edited_label) ? `<span class="post-edited">${esc(v.feed.edited_label)}</span>` : ''}</span></div>${p.locked ? `<span class="post-lock ${showPaid ? 'open' : ''}">${showPaid ? check : lock}${p.locked && ctx.editing ? '付费' : showPaid ? '已解锁' : '付费'}</span>` : ''}</div>`;
-    const wait = ctx.editing && !isOut(p) ? `<p class="schedule-mark"><span class="edit-badge">${esc(v.schedule.badge)} ${beijing(p.publish_at)}</span></p>` : '';
+    const wait = ctx.editing && !isOut(p) ? `<p class="schedule-mark"><span class="edit-badge">${esc(v.schedule.badge)} ${beijing(p.publish_at)}</span></p>` : '', hidden = ctx.editing && p.hidden ? `<p class="schedule-mark"><span class="edit-badge">${esc(ctx.hiddenBadge)}</span></p>` : '';
     const body = show(ctx, p.text) ? text('p', 'post-text', `posts.${i}.text`, p.text, {rich: true, placeholder: '写点什么'}) : '';
     let paid = '';
     if (showPaid) {
@@ -328,7 +328,7 @@ window.PDPage = (() => {
       const [above, behind] = p.locked_count ? ['', lockedGrid(previews, p.locked_count, p.locked_videos, ctx, i, v)] : [grid(previews, ctx, i, v), ''];
       paid = above + `<div class="locked">${behind}<div class="locked-mask">${sellsPosts(v, ctx) ? `<button class="lock-btn" type="button" ${buyPosts(v, ctx)}>${lock}${esc(subscribing(v, ctx) ? v.subscribe.lock_button : v.feed.lock_button || '解锁查看')}</button>` : '<span class="lock-tip">暂未开放</span>'}${p.note ? `<span class="lock-tip">${esc(p.note)}</span>` : ''}</div></div>`;
     }
-    return `<article class="post${p.locked ? ' is-locked' : ''}" data-post-index="${i}">${wait}${head}${body}${paid}</article>`;
+    return `<article class="post${p.locked ? ' is-locked' : ''}${hidden ? ' is-hidden' : ''}" data-post-index="${i}">${hidden}${wait}${head}${body}${paid}</article>`;
   }
 
   function render(v, ctx) {

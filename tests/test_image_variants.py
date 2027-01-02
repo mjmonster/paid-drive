@@ -193,4 +193,4 @@ class OneDoorTests(unittest.TestCase):
         """So that a change of how they are kept reaches every page, also the ones added later."""
         app = Path(__file__).resolve().parents[1] / "app"
         reads = re.compile(r"SELECT[^\"]*\bdata\b[^\"]*FROM page_media")
-        self.assertEqual({file.name: len(reads.findall(file.read_text("utf-8"))) for file in app.glob("*.py") if reads.search(file.read_text("utf-8"))}, {"page.py": 1})
+        self.assertEqual({file.name: len(reads.findall(file.read_text("utf-8"))) for file in app.glob("*.py") if reads.search(file.read_text("utf-8"))}, {"page.py": 2})   # `picture`, and `copy_picture`, which copies them as they are
