@@ -106,7 +106,8 @@ def _sources(con, mode, days) -> list:
                        f"LEFT JOIN (SELECT user_id,SUM(amount_cents) spent FROM {_PAID} GROUP BY user_id) m ON m.user_id=a.user_id "
                        f"WHERE a.created_at>=:start AND a.{CUSTOMERS} GROUP BY 1 ORDER BY registered DESC,revenue_cents DESC,1",
                        {"mode": mode, "unknown": sources.UNRECORDED, "start": stats.start_of(stats.window(days)[0])})
-    return [{**dict(r), "label": sources.label(r["source"])} for r in rows]
+    noted = sources.notes(con)
+    return [{**dict(r), "label": sources.label(r["source"], noted)} for r in rows]
 
 
 def _days(con, mode, days, since) -> list:

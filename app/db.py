@@ -195,6 +195,11 @@ CREATE TABLE IF NOT EXISTS visitor_sources (
     source TEXT NOT NULL,
     PRIMARY KEY (mode, visitor)
 );
+-- What the admin wrote about a channel, such as what the link tag 01 stands for (app/sources.py).
+CREATE TABLE IF NOT EXISTS source_notes (
+    source TEXT PRIMARY KEY,
+    note TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_page_visits_visitor ON page_visits(mode, visitor, day, collection_id);
 -- What people did in the new app (app/social_stats.py). No page = the site's own; no post = a step that is about none.
 CREATE TABLE IF NOT EXISTS social_steps (

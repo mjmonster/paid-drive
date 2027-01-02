@@ -46,5 +46,24 @@ def classify(src: str | None, referrer: str | None, user_agent: str) -> str:
     return next((key for key, (_, _, marks) in CHANNELS.items() if any(mark in agent for mark in marks)), DIRECT)
 
 
-def label(source: str) -> str:
-    return SPECIAL.get(source) or (CHANNELS[source][0] if source in CHANNELS else source)
+def label(source: str, noted: dict | None = None) -> str:
+    """The channel's name, with the admin's note (see ``notes``) when there is one."""
+    name = SPECIAL.get(source) or (CHANNELS[source][0] if source in CHANNELS else source)
+    note = (noted or {}).get(source)
+    return f"{name}（{note}）" if note else name
+
+
+def notes(con) -> dict:
+    return {r["source"]: r["note"] for r in con.execute("SELECT source,note FROM source_notes ORDER BY source")}
+
+
+def write_note(con, source: str, note: str) -> str:
+    """Say what a channel stands for; an empty note removes it. Returns the channel as it is recorded."""
+    source, note = source.strip().lower(), " ".join(note.split())
+    if source in SPECIAL or not (_TAG.fullmatch(source) or _HOST.fullmatch(source)):
+        raise ValueError("渠道名只能用文字、数字、- 和 _，不能有空格，最多 32 个字。")
+    if note:
+        con.execute("INSERT INTO source_notes(source,note) VALUES(?,?) ON CONFLICT(source) DO UPDATE SET note=excluded.note", (source, note))
+    else:
+        con.execute("DELETE FROM source_notes WHERE source=?", (source,))
+    return source
