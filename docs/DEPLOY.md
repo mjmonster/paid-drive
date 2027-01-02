@@ -72,6 +72,9 @@ previous file is put back and nothing is reloaded. Then check the other sites:
 curl -I https://dolphincoder.cn/ https://132855.cn/ https://soccer.dolphincoder.cn/matches
 ```
 
+It is also needed once after the release that **compresses** scripts and the list of
+posts: without it everything works, only slower.
+
 The same command is needed once after the release that adds **videos**: it raises
 the upload limit to 200 MB on the video path only, and holds each playing video
 to 1.3 Mbps so that two viewers fit in the server's 3 Mbps.

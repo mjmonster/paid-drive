@@ -2,8 +2,11 @@
 
 What is locked is decided where it always was: `unlocked` says what someone opened, `page.for_viewer` takes out the rest.
 Here posts are only put together, so a locked picture is a number and nothing else.
+
+Every post is put in order, but only those that are sent are written out: there may be thousands, and 20 are sent.
 """
 import base64
+from dataclasses import dataclass
 import json
 
 from . import creators, gallery, page as pages, picture_facts, social_top, subscriptions
@@ -21,9 +24,54 @@ def how_sold(con, collection, content) -> str | None:
     return "once" if creators.for_sale(collection, content) else None
 
 
+@dataclass(frozen=True)
+class _View:
+    """One uploader's posts for someone who has, or has not, unlocked them."""
+    posts: list          # with a picture to see, newest first
+    locked: int          # locked pictures in all posts, also in those without one to see
+    content: dict        # what `how_sold` asks for
+
+
+class _Views:
+    """Reading a page of thousands of posts takes long, so what came out is kept (Memoization) with all it was made from.
+    That is compared each time, so nothing has to be thrown away when a page is saved. One per page, version and
+    whether it is unlocked: what a subscriber sees never stands where a stranger's view is looked up."""
+
+    def __init__(self):
+        self._kept = {}
+
+    def of(self, text, current, collection, unlocked, ready) -> _View:
+        key, made_from = (collection["id"], collection["version"], unlocked), (text, collection["items"], ready)
+        if text is None:                                     # never edited: a few posts made from the files
+            return self._make(text, current, collection, unlocked, ready)
+        before, view = self._kept.get(key, (None, None))
+        if before != made_from:
+            view = self._make(text, current, collection, unlocked, ready)
+            self._kept[key] = made_from, view
+        return view
+
+    @staticmethod
+    def _make(text, current, collection, unlocked, ready) -> _View:
+        content = pages.opened(text, current)
+        posts = pages.for_viewer(content, collection, unlocked, 0, videos=ready)["posts"]
+        shown = sorted((post for post in posts if post["items"]), key=_age)      # one preview is enough
+        return _View(shown, sum(post.get("locked_count", 0) for post in posts), {"price_cents": content["price_cents"]})
+
+
+@dataclass(frozen=True)
+class _Hers:
+    """An uploader, and her posts as this visitor may see them."""
+    creator: dict
+    current: dict        # her collection as it is on sale
+    collection: dict     # the version this visitor sees
+    has: bool
+    view: _View
+
+
 class Feed:
     def __init__(self, db, catalog, videos, mode):
         self.db, self.catalog, self.videos, self.mode = db, catalog, videos, mode
+        self.views = _Views()
 
     # ---- pictures ---------------------------------------------------------------------
     def _uploaded(self, media_id):
@@ -49,65 +97,79 @@ class Feed:
         return [{**post, "pictures": [{**facts.get(key, picture_facts.NOTHING), **shown} for shown, key, _ in post["pictures"]]} for post in posts]
 
     # ---- posts ------------------------------------------------------------------------
-    def _hers(self, con, creator, sid) -> list:
+    def _hers(self, con, creator, sid) -> _Hers:
         current = self.catalog.get(creator["id"])
         held = unlocked(con, sid, creator["id"], self.mode)
         collection = self.catalog.get(creator["id"], held.version) if held.posts else current
-        index = {item["id"]: item for item in collection["items"]}
-        content = pages.load(con, current)
-        view = pages.for_viewer(content, collection, held.posts, 0, videos=self.videos.ready(con, creator["id"]))
-        who = {**{key: creator[key] for key in ("name", "slug", "avatar")}, "sells": how_sold(con, current, content), "has": held.posts}
-        return [{"id": post["id"], "creator": who, "text": "\n".join(filter(None, (plain(post["text"]), plain(post.get("hidden_text"))))),
-                 "at": post.get("publish_at"), "time": post["time"], "locked": post.get("locked_count", 0),
-                 "pictures": [self._picture(entry, collection, index) for entry in post["items"]]} for post in view["posts"]]
+        view = self.views.of(pages.saved(con, creator["id"]), current, collection, held.posts, self.videos.ready(con, creator["id"]))
+        return _Hers(creator, current, collection, held.posts, view)
 
-    def _nobodys(self, con) -> list:
-        return [{"id": post["id"], "creator": None, "text": post["text"], "at": post["publish_at"], "time": "", "locked": 0,
-                 "pictures": [self._picture({"media": media_id}, None, {}) for media_id in post["pictures"]]} for post in gallery.out(con)]
+    def _written(self, con, few) -> list:
+        """Posts as the page gets them. ``few`` are (uploader or None, post) pairs: call it only for what is sent."""
+        whole = gallery.some(con, [post["id"] for her, post in few if not her])
+        sells, index = {}, {}
+        for her in {id(her): her for her, _ in few if her}.values():
+            sells[her.creator["id"]] = how_sold(con, her.current, her.view.content)
+            index[her.creator["id"]] = {item["id"]: item for item in her.collection["items"]}
+
+        def hers(her, post):
+            own = her.creator["id"]
+            return {"id": post["id"], "creator": {**{key: her.creator[key] for key in ("name", "slug", "avatar")}, "sells": sells[own], "has": her.has},
+                    "text": "\n".join(filter(None, (plain(post["text"]), plain(post.get("hidden_text"))))),
+                    "at": post.get("publish_at"), "time": post["time"], "locked": post.get("locked_count", 0),
+                    "pictures": [self._picture(entry, her.collection, index[own]) for entry in post["items"]]}
+
+        def nobodys(post):
+            return {"id": post["id"], "creator": None, "text": post["text"], "at": post["publish_at"], "time": "", "locked": 0,
+                    "pictures": [self._picture({"media": media_id}, None, {}) for media_id in post["pictures"]]}
+
+        return self._with_facts([hers(her, post) if her else nobodys(whole[post["id"]]) for her, post in few if her or post["id"] in whole])
 
     def _all(self, con, sid) -> tuple[list, int]:
-        """(the posts, how many of them are on top). On top: the latest few of each uploader the admin chose
+        """((uploader or None, post) pairs, how many of them are on top). On top: the latest few of each uploader the admin chose
         (app/social_top.py). Both parts are newest first. Posts from before posts had a time come last, in the admin's order."""
-        top, first, rest = social_top.chosen(con, self.mode), [], self._nobodys(con)
+        top, first, rest = social_top.chosen(con, self.mode), [], [(None, post) for post in gallery.out(con)]
         for creator in creators.public(con, self.mode):
-            hers = _newest_first(self._hers(con, creator, sid))
+            her = self._hers(con, creator, sid)
+            pairs = [(her, post) for post in her.view.posts]
             most = top["posts"] if creator["id"] in top["creators"] else 0
-            first += hers[:most]
-            rest += hers[most:]
-        return _newest_first(first) + _newest_first(rest), len(first)
-
-    @staticmethod
-    def _address(post) -> list:
-        return [post["creator"]["slug"] if post["creator"] else NOBODY, post["id"]]
+            first += pairs[:most]
+            rest += pairs[most:]
+        return [*sorted(first, key=_pair_age), *sorted(rest, key=_pair_age)], len(first)
 
     def page(self, con, sid, after=None) -> dict:
         """``after``: where the page before ended. Found by the post itself, so a new post on top moves nothing. When it is
         gone, by its part and time: a post may then be sent twice, which the page leaves out, but none is skipped."""
         (posts, on_top), start = self._all(con, sid), 0
-        marks = [[int(n >= on_top), post["at"] or 0, *self._address(post)] for n, post in enumerate(posts)]
+        marks = [[int(n >= on_top), post.get("publish_at") or 0, her.creator["slug"] if her else NOBODY, post["id"]] for n, (her, post) in enumerate(posts)]
         if after:
             seen = _opened(after)
             start = marks.index(seen) + 1 if seen in marks else next((n for n, (part, at, *_) in enumerate(marks) if (part, -at) >= (seen[0], -seen[1])), len(posts))
         end = start + PAGE
-        return {"posts": self._with_facts(posts[start:end]), "next": _closed(marks[end - 1]) if end < len(posts) else None}
+        return {"posts": self._written(con, posts[start:end]), "next": _closed(marks[end - 1]) if end < len(posts) else None}
 
     def latest(self, con, sid, creator, most) -> tuple[list, int]:
         """(her newest pictures someone may see, how many locked ones to show beside them)."""
-        posts = self._hers(con, creator, sid)
-        few = _newest_first(posts)[:most]
-        pictures = [picture for post in self._with_facts(few) for picture in post["pictures"]][:most]
-        return pictures, min(most - len(pictures), sum(post["locked"] for post in posts))
+        her = self._hers(con, creator, sid)
+        few = self._written(con, [(her, post) for post in her.view.posts[:most]])
+        pictures = [picture for post in few for picture in post["pictures"]][:most]
+        return pictures, min(most - len(pictures), her.view.locked)
 
     def one(self, con, sid, slug, post_id) -> dict | None:
-        her = None if slug == NOBODY else creators.at(con, self.mode, slug)
-        address = [her["slug"] if her else NOBODY, post_id]
-        found = next((post for post in self._all(con, sid)[0] if self._address(post) == address), None) if her or slug == NOBODY else None
-        return self._with_facts([found])[0] if found else None
+        creator = None if slug == NOBODY else creators.at(con, self.mode, slug)
+        if not creator and slug != NOBODY:
+            return None
+        her = creator and self._hers(con, creator, sid)
+        found = next((post for post in (her.view.posts if her else gallery.out(con)) if post["id"] == post_id), None)
+        return next(iter(self._written(con, [(her, found)])), None) if found else None
 
 
-def _newest_first(posts) -> list:
-    """Only those with a picture this visitor may see: one preview is enough."""
-    return sorted((post for post in posts if post["pictures"]), key=lambda post: -(post["at"] or 0))
+def _age(post) -> int:
+    return -(post.get("publish_at") or 0)
+
+
+def _pair_age(pair) -> int:
+    return _age(pair[1])
 
 
 def _closed(mark) -> str:
