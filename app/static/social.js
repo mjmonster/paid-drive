@@ -3,9 +3,9 @@
 (() => {
   'use strict';
   const V = window.PDSocialView, PLANS = window.PDSubscribe, VISITS = window.PDVisits, arrival = VISITS.arrival();
-  if (new URLSearchParams(location.search).has('preview')) history.replaceState(null, '', location.pathname);   // at once: nobody else needs to see the key
+  if (new URLSearchParams(location.search).has('preview')) history.replaceState(history.state, '', location.pathname);   // at once: nobody else needs to see the key
   const $ = id => document.getElementById(id);
-  const s = {csrf: '', next: null, loading: false, posts: new Map(), columns: null, place: null, page: '', her: null, me: null, post: null, index: 0, fold: undefined, offer: null, scroll: {}, picked: null, inside: 0};
+  const s = {csrf: '', next: null, loading: false, posts: new Map(), columns: null, place: null, page: '', her: null, me: null, post: null, index: 0, fold: undefined, offer: null, scroll: {}, picked: null, inside: history.state?.inside || 0};
 
   async function api(path, method = 'GET', body, type) {
     const answer = await fetch('/api' + path, {method, headers: {...(method === 'GET' ? {} : {'X-CSRF-Token': s.csrf}), ...(body === undefined ? {} : {'Content-Type': type || 'application/json'})},
@@ -180,11 +180,13 @@
   }
   function go(path, instead = false) {
     if (path === location.pathname) { if (path === '/') scrollTo({top: 0, behavior: 'smooth'}); return undefined; }
-    history[instead ? 'replaceState' : 'pushState'](null, '', path);
     if (!instead) s.inside += 1;
+    history[instead ? 'replaceState' : 'pushState']({inside: s.inside}, '', path);
     return route();
   }
-  /** Back to where they came from, or to ``home`` for who came straight here by a link. */
+  /** ``inside``: how many pages of the app lie behind this one. Kept with the page in the browser's history, so it is right
+   *  after the phone's own back button and after loading anew, too.
+   *  Back to where they came from, or to ``home`` for who came straight here by a link. */
   function back(home) { if (s.inside > 0) { s.inside -= 1; history.back(); } else go(home, true); }
 
   // ---- looking at a post ------------------------------------------------------------------
@@ -338,7 +340,7 @@
   // With a keyboard Enter sends; on a phone it begins a new line. Not while a word is still being chosen.
   document.addEventListener('keydown', event => { if (event.target.id === 'sWrite' && event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer:fine)').matches) { event.preventDefault(); event.target.form.requestSubmit(); } });
   document.addEventListener('input', event => { if (event.target.id === 'sWrite') talk().typing(); });
-  addEventListener('popstate', () => { s.inside = Math.max(0, s.inside); close(); route(); });
+  addEventListener('popstate', event => { s.inside = event?.state?.inside || 0; close(); route(); });
   addEventListener('resize', () => { if (s.posts.size && fitting() !== s.columns) relay(); if ($('post').open) rest(); });
 
   async function start() {

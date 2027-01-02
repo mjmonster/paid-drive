@@ -97,6 +97,19 @@ class WhoMayChatTests(ChatHarness):
         self.assertEqual(self.window(self.joined(), "nobody").status_code, 404)
 
 
+class RenamedTests(ChatHarness):
+    def test_the_chat_opens_under_her_old_address(self):
+        self.begin_test()
+        fan = self.joined()
+        self.ok(self.write(fan, "以前的"))
+        self.execute("UPDATE creators SET slug='taotao' WHERE id='alpha'")
+        self.execute("INSERT INTO creator_slugs(slug,creator_id) VALUES('taotao','alpha')")
+        self.ok(self.write(fan, "现在的"))                          # an open window still has the old address
+        for slug in ("alpha-collection", "taotao"):
+            shown = self.ok(self.window(fan, slug))
+            self.assertEqual((shown["other"]["slug"], [m["text"] for m in shown["messages"]]), ("taotao", ["以前的", "现在的"]))
+
+
 class MessageTests(ChatHarness):
     def setUp(self):
         super().setUp()

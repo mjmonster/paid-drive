@@ -522,13 +522,13 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
     def admin_media(media_id: str, request: Request, size: Size | None = None):
         current_admin(request)
         with db.connection() as con:
-            row = con.execute("SELECT mime,data FROM page_media WHERE id=?", (media_id,)).fetchone()
-        if not row:
+            picture = pages.picture(con, media_id)
+        if not picture:
             raise HTTPException(404, "未找到这张图片。")
-        copy = variants.get("page-" + media_id, size, lambda: row["data"]) if size else None   # same key as the public page
+        copy = variants.get("page-" + media_id, size, lambda: picture[0]) if size else None   # same key as the public page
         if copy:
             return FileResponse(copy, media_type="image/webp")
-        return Response(row["data"], media_type=row["mime"], headers={"Content-Security-Policy": SANDBOX})
+        return Response(picture[0], media_type=picture[1], headers={"Content-Security-Policy": SANDBOX})
 
     @application.get(base + "/api/items/{collection_id}/{version}/{item_id}", include_in_schema=False)
     def admin_item(collection_id: str, version: str, item_id: str, request: Request):

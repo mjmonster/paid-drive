@@ -25,7 +25,7 @@ window.PDSocialAdmin = (() => {
     const now = s.data.stage, [name, text] = STAGES[now];
     el('soStage').innerHTML = `<h2 class="stats-title">新版网站</h2><p class="us-switch"><span class="cr-status${now === 'on' ? ' active' : ''}">${name}</span><span class="cr-tools">
       ${now === 'off' ? tool('preview', '开始预览', '', 'go') : ''}${now === 'on' ? '' : tool('on', '对所有人开放', '', now === 'preview' ? 'go' : '')}${now === 'off' ? '' : tool('off', '关闭', '', 'danger')}</span></p>
-      <p class="stats-note">${text}</p>${s.data.preview ? `<p class="us-given">预览链接：<strong>${esc(location.origin + s.data.preview)}</strong> <button class="tool-link" type="button" data-so="copy">复制</button><br>在手机上打开它就能看到新版。关闭后再次预览会换一个新链接。</p>` : ''}`;
+      <p class="stats-note">${text}</p>${s.data.preview ? `<p class="us-given">预览链接：<strong>${esc(location.origin + s.data.preview)}</strong> <button class="tool-link" type="button" data-so="copy">复制</button><br>在手机上打开它就能看到新版。关闭后再次预览会换一个新链接。</p>` : ''}${s.data.accounts_open ? '' : '<p class="us-warn">还不能注册：新版里会显示「登录 / 注册」，但没有账号的人注册不了，也不能订阅。请在「用户」里打开注册。</p>'}`;
   }
 
   function top() {

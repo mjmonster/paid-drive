@@ -29,14 +29,15 @@ def register(application, *, settings, db, catalog, gateway, limit, check_csrf, 
 
     @application.get(BASE, include_in_schema=False)
     def offers(request: Request, slug: str | None = None):
-        """The plans for this uploader's page, and what this account has."""
-        collection = catalog.for_slug(slug)
-        if not collection:
+        """The plans for this uploader's page, and what this account has. Without one: the plans for all uploaders."""
+        collection = catalog.for_slug(slug) if slug else None
+        if slug and not collection:
             raise HTTPException(404, "未找到这个主页。")
         with db.connection() as con:
-            sold = account_words.is_open(con) and creators.visible(collection["status"], mode)
-            return {"plans": subscriptions.on_sale(con, collection["id"], request.state.user) if sold else [],
-                    "mine": [subscriptions.brief(s) for s in (subscriptions.of_user(con, mode, request.state.user) if request.state.user else []) if s["creator_id"] in (None, collection["id"])]}
+            her = collection["id"] if collection else None
+            sold = account_words.is_open(con) and (not collection or creators.visible(collection["status"], mode))
+            return {"plans": subscriptions.on_sale(con, her, request.state.user) if sold else [],
+                    "mine": [subscriptions.brief(s) for s in (subscriptions.of_user(con, mode, request.state.user) if request.state.user else []) if s["creator_id"] in (None, her)]}
 
     @application.post(BASE, include_in_schema=False)
     async def subscribe(payload: Choice, request: Request):

@@ -4,7 +4,7 @@ import uuid
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import backgrounds, creators, gallery, page as pages, social_top, social_words as words
+from . import account_words, backgrounds, creators, gallery, page as pages, social_top, social_words as words
 from .access import audit, now
 
 
@@ -40,7 +40,7 @@ def register(application, *, base, mode, db, current_admin, limit):
 
     def overview(con) -> dict:
         key, names = words.preview_key(con), {c["id"]: c["name"] for c in creators.names(con)}
-        return {"stage": words.stage(con), "preview": f"/?preview={key}" if key else None, "words": words.load(con),
+        return {"stage": words.stage(con), "accounts_open": account_words.is_open(con), "preview": f"/?preview={key}" if key else None, "words": words.load(con),
                 "top": social_top.chosen(con, mode), "top_most": {"creators": social_top.MOST_UPLOADERS, "posts": social_top.MOST_POSTS},
                 "uploaders": [{"id": c["id"], "name": c["name"]} for c in creators.public(con, mode)],
                 "backgrounds": [{**waiting, "name": names.get(waiting["creator_id"], waiting["creator_id"])} for waiting in backgrounds.waiting(con)],

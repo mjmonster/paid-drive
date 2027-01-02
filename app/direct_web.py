@@ -101,7 +101,7 @@ def register(application, *, settings, db, catalog, check_csrf):
     def fan_of(con, request, slug) -> dict:
         """The uploader, when whoever asks may chat with her."""
         user_id = user_of(request)
-        her = next((c for c in creators.public(con, settings.app_mode) if c["slug"] == slug), None)
+        her = creators.at(con, settings.app_mode, slug)
         if not her:
             raise HTTPException(404, "未找到这位UP主。")
         stands = access.standing(con, settings.app_mode, user_id, her["id"])

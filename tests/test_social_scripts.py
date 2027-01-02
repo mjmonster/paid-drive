@@ -129,6 +129,17 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(said_by_the_server - set(WORDS), set())
         self.assertEqual(set(WORDS) - used - said_by_the_server, set())
 
+    def test_the_portal_warns_while_nobody_can_register(self):
+        from test_page_scripts import run as browser
+        shown = browser("""
+          await b.load(data.root + '/static/render.js', data.root + '/admin_static/social.js');
+          const at = async (stage, accounts_open) => {
+            const state = {stage, accounts_open, preview: null, words: {}, fields: [], backgrounds: [], uploaders: [], top: {creators: [], posts: 3}, top_most: {creators: 10, posts: 10}};
+            await PDSocialAdmin.open(b.find('#root'), {api: async path => path.endsWith('gallery') ? {posts: []} : state, active: () => true, base: '', toast() {}});
+            return b.find('#soStage').innerHTML.includes('还不能注册'); };
+          return [await at('off', false), await at('preview', false), await at('on', false), await at('off', true), await at('on', true)];""", root=str(ROOT / "app"))
+        self.assertEqual(shown, [True, True, True, False, False])
+
     def test_the_pages_hold_no_chinese_text_of_their_own(self):
         import re
         for name in ("social_view.js", "social_poll.js", "social_talk.js", "social.js", "social.html"):

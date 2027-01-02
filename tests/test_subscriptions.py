@@ -59,6 +59,15 @@ class PlanTests(PlanHarness):
         self.assertEqual([p["id"] for p in self.offers()["plans"]], [own, everyone])
         self.assertEqual([p["id"] for p in self.offers(slug="beta-collection")["plans"]], [everyone, other])
 
+    def test_without_an_uploader_the_plans_for_all_are_offered(self):
+        """「我的」 renews a plan for all uploaders, which is no uploader's."""
+        self.plan(creator_id="alpha", name="只有她")
+        self.plan(creator_id=None, name="全部")
+        offers = lambda: [plan["name"] for plan in self.ok(self.phone().web.get("/api/subscriptions"))["plans"]]
+        self.assertEqual(offers(), ["全部"])
+        self.execute("UPDATE creators SET status='removed' WHERE id='alpha'")
+        self.assertEqual(offers(), ["全部"])
+
     def test_a_new_plan_is_not_on_sale_until_the_admin_says_so(self):
         plan = self.plan(on=False)
         self.assertEqual(self.offers()["plans"], [])
