@@ -48,7 +48,7 @@ class Directory:
         return "sale" if alone and creators.for_sale(collection, pages.load(con, collection)) else None
 
     def one(self, con, sid, user_id, slug) -> dict | None:
-        creator = next((c for c in creators.public(con, self.mode) if c["slug"] == slug), None)
+        creator = creators.at(con, self.mode, slug)
         if not creator:
             return None
         collection, held = self.catalog.get(creator["id"]), unlocked(con, sid, creator["id"], self.mode)

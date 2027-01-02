@@ -69,6 +69,12 @@ def public(con, mode) -> list:
     return [{"id": r["id"], "name": _name(r), "slug": r["slug"], "avatar": r["avatar"]} for r in con.execute(_LISTING) if visible(r["status"], mode)]
 
 
+def at(con, mode, slug) -> dict | None:
+    """Who a visitor finds at this address, a former one included: links that were shared keep working."""
+    found = con.execute("SELECT creator_id FROM creator_slugs WHERE slug=?", (slug,)).fetchone()
+    return next((c for c in public(con, mode) if found and c["id"] == found["creator_id"]), None)
+
+
 def names(con) -> list:
     """Everyone's id, name, link and face, also those not public. Light: no page is loaded."""
     return [{"id": r["id"], "name": _name(r), "slug": r["slug"], "avatar": r["avatar"]} for r in con.execute(_LISTING)]

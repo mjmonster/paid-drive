@@ -54,6 +54,11 @@ class SwitchTests(SocialHarness):
         self.stage("on")
         self.assertEqual(self.app_state().json()["unread"], 0)
 
+    def test_the_portal_knows_when_nobody_could_register(self):
+        self.assertTrue(self.ok(self.portal("GET"))["accounts_open"])
+        self.ok(self.client.put(ADMIN + "/api/accounts/open", json={"on": False}, headers={"X-CSRF-Token": self.csrf, "Origin": self.settings.app_url}))
+        self.assertFalse(self.stage("on")["accounts_open"])
+
     def test_a_new_preview_link_ends_the_old_one(self):
         friend = self.other_client()
         friend.get(self.stage("preview")["preview"])

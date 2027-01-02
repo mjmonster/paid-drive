@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_terms, direct_web, experiments, import_web, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_refusals, direct_terms, direct_web, experiments, import_web, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -137,6 +137,7 @@ def create_app(settings: Settings | None = None):
     def forget_old_chats():
         with db.transaction() as con:
             direct_messages.delete_old(con, direct_terms.load(con).keep_days)
+            direct_refusals.forget_old(con)
 
     async def chat_worker():
         """Conversations with people that are older than the agreement says: at the start, then every six hours."""
@@ -737,19 +738,17 @@ def create_app(settings: Settings | None = None):
 
     def send_page_media(media_id, size, public):
         """The picture itself. Whoever calls this has checked that it may be seen."""
-        with db.connection() as con:
-            mime = con.execute("SELECT mime FROM page_media WHERE id=?", (media_id,)).fetchone()["mime"]
-
-        def data():
+        def picture():
             with db.connection() as con:
-                return con.execute("SELECT data FROM page_media WHERE id=?", (media_id,)).fetchone()["data"]
+                return pages.picture(con, media_id)
 
         # Uploads are never rewritten in place, so the media id names fixed bytes.
         headers = cache_for_a_year(public=public)
-        copy = variants.get("page-" + media_id, size, data) if size else None
+        copy = variants.get("page-" + media_id, size, lambda: picture()[0]) if size else None
         if copy:
             return FileResponse(copy, media_type="image/webp", headers=headers)
-        return Response(data(), media_type=mime,
+        data, mime = picture()
+        return Response(data, media_type=mime,
                         headers={**headers, "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
 
     def converted_video(video_id):

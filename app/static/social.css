@@ -78,6 +78,7 @@ dialog{border:0;padding:0;color:inherit}
 /* the chat with a person: the list scrolls, the name and the field stay */
 .s-talk{height:100vh;height:100dvh;min-height:0;padding:0;display:flex;flex-direction:column}
 .s-talk-head{display:flex;align-items:center;gap:4px;padding:8px 14px 8px 8px;border-bottom:1px solid var(--line)}
+.s-rules{padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;line-height:1.5;color:var(--sub);text-align:center;text-wrap:balance}
 .s-said{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 12px 20px;display:flex;flex-direction:column;gap:14px}.s-said>:first-child{margin-top:auto}
 .s-at{text-align:center;font-size:12px;color:var(--sub)}
 .s-say{display:flex;gap:8px;align-items:flex-start;padding-right:44px}.s-say.is-mine{flex-direction:row-reverse;padding:0 0 0 44px}.s-say>div{min-width:0}

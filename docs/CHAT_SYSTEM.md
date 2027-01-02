@@ -217,12 +217,17 @@ Not in the first version. The group chat decision (everyone may send voice, only
 | Text | What happens |
 |---|---|
 | Signs of self-harm | **Delivered.** The fan sees a help card at once (12356, 120, 110), also when a limit is reached or the subscription has ended. The conversation goes to the top of the inbox with a mark |
-| The fan says they are under 18 | The chat closes with every uploader and the admin is told. Customer service can undo a mistake |
+| The fan says they are under 18 | The chat closes with every uploader and the admin is told. Customer service can undo a mistake. It also counts when the message itself is refused |
+| The uploader says she is under 18 | Refused |
 | Contact details, links, sexual words | Refused, and the sender is told. This applies to both sides |
 | The uploader writes the WeChat ID or the text of a locked post | Refused: fans pay for those |
 | Words on your own list in the portal | Refused |
 
-The patterns in `app/companion_rules.py` can be read from here without changing that file, as the new nicknames already do. Its answers cannot be reused, because they say 「我只是 AI」. Word lists miss many things. They are a minimum, not full protection.
+The patterns in `app/companion_rules.py` can be read from here without changing that file, as the new nicknames already do. Its answers cannot be reused, because they say 「我只是 AI」. Word lists miss many things. They are a minimum, not full protection. `app/direct_rules.py` adds more ways to write a contact (加v, 138-1234-5678, 一三八…, e-mail) or an age (我才16, 我10后).
+
+**The rules are always on screen:** one line above the messages, with its own text for fans and for uploaders, both changed in 「新版」.
+
+**Blocked messages** are counted for 30 days: who, why and how often, never the words (`app/direct_refusals.py`). The portal lists who tried most, and a fan can be muted from there.
 
 Someone the AI chat already marked as under 18 cannot use this chat either. Whether a mark made here should also close the AI chat is open, because that would touch the AI system.
 

@@ -3,9 +3,9 @@
 (() => {
   'use strict';
   const V = window.PDSocialView, PLANS = window.PDSubscribe, VISITS = window.PDVisits, arrival = VISITS.arrival();
-  if (new URLSearchParams(location.search).has('preview')) history.replaceState(null, '', location.pathname);   // at once: nobody else needs to see the key
+  if (new URLSearchParams(location.search).has('preview')) history.replaceState(history.state, '', location.pathname);   // at once: nobody else needs to see the key
   const $ = id => document.getElementById(id);
-  const s = {csrf: '', next: null, loading: false, posts: new Map(), columns: null, place: null, page: '', her: null, me: null, post: null, index: 0, fold: undefined, offer: null, scroll: {}, picked: null, inside: 0};
+  const s = {csrf: '', next: null, loading: false, posts: new Map(), columns: null, place: null, page: '', her: null, me: null, post: null, index: 0, fold: undefined, offer: null, scroll: {}, picked: null, inside: history.state?.inside || 0};
 
   async function api(path, method = 'GET', body, type) {
     const answer = await fetch('/api' + path, {method, headers: {...(method === 'GET' ? {} : {'X-CSRF-Token': s.csrf}), ...(body === undefined ? {} : {'Content-Type': type || 'application/json'})},
@@ -106,7 +106,7 @@
     return [403, 404].includes(status) ? () => go(name === 'inbox' ? '/me' : desk ? '/inbox' : '/u/' + enc(id), true) : null;
   }
   const PAGES = {posts: () => { if (!s.posts.size) return more(); }, talk: (id, desk) => s.young && !desk ? (toast(V.w('talk_farewell')), go('/u/' + enc(id), true)) : talk().open(desk ? `/direct/${enc(id)}/messages` : '/direct/to/' + enc(id)),
-    async inbox() { s.inbox = await api('/direct/inbox'); inbox(); poll().watch(freshInbox, () => INBOX); },
+    async inbox() { s.inbox = await api('/direct/inbox'); if (s.page !== 'inbox') return; inbox(); poll().watch(freshInbox, () => INBOX); },
     async chat() {
       s.list = await api('/social/uploaders');
       draw('chat', V.uploaders(s.list, s.fold));
@@ -117,18 +117,20 @@
       if (!s.me.user && !s.posts.size) await more();
       draw('me', s.me.user ? V.me(s.me) : V.guest([...s.posts.values()].map(post => post.pictures[0]).slice(0, 9)));
     },
-    async uploader(slug) { if (s.her?.slug !== slug) $('uploader').innerHTML = ''; s.her = await api('/social/uploaders/' + encodeURIComponent(slug)); s.picked = null; draw('uploader', V.uploader(s.her)); }};
+    async uploader(slug) { if (s.her?.slug !== slug) $('uploader').innerHTML = ''; const her = await api('/social/uploaders/' + encodeURIComponent(slug)); if (s.page === 'uploader' && s.given[0] !== slug) return; s.her = her; s.picked = null; draw('uploader', V.uploader(s.her)); }};
 
   async function open(name, ...given) {
     if (s.page && s.page !== name) s.scroll[s.page] = scrollY;
-    const again = s.page === name;
+    const again = s.page === name, visit = s.visit = (s.visit || 0) + 1, left = () => s.visit !== visit;   // left: another page was opened before this one's answer came
     Object.assign(s, {page: name, given, opening: true});
+    s.talk?.leave();
     s.poll?.stop();                                    // the page before asks no more
     for (const id of Object.keys(PAGES)) $(id).hidden = id !== name;
     $('tabs').hidden = APART.includes(name);
     if (!APART.includes(name)) light(name);
     if (!again) scrollTo(0, name === 'posts' ? s.scroll.posts || 0 : 0);
-    try { await PAGES[name](...given); s.opening = false; if (s.page === name && !APART.includes(name)) keepCounting(); if (name === 'talk' && !given[1]) s.asks = true; return s.page === name; } catch (error) {
+    try { await PAGES[name](...given); if (left()) return false; s.opening = false; if (!APART.includes(name)) keepCounting(); if (name === 'talk' && !given[1]) s.asks = true; return true; } catch (error) {
+      if (left()) return false;
       s.opening = false;
       const away = instead(name, error.status, given);
       if (away) return away();
@@ -180,11 +182,13 @@
   }
   function go(path, instead = false) {
     if (path === location.pathname) { if (path === '/') scrollTo({top: 0, behavior: 'smooth'}); return undefined; }
-    history[instead ? 'replaceState' : 'pushState'](null, '', path);
     if (!instead) s.inside += 1;
+    history[instead ? 'replaceState' : 'pushState']({inside: s.inside}, '', path);
     return route();
   }
-  /** Back to where they came from, or to ``home`` for who came straight here by a link. */
+  /** ``inside``: how many pages of the app lie behind this one. Kept with the page in the browser's history, so it is right
+   *  after the phone's own back button and after loading anew, too.
+   *  Back to where they came from, or to ``home`` for who came straight here by a link. */
   function back(home) { if (s.inside > 0) { s.inside -= 1; history.back(); } else go(home, true); }
 
   // ---- looking at a post ------------------------------------------------------------------
@@ -338,7 +342,7 @@
   // With a keyboard Enter sends; on a phone it begins a new line. Not while a word is still being chosen.
   document.addEventListener('keydown', event => { if (event.target.id === 'sWrite' && event.key === 'Enter' && !event.shiftKey && !event.isComposing && matchMedia('(pointer:fine)').matches) { event.preventDefault(); event.target.form.requestSubmit(); } });
   document.addEventListener('input', event => { if (event.target.id === 'sWrite') talk().typing(); });
-  addEventListener('popstate', () => { s.inside = Math.max(0, s.inside); close(); route(); });
+  addEventListener('popstate', event => { s.inside = event?.state?.inside || 0; close(); route(); });
   addEventListener('resize', () => { if (s.posts.size && fitting() !== s.columns) relay(); if ($('post').open) rest(); });
 
   async function start() {

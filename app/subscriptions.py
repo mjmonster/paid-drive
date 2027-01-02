@@ -83,7 +83,7 @@ def get_plan(con, plan_id) -> dict | None:
 
 
 def on_sale(con, creator_id, user_id=None) -> list:
-    """What her page offers to this account. A plan with the chat with a person only to who could use it there."""
+    """What her page offers to this account; None as the uploader: only the plans for all. A plan with the chat with a person only to who could use it there."""
     return [p for p in map(_plan, con.execute("SELECT * FROM plans WHERE on_sale=1 AND (creator_id IS NULL OR creator_id=?) ORDER BY position,rowid", (creator_id,)))
             if PERSON not in p["features"] or direct_settings.sold_to(con, user_id, creator_id)]
 

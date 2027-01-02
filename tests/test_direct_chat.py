@@ -97,6 +97,19 @@ class WhoMayChatTests(ChatHarness):
         self.assertEqual(self.window(self.joined(), "nobody").status_code, 404)
 
 
+class RenamedTests(ChatHarness):
+    def test_the_chat_opens_under_her_old_address(self):
+        self.begin_test()
+        fan = self.joined()
+        self.ok(self.write(fan, "以前的"))
+        self.execute("UPDATE creators SET slug='taotao' WHERE id='alpha'")
+        self.execute("INSERT INTO creator_slugs(slug,creator_id) VALUES('taotao','alpha')")
+        self.ok(self.write(fan, "现在的"))                          # an open window still has the old address
+        for slug in ("alpha-collection", "taotao"):
+            shown = self.ok(self.window(fan, slug))
+            self.assertEqual((shown["other"]["slug"], [m["text"] for m in shown["messages"]]), ("taotao", ["以前的", "现在的"]))
+
+
 class MessageTests(ChatHarness):
     def setUp(self):
         super().setUp()
@@ -817,6 +830,16 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.open("return went;", closed=401), ["/account?next=%2Fchat%2Fpeach"])
         self.assertEqual(self.open("return went;", closed=403), ["/u/peach"])
 
+    def test_the_rules_stand_above_the_messages_for_both_sides(self):
+        fan = self.open("return b.find('#talk').innerHTML;", [said(1)])
+        self.assertIn(WORDS["talk_rules"], fan)
+        for word in ("18", "联系方式"):
+            self.assertIn(word, WORDS["talk_rules"])
+            self.assertIn(word, WORDS["desk_rules"])
+        her = self.open("return b.find('#talk').innerHTML;", [said(1)], other={"nickname": "糖糖", "days_left": 3}, me=TAO)
+        self.assertIn(WORDS["desk_rules"], her)
+        self.assertNotIn(WORDS["talk_rules"], her)
+
     def test_the_uploader_sees_the_same_window_with_the_sides_swapped(self):
         shown = self.open("const state = {me: data.talk.other, other: {nickname: '糖<i>糖', days_left: 6}, messages: data.talk.messages, more: false, unsent: []}; return [PDSocialView.talk(state), PDSocialView.said(state)];",
                           [said(1, "在吗", mine=False), said(2, "在的")])
@@ -835,6 +858,63 @@ class WindowTests(unittest.TestCase):
         row = view("return V.uploaders({subscribed: [data.her], more: []});", her=her)
         self.assertIn('href="/chat/peach"', row)
         self.assertNotIn("/c/peach/chat", row)
+
+    # Two pages are opened one after the other and the first answer is late: ``late(path)`` holds that answer back until ``release()``.
+    TWO = """
+      const to = []; let release;
+      const late = (path, status, body) => { const before = globalThis.fetch; globalThis.fetch = (asked, options = {}) => asked === path && (options.method || 'GET') === 'GET'
+        ? new Promise(done => { release = async () => { done({ok: status === 200, status, json: async () => structuredClone(body)}); await b.settle(); }; }) : before(asked, options); };
+      const listen = () => { const before = globalThis.fetch; globalThis.fetch = (asked, options = {}) => { if (options.method === 'POST' && asked.includes('/direct/to/')) to.push(asked.split('/to/')[1]); return before(asked, options); }; };
+      const go = async path => { location.pathname = path; for (const fn of listeners.popstate) fn(); await b.settle(); };
+      const shownTo = () => b.find('#talk').innerHTML, lily = {...data.talk, other: {...data.talk.other, name: 'LILY', slug: 'lily'}};
+    """
+
+    def test_a_chat_that_loads_late_does_not_take_the_place_of_the_one_opened_after_it(self):
+        shown, to = self.open(self.TWO + """
+          late('/api/direct/to/lily', 200, lily); listen();
+          await go('/chat/lily'); await go('/chat/peach'); await release();
+          await write('only for peach');
+          return [shownTo().includes('LILY'), to];""", [said(1)])
+        self.assertFalse(shown)
+        self.assertEqual(to, ["peach"])
+
+    def test_the_chat_before_is_gone_while_the_next_one_loads(self):
+        before, while_loading, after = self.open(self.TWO + """
+          const before = shownTo(); late('/api/direct/to/lily', 200, lily);
+          await go('/chat/lily'); const loading = shownTo(); await release();
+          return [before, loading, shownTo().includes('LILY')];""", [said(1)])
+        self.assertIn("/u/peach", before)
+        self.assertEqual(while_loading, "")
+        self.assertTrue(after)
+
+    def test_a_late_refusal_does_not_lead_away_from_the_chat_opened_after_it(self):
+        address, went = self.open(self.TWO + """
+          late('/api/direct/to/lily', 403, {detail: 'x'});
+          await go('/chat/lily'); await go('/chat/peach'); went.length = 0; await release();
+          return [location.pathname, went];""", [said(1)])
+        self.assertEqual((address, went), ("/chat/peach", []))
+
+    def test_a_chat_that_was_left_before_it_loaded_asks_for_nothing(self):
+        asked = self.open(self.TWO + """
+          late('/api/direct/to/lily', 200, lily);
+          await go('/chat/lily'); await go('/me'); asked.length = 0; await release(); await pass(60);
+          return asked;""", [said(1)])
+        self.assertEqual(asked, [])
+
+    def test_only_the_chat_that_was_shown_counts_as_visited(self):
+        seen = self.open(self.TWO + """
+          late('/api/direct/to/lily', 200, lily); b.calls.length = 0;
+          await go('/chat/lily'); await go('/chat/peach'); await release();
+          return b.calls.filter(call => call.key.endsWith('/social/seen')).map(call => call.body.slug);""", [said(1)])
+        self.assertEqual(seen, ["peach"])
+
+    def test_an_uploaders_page_that_loads_late_does_not_take_the_place_of_the_next_one(self):
+        shown = self.open(self.TWO + """
+          late('/api/social/uploaders/lily', 200, {...data.page, name: 'LILY', slug: 'lily'});
+          await go('/u/lily'); await go('/u/peach'); await release();
+          return b.find('#uploader').innerHTML;""")
+        self.assertNotIn("LILY", shown)
+        self.assertIn("/c/peach", shown)
 
     def test_a_row_shows_the_last_message_and_its_own_number(self):
         her = {**HER, "signature": "签名<i>", "background": None, "chat": None, "talk": "/chat/peach", "last": None, "unread": 0, "has": True}

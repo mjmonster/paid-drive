@@ -14,20 +14,31 @@ window.PDDirect = (() => {
     root.innerHTML = '<p class="stats-loading">正在加载…</p>';
     try { s.data = await ctx.api('/api/direct'); } catch (error) { if (ctx.active()) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
     if (!ctx.active()) return;
-    root.innerHTML = `<div class="stats us">${['Cases', 'Uploaders', 'Stage', 'Testers', 'People', 'Limits', 'Banned', 'Terms'].map(name => `<section id="ds${name}"></section>`).join('')}</div>`;
+    root.innerHTML = `<div class="stats us">${['Cases', 'Blocked', 'Uploaders', 'Stage', 'Testers', 'People', 'Limits', 'Banned', 'Terms'].map(name => `<section id="ds${name}"></section>`).join('')}</div>`;
     lists(); limits(); banned(); terms();
   }
-  const lists = () => { cases(); uploaders(); stage(); testers(); people(); };
+  const lists = () => { cases(); blocked(); uploaders(); stage(); testers(); people(); };
 
+  const mutable = c => c.kind === 'report' && c.by_side === 'uploader';   // never who reported, nor who may be in danger
+  const WHY = '<label class="di-why">禁言原因（粉丝会看到）<input class="text-input" id="diWhy" maxlength="40" value="违反聊天规则"></label>';
   function cases() {
     const all = s.data.cases, who = c => c.kind === 'report' ? (c.by_side === 'fan' ? `${c.username} 举报了 ${c.uploader}` : `${c.uploader} 举报了 ${c.username}`) : `${c.username}，在和 ${c.uploader} 的聊天里`;
-    const mutable = c => c.kind === 'report' && c.by_side === 'uploader';   // never who reported, nor who may be in danger
     el('dsCases').innerHTML = `<h2 class="stats-title">需要处理 <small>${all.length ? `${all.length} 件` : '没有'}</small></h2>
       ${all.map(c => `<div class="us-form"><b>${KINDS[c.kind]}</b><p class="stats-note">${esc(who(c))} · ${esc(beijing(c.created_at))}${c.reason ? `<br>原因：${esc(c.reason)}` : ''}</p>
         ${s.look?.id === c.id ? `<ul class="di-said">${s.look.messages.map(m => `<li class="${m.about ? 'is-about' : ''}"><small>${esc(m.author)}${m.side === 'uploader' ? '（UP主）' : ''} · ${esc(beijing(m.at))}</small><span>${esc(m.text)}</span><span class="cr-tools">${m.removed ? '已删除' : tool('message', '删除', c.id, 'danger', String(m.id))}</span></li>`).join('')}</ul>` : ''}
         <span class="cr-tools">${s.look?.id === c.id ? '' : tool('look', '查看消息', c.id, 'go')}${mutable(c) ? tool('mute', '禁言这位粉丝', c.user_id, 'danger') : ''}${c.kind === 'minor' ? tool('adult', '是误会，恢复聊天', c.user_id) : ''}${tool('close', '处理完了', c.id)}</span></div>`).join('')}
-      ${all.some(mutable) ? '<label class="di-why">禁言原因（粉丝会看到）<input class="text-input" id="diWhy" maxlength="40" value="违反聊天规则"></label>' : ''}
+      ${all.some(mutable) ? WHY : ''}
       <p class="stats-note">点「查看消息」会显示这条消息和前后各 10 条，并记录是谁看的。没有人举报的聊天，这里看不到。UP主账号有问题时，请在「用户」里取消关联。可能想伤害自己的消息，粉丝当时已经看到求助电话，收件箱里也会排在最前面。</p>`;
+  }
+  const REASONS = {refused_contact: '联系方式或链接', refused_sexual: '色情内容', refused_paid: '付费内容', refused_word: '后台列出的词', refused_young: '说自己未满 18 岁'};
+  /** The reason for muting has one field: with the cases, or here when none of them needs it. */
+  function blocked() {
+    const all = s.data.blocked, muted = new Set(s.data.people.filter(p => p.muted_at).map(p => p.user_id)), can = p => p.side === 'fan' && !muted.has(p.user_id);
+    el('dsBlocked').innerHTML = `<h2 class="stats-title">被拦下的消息 <small>${all.length ? `近 30 天，${all.length} 人` : '近 30 天没有'}</small></h2>
+      ${all.length ? `<table class="stats-table"><tbody>${all.map(p => `<tr><th scope="row">${esc(p.username)}${p.side === 'uploader' ? '（UP主）' : ''}</th><td>${p.times} 次：${Object.entries(p.why).map(([why, times]) => `${esc(REASONS[why] || why)} ${times}`).join('，')}<br><small>最近 ${esc(beijing(p.last_at))}</small></td>
+        <td class="cr-tools">${can(p) ? tool('mute', '禁言', p.user_id, 'danger') : muted.has(p.user_id) ? '已禁言' : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${all.some(can) && !s.data.cases.some(mutable) ? WHY : ''}
+      <p class="stats-note">系统没有发出这些消息，对方看不到。这里只记次数和原因，不保存内容，30 天后删除。次数多的粉丝可以禁言；UP主账号请在「用户」里取消关联。</p>`;
   }
   const wait = seconds => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} 分钟` : seconds < 86400 ? `${Math.round(seconds / 360) / 10} 小时` : `${Math.round(seconds / 8640) / 10} 天`;
   function uploaders() {

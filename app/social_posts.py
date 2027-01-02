@@ -28,7 +28,7 @@ class Feed:
     # ---- pictures ---------------------------------------------------------------------
     def _uploaded(self, media_id):
         with self.db.connection() as con:
-            return con.execute("SELECT data FROM page_media WHERE id=?", (media_id,)).fetchone()["data"]
+            return pages.picture(con, media_id)[0]
 
     def _picture(self, entry, collection, index):
         """(what the page gets, key of its facts, how to read it)."""
@@ -99,7 +99,9 @@ class Feed:
         return pictures, min(most - len(pictures), sum(post["locked"] for post in posts))
 
     def one(self, con, sid, slug, post_id) -> dict | None:
-        found = next((post for post in self._all(con, sid)[0] if self._address(post) == [slug, post_id]), None)
+        her = None if slug == NOBODY else creators.at(con, self.mode, slug)
+        address = [her["slug"] if her else NOBODY, post_id]
+        found = next((post for post in self._all(con, sid)[0] if self._address(post) == address), None) if her or slug == NOBODY else None
         return self._with_facts([found])[0] if found else None
 
 
