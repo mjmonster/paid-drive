@@ -102,7 +102,7 @@ class FanDesk(talks.Desk):
         return fans.add(con, creator_id, caller["id"][:20], on_trial=True, visitor=caller["id"], underage=caller["underage"])
 
     def shut(self, con, collection):
-        return companion.stage(con, collection["id"]) != "public" or not creators.visible(collection["status"], self.site.app_mode)
+        return not creators.chat_on(con, collection["id"]) or companion.stage(con, collection["id"]) != "public" or not creators.visible(collection["status"], self.site.app_mode)
 
     def closed(self, con, collection):
         return None if self.site.open_to_fans(con, collection) else talks.RESTING

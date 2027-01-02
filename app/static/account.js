@@ -68,14 +68,14 @@
       <form data-form="done" class="acct-more"><h2>${w('email_title')}</h2><p>${w('email_text')}</p>${emailInput('')}${submit('done_button')}</form>`),
     me: () => {
       const {me} = s.data, rows = list => `<ul class="acct-list">${list.join('')}</ul>`;
-      const link = (item, path, note) => `<li><a href="/c/${encodeURIComponent(item.slug)}${path}">${esc(item.name)}</a><span>${note}</span></li>`;
+      const entry = (name, note) => `<li>${name}<span>${note}</span></li>`, link = (item, path, note) => entry(`<a href="/c/${encodeURIComponent(item.slug)}${path}">${esc(item.name)}</a>`, note);
       const loose = me.loose.purchases || me.loose.chats;
       return `<header class="acct-head"><h1>${w('mine')}</h1><p>${esc(me.username)}</p></header>${invitation()}
         ${loose ? card(w('merge_button'), `<p>${w('merge_text')}</p>${button('merge', 'merge_button', 'btn btn-primary btn-block')}`) : ''}
         ${me.pages.length ? card(w('pages_title'), rows(me.pages.map(p => link(p, '', '')))) : ''}
         ${me.subscriptions.length ? card(w('subscriptions_title'), `<ul class="acct-list">${window.PDSubscribe.terms(me.subscriptions)}</ul>`) : ''}
         ${card(w('purchases_title'), me.purchases.length ? rows(me.purchases.map(p => link(p, '', {wechat: '内容 + 微信', contact: '微信'}[p.level] || '内容'))) : `<p>${w('nothing')}</p>`)}
-        ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => link(c, '/chat', `还剩 ${c.left} 条`)))) : ''}
+        ${me.chats.length ? card(w('chats_title'), rows(me.chats.map(c => c.open ? link(c, '/chat', `还剩 ${c.left} 条`) : entry(esc(c.name), `还剩 ${c.left} 条`)))) : ''}
         ${card(w('email_title'), `<p>${w('email_text')}</p><form data-form="email">${emailInput(me.email || '')}<button class="btn btn-ghost btn-block" type="submit">${w('email_button')}</button></form>`)}
         ${phoneCard(me)}
         ${card(w('password_title'), `<p>${w('password_text')}</p><form data-form="password">${input('现在的密码', 'old', 'password', 'current-password', 'maxlength="64"')}${input('新密码（至少 8 位）', 'new', 'password', 'new-password', 'minlength="8" maxlength="64"')}<button class="btn btn-ghost btn-block" type="submit">${w('password_button')}</button></form>`)}

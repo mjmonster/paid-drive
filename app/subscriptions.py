@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing import Annotated
 
-from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, direct_settings, phones, stats
+from . import account_words, companion_fans as fans, companion_stats as chat_stats, companion_visitors as visitors, creators, direct_settings, phones, stats
 from .access import audit, now, trade_taken
 from .payments import new_reference
 
@@ -21,6 +21,7 @@ DAY = 86400
 # What a plan can open. A new feature of the site is one line here, and then a tick box on every plan.
 PERSON = "person"
 FEATURES = {"posts": "付费动态", "companion": "AI 聊天", PERSON: "真人聊天", "wechat": "微信"}
+CHATS = {"companion", PERSON}      # what an uploader's chat switch (creators.chat_on) takes away
 
 
 def _words(longest, shortest=0):
@@ -87,11 +88,23 @@ def on_sale(con, creator_id, user_id=None) -> list:
     ``needs``: what else it takes, to be read before paying."""
     asks = account_words.say(con, "phone_plan") if phones.needed(con, user_id) else None
     return [{**p, **({"needs": asks} if asks and PERSON in p["features"] else {})} for p in map(_plan, con.execute("SELECT * FROM plans WHERE on_sale=1 AND (creator_id IS NULL OR creator_id=?) ORDER BY position,rowid", (creator_id,)))
-            if PERSON not in p["features"] or direct_settings.sold_to(con, user_id, creator_id)]
+            if _can_be_used(con, p, user_id, creator_id)]
 
 
 def may_buy(con, plan, user_id) -> bool:
-    return plan["on_sale"] and (PERSON not in plan["features"] or direct_settings.sold_to(con, user_id, plan["creator_id"]))
+    return plan["on_sale"] and _can_be_used(con, plan, user_id, plan["creator_id"])
+
+
+def _can_be_used(con, plan, user_id, creator_id) -> bool:
+    """Nobody pays for a chat they cannot open: hers is switched off, or the one with a person is not there for them."""
+    if creator_id and CHATS & set(plan["features"]) and not creators.chat_on(con, creator_id):
+        return False
+    return PERSON not in plan["features"] or direct_settings.sold_to(con, user_id, creator_id)
+
+
+def nothing_to_sell(con, creator_id) -> bool:
+    """Her page sells her posts by subscription, and no plan with them is on offer there."""
+    return subscribing(con, creator_id) and not any("posts" in plan["features"] for plan in on_sale(con, creator_id))
 
 
 def holders(con, mode, feature, creator_id) -> int:

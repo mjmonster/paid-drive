@@ -55,6 +55,7 @@ class CreatorChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     slug: str | None = Field(default=None, max_length=200)
     status: str | None = Field(default=None, max_length=20)
+    chat: bool | None = None
 
 
 class CoverSwitch(BaseModel):
@@ -255,11 +256,14 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
                                "preview_count": collection["preview_count"], "items": items},
                 "videos": video_states(collection["id"]), "video_limits": video_rules.LIMITS, "collections": choices()}
 
+    def listed_creators(con) -> list:
+        return [{**c, "nothing_to_sell": subscriptions.nothing_to_sell(con, c["id"])} for c in creators.listing(con, settings.app_mode)]
+
     @application.get(base + "/api/creators", include_in_schema=False)
     def list_creators(request: Request):
         current_admin(request)
         with db.connection() as con:
-            return {"creators": creators.listing(con, settings.app_mode), "mode": settings.app_mode}
+            return {"creators": listed_creators(con), "mode": settings.app_mode}
 
     @application.post(base + "/api/creators", include_in_schema=False)
     def create_creator(payload: CreatorRequest, request: Request):
@@ -280,7 +284,7 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             if not creators.reorder(con, payload.ids):
                 raise HTTPException(409, "列表已有变化，请刷新后再调整顺序。")
             audit(con, "creators_reordered", f"by {session['username']}")
-            return {"creators": creators.listing(con, settings.app_mode)}
+            return {"creators": listed_creators(con)}
 
     @application.patch(base + "/api/creators/{creator_id}", include_in_schema=False)
     def change_creator(creator_id: str, payload: CreatorChange, request: Request):
@@ -294,10 +298,12 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
                     creators.change_slug(con, creator_id, payload.slug)
                 if payload.status is not None:
                     creators.change_status(con, collection, payload.status)
+                if payload.chat is not None:
+                    creators.switch_chat(con, creator_id, payload.chat)
             except ValueError as error:
                 raise HTTPException(422, str(error)) from None
-            audit(con, "creator_changed", f"{creator_id} {payload.status or ''} {payload.slug or ''} by {session['username']}")
-            return {"creators": creators.listing(con, settings.app_mode)}
+            audit(con, "creator_changed", f"{creator_id} {payload.status or ''} {payload.slug or ''} {'' if payload.chat is None else 'chat on' if payload.chat else 'chat off'} by {session['username']}")
+            return {"creators": listed_creators(con)}
 
     @application.get(base + "/api/stats", include_in_schema=False)
     def get_stats(request: Request, days: int = 7, page: str | None = None):

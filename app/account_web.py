@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, phone_web, phones as numbers, subscriptions, uploaders, user_stats
+from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, creators, page as pages, phone_web, phones as numbers, subscriptions, uploaders, user_stats
 from .access import audit, normalize_email
 from .auth import DUMMY_HASH, hash_password, verify_password
 
@@ -118,7 +118,7 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, pho
                   "purchases": [{**p, **page_of(con, p["creator_id"])} for p in accounts.purchases(con, user["id"], settings.app_mode)],
                   "subscriptions": [{**{key: s[key] for key in ("name", "starts_at", "expires_at", "daily_replies")}, "creator": page_of(con, s["creator_id"]) if s["creator_id"] else None}
                                     for s in subscriptions.of_user(con, settings.app_mode, user["id"])],
-                  "chats": [{**page_of(con, fan["creator_id"]), "left": fan["paid_left"]} for fan in (fans.used_by(con, visitor["id"]) if visitor else [])],
+                  "chats": [{**page_of(con, fan["creator_id"]), "left": fan["paid_left"], "open": creators.chat_on(con, fan["creator_id"])} for fan in (fans.used_by(con, visitor["id"]) if visitor else [])],
                   "pages": [page_of(con, creator_id) for creator_id in uploaders.pages_of(con, user["id"])],
                   "loose": {"purchases": accounts.loose_purchases(con, request.state.sid), "chats": len(fans.used_by(con, here["id"])) if here else 0}}
         return {"csrf_token": request.state.csrf, "open": wording.is_open(con), "words": wording.load(con), "agreement": wording.agreement(con), "phone": phone_offered(con, request), "me": me}

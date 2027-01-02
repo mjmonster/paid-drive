@@ -132,14 +132,15 @@ window.PDCompanion = (() => {
     box('#cpStageBox', `<div class="cp-master ${paused ? 'is-paused' : stage === 'public' ? 'is-on' : stage === 'preview' ? 'is-testing' : ''}"><div><h2>${name}的 AI 分身</h2><p class="cp-master-state">${state}</p><p>${says}</p></div>
       <div class="cp-stages" role="group" aria-label="${name}的 AI 分身对谁开放">${position('off', '关闭')}${position('preview', '内部测试', open.length > 0)}${position('public', '对粉丝开放', open.length > 0 || gaps)}</div></div>
       <p class="cp-master-note">只管${name}，不影响其他UP主。${stage !== 'off' && !open.length ? ` <a class="tool-link" href="${esc(address)}" target="_blank" rel="noopener">打开预览页 ↗</a>` : ''}${stage === 'public' && !paused ? ` <a class="tool-link" href="/c/${encodeURIComponent(s.ctx.slug)}/chat" target="_blank" rel="noopener">打开粉丝看到的聊天页 ↗</a>` : ''}</p>
+      ${s.chat_on === false ? `<p class="lk-warn">${name}的聊天已在「UP主」里整个关闭，粉丝现在看不到 AI 聊天。这里可以继续准备和测试，重新打开聊天后生效。</p>` : ''}
       ${!open.length && gaps && stage !== 'public' ? `<p class="lk-warn">对粉丝开放前还差：${esc(gaps)}。</p>` : ''}
       ${(s.advice || []).map(text => `<p class="lk-warn">${esc(text)}</p>`).join('')}${open.length ? `<ul class="cp-ready">${s.ready.map(item => `<li class="${item.done ? 'is-done' : ''}"><span>${item.done ? '✓' : '○'} ${esc(item.label)}</span>${item.done ? '<small>已设置</small>' : `<button type="button" class="tool-link" data-part="${esc(item.part)}">去设置</button>`}</li>`).join('')}</ul>
       <p class="stats-note">每一项都要看过并保存一次，才能打开。</p>` : '<p class="cp-ready is-done">✓ 人设、模型、解锁费、套餐、详情页、聊天文字、18+ 和协议都已设置。</p>'}`);
   }
   /** Something was saved on one of the screens: ask what is still missing. */
   async function recheck() {
-    const {ctx} = s, {ready, stage, advice, intro, terms, missing_for_fans} = await api();
-    if (s.ctx === ctx) { Object.assign(s, {ready, stage, advice, intro, terms, missing_for_fans}); drawStage(); }
+    const {ctx} = s, {ready, stage, chat_on, advice, intro, terms, missing_for_fans} = await api();
+    if (s.ctx === ctx) { Object.assign(s, {ready, stage, chat_on, advice, intro, terms, missing_for_fans}); drawStage(); }
   }
   function drawTuning() {
     // Never a blank form: until packs are saved, prices to start from.

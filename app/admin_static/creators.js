@@ -27,7 +27,7 @@ window.PDCreators = (() => {
         <span class="cr-link">/c/<input name="slug" placeholder="xiaoxia" aria-label="主页链接" required maxlength="80" autocapitalize="off" spellcheck="false"></span>
         <button class="btn btn-primary" type="submit">+ 添加UP主</button>
       </form>
-      <p class="cr-note">这份名单显示在每个主页的「其他UP主」一排，顺序相同，自动去掉本人。排在最前的已启用主页也是网站首页。${s.mode === 'demo' ? '演示模式下，未启用的主页也能打开，但不能购买。' : '未启用的主页访客打不开。'}</p>
+      <p class="cr-note">这份名单显示在每个主页的「其他UP主」一排，顺序相同，自动去掉本人。排在最前的已启用主页也是网站首页。${s.mode === 'demo' ? '演示模式下，未启用的主页也能打开，但不能购买。' : '未启用的主页访客打不开。'}「关闭聊天」后，她的主页照常开放，只是没有 AI 聊天和真人聊天。「聊天可用」时，两种聊天各自在「AI 分身」和「真人聊天」里设置。</p>
       ${s.list.map(item).join('')}</div>`;
   }
   function item(c, i) {
@@ -37,15 +37,16 @@ window.PDCreators = (() => {
     return `<div class="cr-item is-${c.status}">
       <div class="cr-ava">${c.avatar ? `<img src="${esc(s.ctx.base + '/api/page-media/' + encodeURIComponent(c.avatar) + '?size=avatar')}" alt="" loading="lazy">` : esc(c.name.slice(0, 1))}</div>
       <div class="cr-main">
-        <div class="cr-name"><strong>${esc(c.name)}</strong><span class="cr-status ${c.status}">${STATUS[c.status]}</span><span>${c.price_cents == null ? '未定价' : '¥' + esc(yuan(c.price_cents))}</span></div>
+        <div class="cr-name"><strong>${esc(c.name)}</strong><span class="cr-status ${c.status}">${STATUS[c.status]}</span><span class="cr-status${c.chat_on ? ' active' : ''}">${c.chat_on ? '聊天可用' : '聊天已关闭'}</span><span>${c.price_cents == null ? '未定价' : '¥' + esc(yuan(c.price_cents))}</span></div>
         <label class="cr-link">/c/<input value="${esc(c.slug)}" data-creator-slug="${esc(c.id)}" aria-label="${esc(c.name)}的主页链接" maxlength="80" autocapitalize="off" spellcheck="false"></label>
         ${c.status === 'draft' && gaps ? `<span class="cr-gaps">${esc(gaps)}</span>` : ''}
+        ${c.nothing_to_sell ? `<span class="cr-gaps">她的主页改为订阅了，但现在没有可买的付费动态套餐${c.chat_on ? '' : '：包含聊天的套餐已经跟着聊天一起隐藏'}。请在「订阅」里上架一个。</span>` : ''}
       </div>
       <div class="cr-tools">
         ${button('up', '↑', '', i === 0, '前移')}${button('down', '↓', '', i === s.list.length - 1, '后移')}
         ${c.status === 'removed' ? button('draft', '恢复') : button('edit', '编辑主页')
           + (c.status === 'active' ? button('draft', '停用') : button('active', '启用', 'go', Boolean(gaps), gaps))
-          + button('removed', '移除', 'danger')}
+          + (c.chat_on ? button('chat-off', '关闭聊天') : button('chat-on', '打开聊天', 'go')) + button('removed', '移除', 'danger')}
       </div></div>`;
   }
 
@@ -75,6 +76,14 @@ window.PDCreators = (() => {
       const from = ids.indexOf(id), to = from + (action === 'up' ? -1 : 1);
       [ids[from], ids[to]] = [ids[to], ids[from]];
       await save('/api/creators/order', 'PUT', {ids}, '顺序已更新。');
+    } else if (action === 'chat-on') {
+      await change(id, {chat: true}, '聊天已打开。AI 聊天和真人聊天回到各自原来的设置。');
+    } else if (action === 'chat-off' && armed !== action + id) {
+      s.armed = action + id;
+      button.textContent = '确认关闭聊天';
+      s.ctx.toast('关闭后，她的 AI 聊天和真人聊天会立刻停止，按钮、收件箱和包含聊天的套餐都不再显示，包括已经付过钱的粉丝。聊天记录和没用完的回复会保留。再点一次确认。', true);
+    } else if (action === 'chat-off') {
+      await change(id, {chat: false}, '聊天已关闭，主页不受影响。');
     } else if (action === 'removed' && armed !== id) {
       s.armed = id;
       button.textContent = '确认移除';

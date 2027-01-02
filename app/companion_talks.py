@@ -80,7 +80,7 @@ class Site:
         return "、".join(filter(None, gaps))
 
     def open_to_fans(self, con, collection) -> bool:
-        return companion.stage(con, collection["id"]) == "public" and not self.missing_for_fans(con, collection)
+        return creators.chat_on(con, collection["id"]) and companion.stage(con, collection["id"]) == "public" and not self.missing_for_fans(con, collection)
 
     def roster(self, con) -> list:
         """The choosing page's uploaders, each with whether fans can reach her now."""
