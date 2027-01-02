@@ -48,16 +48,18 @@ window.PDDirect = (() => {
       <p class="stats-note">只有打开的UP主，才会卖和显示「真人聊天」。关闭后，以前的消息还能看，但粉丝不能再发，已经付的钱由客服处理。最后一个UP主账号被取消关联时，会自动当作关闭。通常多久回复，是从粉丝第一条没回复的消息算起，取中间值。</p>`;
   }
   function stage() {
-    const on = s.data.stage === 'test';
-    el('dsStage').innerHTML = `<h2 class="stats-title">真人聊天</h2><p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '测试中' : '未开放'}</span><span class="cr-tools"><button type="button" class="${on ? 'danger' : 'go'}" data-di="${on ? 'off' : 'test'}">${on ? '停止测试' : '开始测试'}</button></span></p>
-      <p class="stats-note">测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。「新版」需要先开放，或者用预览链接打开。UP主账号在「我的」里打开「收件箱」回复。现在还不能对所有人开放。</p>`;
+    const at = s.data.stage, ready = s.data.phones_open, button = (action, label, cls) => `<button type="button" class="${cls}" data-di="${action}">${s.armed === action ? '确认' + label : label}</button>`;
+    el('dsStage').innerHTML = `<h2 class="stats-title">真人聊天</h2><p class="us-switch"><span class="cr-status${at === 'off' ? '' : ' active'}">${{off: '未开放', test: '测试中', on: '已开放'}[at]}</span>
+      <span class="cr-tools">${at !== 'on' && ready ? button('on', '对所有人开放', 'go') : ''}${{off: button('test', '开始测试', ready ? '' : 'go'), test: button('off', '停止测试', 'danger'), on: button('shut', '停止开放，回到测试', 'danger')}[at]}</span></p>
+      <p class="stats-note">${at === 'on' ? '所有人都能在打开了真人聊天的UP主那里看到聊天按钮和套餐，订阅并绑定手机号后可以聊。请每天查看收件箱和上面的「需要处理」。停止开放后，已经订阅的顾客也不能再聊，钱由客服处理。'
+        : `测试时，只有下面的账号能看到聊天按钮，顾客看不到任何变化。UP主账号在「我的」里打开「收件箱」回复。${ready ? '对所有人开放前，请确认：打开的UP主每天都有人回复，套餐和价格没有问题，协议和提示已经确认过。' : '要对所有人开放，请先在「用户」里接入短信，并把手机号验证对所有人开放。'}`} 「新版」需要先开放，或者用预览链接打开。</p>`;
   }
   function testers() {
     const all = s.data.testers;
     el('dsTesters').innerHTML = `<h2 class="stats-title">测试账号 <small>${all.length} 个</small></h2>
       <form class="cr-add" id="diTester"><input name="username" maxlength="40" autocomplete="off" required aria-label="用户名" placeholder="用户名"><button class="btn btn-primary" type="submit">添加</button></form>
       ${all.length ? `<table class="stats-table"><tbody>${all.map(t => `<tr><th scope="row">${esc(t.username)}</th><td class="cr-tools"><button type="button" class="danger" data-di="remove" data-id="${esc(t.user_id)}">移除</button></td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">还没有。先在网站上注册一个账号，再把用户名填在这里。</p>'}
-      <p class="stats-note">测试账号也需要包含「真人聊天」的套餐：在「订阅」里新建并上架，测试账号就能看到和购买，顾客看不到；或者在「用户」里直接开通。不要用UP主账号测试自己的主页：自己不能和自己聊天。移除后，写过的消息还在，重新添加就能看到。</p>`;
+      <p class="stats-note">测试账号也需要包含「真人聊天」的套餐：在「订阅」里新建并上架，测试账号就能看到和购买，没有对所有人开放时，顾客看不到；或者在「用户」里直接开通。不要用UP主账号测试自己的主页：自己不能和自己聊天。移除后，写过的消息还在，重新添加就能看到。</p>`;
   }
   function people() {
     const all = s.data.people;
@@ -89,9 +91,10 @@ window.PDDirect = (() => {
     if (s.ctx.active()) { lists(); part(); }
   }
   const one = encodeURIComponent;
-  const ARMED = {leave: '关闭后，已经订阅的粉丝也不能再发消息。再点一次确认。', message: '删除后，双方都看不到这条消息。再点一次确认。', mute: '这位粉丝不能再给任何UP主发消息。再点一次确认。', close: '处理完后，不能再查看这件事的消息。再点一次确认。', unmute: '解除后，马上可以发消息。再点一次确认。', adult: '请先确认对方已满 18 岁。再点一次确认。'};
+  const ARMED = {on: '开放后，所有顾客都能购买包含真人聊天的已上架套餐。再点一次确认。', shut: '停止后，已经订阅的顾客也不能再聊。再点一次确认。', leave: '关闭后，已经订阅的粉丝也不能再发消息。再点一次确认。', message: '删除后，双方都看不到这条消息。再点一次确认。', mute: '这位粉丝不能再给任何UP主发消息。再点一次确认。', close: '处理完后，不能再查看这件事的消息。再点一次确认。', unmute: '解除后，马上可以发消息。再点一次确认。', adult: '请先确认对方已满 18 岁。再点一次确认。'};
   const DO = {
     join: id => change('PUT', '/uploaders/' + one(id), {on: true}, '已打开。'), leave: id => change('PUT', '/uploaders/' + one(id), {on: false}, '已关闭。'),
+    on: () => change('PUT', '/stage', {stage: 'on'}, '已对所有人开放。'), shut: () => change('PUT', '/stage', {stage: 'test'}, '已停止开放，回到测试。'),
     test: () => change('PUT', '/stage', {stage: 'test'}, '测试开始了。'), off: () => change('PUT', '/stage', {stage: 'off'}, '测试已停止。'),
     remove: id => change('DELETE', '/testers/' + one(id), undefined, '已移除。'),
     async look(id) { s.look = {id, ...await s.ctx.api(`/api/direct/cases/${one(id)}/look`, {method: 'POST'})}; cases(); },

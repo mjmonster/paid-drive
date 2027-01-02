@@ -628,6 +628,14 @@ CREATE TABLE IF NOT EXISTS phone_codes (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_phone_codes_phone ON phone_codes(phone_hash, id);
+-- Tencent Cloud's SMS (app/sms.py). keys_locked: SecretId and SecretKey, encrypted. hint: the end of the SecretId.
+CREATE TABLE IF NOT EXISTS sms_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    account_json TEXT NOT NULL,
+    keys_locked TEXT NOT NULL,
+    hint TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS phone_settings (
     id INTEGER PRIMARY KEY CHECK(id=1),
     stage TEXT NOT NULL,

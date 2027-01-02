@@ -1,5 +1,5 @@
 /* Admin 「用户」 tab: the switch that opens accounts, uploader invitations, customers' accounts, and the words of the
- * account pages. Five parts drawn apart, so that using one never loses what was typed in another. */
+ * account pages. Six parts drawn apart, so that using one never loses what was typed in another. */
 window.PDUsers = (() => {
   'use strict';
   const {esc} = window.PDPage;
@@ -19,8 +19,8 @@ window.PDUsers = (() => {
       if (!ctx.active()) return;
       Object.assign(s, {data, found});
     } catch (error) { if (ctx.active()) root.innerHTML = `<p class="stats-loading">${esc(error.message)}</p>`; return; }
-    root.innerHTML = '<div class="stats us"><section id="usAccess"></section><section id="usPhone"></section><section id="usUploaders"></section><section id="usList"></section><section id="usWords"></section></div>';
-    access(); phone(); uploaders(); list(); words();
+    root.innerHTML = '<div class="stats us"><section id="usAccess"></section><section id="usPhone"></section><section id="usSms"></section><section id="usUploaders"></section><section id="usList"></section><section id="usWords"></section></div>';
+    access(); phone(); smsPart(); uploaders(); list(); words();
   }
   const search = (offset = 0) => s.ctx.api('/api/accounts/search', {method: 'POST', body: {q: s.q, offset}});
 
@@ -36,16 +36,31 @@ window.PDUsers = (() => {
   }
 
   const PURPOSES = {register: '绑定', reset: '重设密码'};
-  /** Nothing is really sent yet, so what would have been is shown here. */
+  /** While nothing is really sent, what would have been is shown here. */
   function phone() {
-    const {stage, link, sent, bound, a_day: most} = s.data.phone, on = stage === 'test';
+    const {stage, link, sent, bound, a_day: most, sms, chat_open: chat} = s.data.phone, test = stage === 'test', on = stage === 'on';
+    const open = sms.real && !on ? tool('phone-on', '对所有人开放', {}, 'go') : '';
     el('usPhone').innerHTML = `<h2 class="stats-title">手机号验证 <small>${bound} 个账号已绑定</small></h2>
-      <p class="us-switch"><span class="cr-status${on ? ' active' : ''}">${on ? '测试中' : '未开放'}</span><span class="cr-tools">${on ? tool('phone-off', '停止测试', {}, 'danger') : tool('phone-test', '开始测试', {}, 'go')}</span></p>
-      <p class="stats-note">还没有接入短信服务，所以不会真的发送短信，现在也不能对所有人开放。测试时，验证码显示在这里。只有打开过测试链接的浏览器，以及「真人聊天」里的测试账号，能看到手机号。测试开始后，这些账号要先绑定手机号，才能在真人聊天里发消息。</p>
-      ${on ? `<p class="us-given">测试链接，打开后 7 天内有效。停止测试后失效：<br><strong>${esc(link)}</strong> <button class="tool-link" type="button" data-us="phone-copy">复制</button></p>
-      <p class="us-switch"><b>最近的验证码</b><span class="cr-tools">${tool('phone-again', '刷新')}</span></p>
+      <p class="us-switch"><span class="cr-status${stage === 'off' ? '' : ' active'}">${on ? '已开放' : test ? '测试中' : '未开放'}</span><span class="cr-tools">${open}${test ? tool('phone-off', '停止测试', {}, 'danger') : on ? (chat ? '' : tool('phone-close', '停止开放', {}, 'danger')) : tool('phone-test', '开始测试', {}, sms.real ? '' : 'go')}</span></p>
+      <p class="stats-note">${sms.real ? '短信已接入，验证码会真的发送，按条收费。' : '还没有接入短信，所以不会真的发送短信，也不能对所有人开放。测试时，验证码显示在这里。'}
+        ${on ? `所有人都能在注册时和账号页里绑定手机号，也能用它重设密码。${chat ? '真人聊天已经对所有人开放，需要手机号，所以这里不能停止。请先在「真人聊天」里停止开放。' : '真人聊天现在可以在「真人聊天」里开放。'}`
+          : '测试时，只有打开过测试链接的浏览器，以及「真人聊天」里的测试账号，能看到手机号。测试开始后，这些账号要先绑定手机号，才能在真人聊天里发消息。'}</p>
+      ${sms.failed ? `<p class="us-warn">最近一条短信没有发出去（${when(sms.failed.at)}）：<strong>${esc(sms.failed.why)}</strong>。可以在腾讯云短信的错误码说明里查原因。</p>` : ''}
+      ${test ? `<p class="us-given">测试链接，打开后 7 天内有效。停止测试后失效：<br><strong>${esc(link)}</strong> <button class="tool-link" type="button" data-us="phone-copy">复制</button></p>` : ''}
+      ${test && !sms.real ? `<p class="us-switch"><b>最近的验证码</b><span class="cr-tools">${tool('phone-again', '刷新')}</span></p>
       ${sent.length ? `<table class="stats-table"><thead><tr>${['手机号', '用途', '验证码', '时间'].map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${sent.map(m => `<tr><th scope="row">${esc(m.phone)}</th><td>${PURPOSES[m.purpose]}</td><td><strong>${esc(m.code)}</strong></td><td>${when(m.at)}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">还没有。在网站上点「获取验证码」后，再点「刷新」。</p>'}` : ''}
       <form class="cr-add" id="usPhoneLimit"><label>全站 24 小时内最多发送多少条 <input name="a_day" type="number" min="1" max="10000" step="1" required value="${most}"></label><button class="btn btn-primary" type="submit">保存</button></form>`;
+  }
+  /** Drawn only when it changed: keys that were just typed must survive everything else. */
+  function smsPart() {
+    const {sms, stage} = s.data.phone, line = (name, label, help, more = '') => `<label>${label}<small> ${help}</small><input name="${name}" maxlength="20" required autocomplete="off" value="${esc(sms[name])}" ${more}></label>`;
+    const key = (name, label) => `<label>${label}<input name="${name}" type="password" maxlength="100" autocomplete="new-password" ${sms.ready ? '' : 'required'} placeholder="${sms.ready ? `留空则继续用${name === 'secret_id' ? ` ••••${esc(sms.hint)}` : '已保存的'}` : '从腾讯云复制'}"></label>`;
+    el('usSms').innerHTML = `<h2 class="stats-title">短信服务（腾讯云） <small>${sms.real ? '已接入' : sms.ready ? '已保存' : '未接入'}</small></h2><form id="usSmsForm" class="cp-settings us-form">
+      ${key('secret_id', 'SecretId')}${key('secret_key', 'SecretKey')}
+      ${line('app_id', 'SdkAppId', '短信控制台「应用管理」里的数字', 'inputmode="numeric"')}${line('sign_name', '签名内容', '审核通过的名字，不带【】')}${line('template_id', '模板 ID', '审核通过的验证码模板', 'inputmode="numeric"')}
+      <label class="lk-tick"><span>模板里有两个变量<small>{1} 是验证码，{2} 是有效分钟数（5）。模板里只有验证码时，不要勾选</small></span><input type="checkbox" name="minutes"${sms.minutes ? ' checked' : ''}></label>
+      <p class="stats-note">密钥加密保存，不会再显示。建议在腾讯云新建一个只能发短信的子账号密钥。${sms.live ? '' : '现在是演示模式，保存后也不会真的发送短信。'}</p>
+      <p class="lk-save"><button class="btn btn-primary" type="submit">保存</button>${sms.ready && stage !== 'on' ? '<button class="btn btn-ghost" type="button" data-us="sms-remove">移除</button>' : ''}</p></form>`;
   }
 
   function uploaders() {
@@ -94,6 +109,7 @@ window.PDUsers = (() => {
 
   // ---- changes ------------------------------------------------------------------------
   const ARMED = {open: () => s.data.open ? '关闭后，不登录也能购买和聊天。再点一次确认。' : '开放后，购买和 AI 聊天都需要登录。再点一次确认。', reset: () => '这个账号会在所有设备上退出。再点一次确认。',
+    'phone-on': () => '开放后，所有人都能绑定手机号，短信会按条收费。再点一次确认。', 'phone-close': () => '停止后，不能再绑定手机号，也不能用它重设密码。已绑定的保留。再点一次确认。', 'sms-remove': () => '移除后，不再发送真的短信。再点一次确认。',
     'phone-off': () => '停止后，测试链接失效，已绑定的手机号保留。再点一次确认。', unbind: () => '解绑后，不能再用手机号重设密码，真人聊天前需要重新绑定。再点一次确认。',
     free: () => '清除后，这个邮箱可以给别的账号用。再点一次确认。', disable: () => '停用后不能登录。再点一次确认。', remove: () => '取消后，这个账号不再管理这个主页。再点一次确认。', cancel: () => '撤回后，链接不能再用。再点一次确认。'};
   const user = id => '/api/accounts/users/' + encodeURIComponent(id);
@@ -104,6 +120,8 @@ window.PDUsers = (() => {
     async invite() { const creator_id = el('usCreator').value; s.data = s.link = await s.ctx.api('/api/accounts/invites', {method: 'POST', body: {creator_id}}); },
     'copy-link': () => copy(s.link.url), 'phone-copy': () => copy(s.data.phone.link),
     'phone-test': () => changed('/api/accounts/phone/stage', 'PUT', {stage: 'test'}, '测试开始了。'), 'phone-off': () => changed('/api/accounts/phone/stage', 'PUT', {stage: 'off'}, '测试已停止。'),
+    'phone-on': () => changed('/api/accounts/phone/stage', 'PUT', {stage: 'on'}, '已对所有人开放。'), 'phone-close': () => changed('/api/accounts/phone/stage', 'PUT', {stage: 'off'}, '已停止开放。'),
+    async 'sms-remove'() { await changed('/api/accounts/sms', 'DELETE', undefined, '已移除。'); smsPart(); },
     async 'phone-again'() { s.data = await s.ctx.api('/api/accounts'); },
     async unbind({id}) { await changed(user(id) + '/phone', 'DELETE', undefined, '已解绑手机号。'); s.found = await search(); },
     remove: ({id, page}) => changed(`/api/accounts/uploaders/${encodeURIComponent(id)}/${encodeURIComponent(page)}`, 'DELETE', undefined, '已取消关联。'),
@@ -132,8 +150,8 @@ window.PDUsers = (() => {
     if (chosen && el('usCreator')) el('usCreator').value = chosen;
   });
   document.addEventListener('submit', async event => {
-    const find = event.target.closest('#usFind'), form = event.target.closest('#usWordsForm'), gift = event.target.closest('#usGive'), most = event.target.closest('#usPhoneLimit');
-    if (!find && !form && !gift && !most) return;
+    const find = event.target.closest('#usFind'), form = event.target.closest('#usWordsForm'), gift = event.target.closest('#usGive'), most = event.target.closest('#usPhoneLimit'), sms = event.target.closest('#usSmsForm');
+    if (!find && !form && !gift && !most && !sms) return;
     event.preventDefault();
     try {
       if (gift) {
@@ -142,6 +160,12 @@ window.PDUsers = (() => {
         s.giving = null;
         s.ctx.toast(`已开通。在「订阅」里可以查看和停止。`);
         redraw();
+        return;
+      }
+      if (sms) {
+        const e = sms.elements;
+        await changed('/api/accounts/sms', 'PUT', {...Object.fromEntries(['secret_id', 'secret_key', 'app_id', 'sign_name', 'template_id'].map(name => [name, e[name].value.trim()])), minutes: e.minutes.checked}, '已保存。');
+        smsPart(); redraw();
         return;
       }
       if (most) { await changed('/api/accounts/phone/limit', 'PUT', {a_day: Number(most.elements.a_day.value)}, '已保存。'); redraw(); return; }
