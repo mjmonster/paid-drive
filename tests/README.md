@@ -3,8 +3,11 @@
 在项目根目录运行：
 
 ```bash
-python -m unittest discover -s tests -v
+python tests/run_parallel.py             # 全部测试，几个进程同时运行；部署时用的就是它
+python -m unittest discover -s tests -v  # 逐个运行，显示每个测试的名字
 ```
+
+`run_parallel.py` 只显示失败的测试的输出；它在测试进程里降低密码哈希的强度来节省时间，网站本身不受影响（`test_run_parallel.py`）。
 
 测试使用 Python 标准库 `unittest` 和 FastAPI 的 `TestClient`。每个测试都在临时目录创建独立的图片和 SQLite 数据库，不读取网站的实际数据库、不连接 ZPay、不发送真实邮件，也不依赖演示合集存在。支付平台查询结果使用模拟响应；恢复链接只从隔离的测试数据库读取。
 

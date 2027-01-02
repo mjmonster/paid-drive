@@ -53,11 +53,12 @@ health() {
   done
   return 1
 }
-# Tests run in a throwaway container with no production mounts.
+# Tests run in a throwaway container with no production mounts. They use several processes, and
+# the low CPU share (the site has 1024) makes them give way whenever the live site needs the CPU.
 run_tests() {
-  $SUDO docker run --rm --network none --read-only --tmpfs /tmp:mode=1777 --entrypoint python \
+  $SUDO docker run --rm --cpu-shares 128 --network none --read-only --tmpfs /tmp:mode=1777 --entrypoint python \
     -v "$ROOT/tests:/app/tests:ro,Z" -v "$ROOT/deploy:/app/deploy:ro,Z" -v "$ROOT/.agents:/app/.agents:ro,Z" \
-    "$IMAGE" -m unittest discover -s tests
+    "$IMAGE" tests/run_parallel.py
 }
 # Ownership for the container's UID 10001. Docker Desktop (a Mac rehearsal) maps it itself.
 own() { $SUDO chown "$@" 2>/dev/null || [ "$(uname)" = Darwin ] || die "chown $* failed"; }

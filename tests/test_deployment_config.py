@@ -133,6 +133,11 @@ class DeployScriptTests(unittest.TestCase):
         for folder in ("tests", "deploy", ".agents"):
             self.assertIn(f'-v "$ROOT/{folder}:/app/{folder}:ro,Z"', text)
 
+    def test_release_tests_run_in_parallel_and_give_way_to_the_live_site(self):
+        text = self.SCRIPT.read_text("utf-8")
+        self.assertIn('"$IMAGE" tests/run_parallel.py', text)
+        self.assertRegex(text, r"docker run [^\n]*--cpu-shares 128\b")   # the site's container has 1024
+
     def test_update_applies_env_changes_when_the_code_is_already_current(self):
         """Editing .env (e.g. APP_MODE=live) and running update must restart with it."""
         import os, shutil, subprocess
