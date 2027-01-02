@@ -409,6 +409,7 @@ cd /opt/paiddrive
   sudo docker compose build paid-drive
   sudo docker compose run --rm --no-deps --entrypoint python \
     -v "$PWD/tests:/app/tests:ro,Z" \
+    -v "$PWD/.agents:/app/.agents:ro,Z" \
     -v "$PWD/deploy:/app/deploy:ro,Z" \
     paid-drive -m unittest discover -s tests -v
 )
@@ -978,6 +979,7 @@ never relabelled — then roll it out:
   sudo docker run --rm --network none --read-only \
     --tmpfs /tmp:mode=1777 --entrypoint python \
     -v "$PWD/tests:/app/tests:ro,Z" \
+    -v "$PWD/.agents:/app/.agents:ro,Z" \
     -v "$PWD/deploy:/app/deploy:ro,Z" \
     paiddrive:local -m unittest discover -s tests -v
   sudo docker compose up -d --no-build --force-recreate --wait --wait-timeout 180 paid-drive

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import random
 import tempfile
+import unittest
 from unittest.mock import patch
 
 import httpx
@@ -16,6 +17,9 @@ from app.access import now
 from test_wechat_import_site import LINK, ImportHarness
 
 SCRIPT = Path(__file__).parents[1] / ".agents/skills/wechat-import/scripts/wechat_import.py"
+if not SCRIPT.parents[3].is_dir():
+    # A deploy.sh from before the skill tests the release that brings it, and does not hand this folder to the container.
+    raise unittest.SkipTest("the .agents folder is not here")
 spec = importlib.util.spec_from_file_location("wechat_import", SCRIPT)
 tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)

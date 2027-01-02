@@ -114,6 +114,11 @@ class DeployScriptTests(unittest.TestCase):
         self.assertIn("nginx -t", text)
         self.assertIn("never served publicly", text)  # https refuses demo mode
 
+    def test_the_tests_of_a_release_see_every_folder_they_read(self):
+        text = self.SCRIPT.read_text("utf-8")
+        for folder in ("tests", "deploy", ".agents"):
+            self.assertIn(f'-v "$ROOT/{folder}:/app/{folder}:ro,Z"', text)
+
     def test_update_applies_env_changes_when_the_code_is_already_current(self):
         """Editing .env (e.g. APP_MODE=live) and running update must restart with it."""
         import os, shutil, subprocess

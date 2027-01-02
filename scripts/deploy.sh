@@ -56,7 +56,7 @@ health() {
 # Tests run in a throwaway container with no production mounts.
 run_tests() {
   $SUDO docker run --rm --network none --read-only --tmpfs /tmp:mode=1777 --entrypoint python \
-    -v "$ROOT/tests:/app/tests:ro,Z" -v "$ROOT/deploy:/app/deploy:ro,Z" \
+    -v "$ROOT/tests:/app/tests:ro,Z" -v "$ROOT/deploy:/app/deploy:ro,Z" -v "$ROOT/.agents:/app/.agents:ro,Z" \
     "$IMAGE" -m unittest discover -s tests
 }
 # Ownership for the container's UID 10001. Docker Desktop (a Mac rehearsal) maps it itself.
