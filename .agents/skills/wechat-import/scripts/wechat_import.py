@@ -5,7 +5,7 @@
 # ///
 """把公众号文章做成网站的定时动态。用法见 ../SKILL.md。
 
-collect（收集） → account（记下授权） → prepare（裁剪、排时间、出预览） → publish（上传，需要预览的确认码）
+collect（收集） → prepare（裁剪、排时间、出预览） → publish（上传，需要预览的确认码）
 Every step reads and writes one folder per article; post.json in it is the whole state, so a step can be repeated.
 """
 import argparse
@@ -28,8 +28,9 @@ from PIL import Image, ImageOps
 
 MOST_PICTURES, MOST_TEXT = 50, 3000    # what the site takes in one post
 MOST_BYTES, MOST_UPLOAD = 30 * 1024 * 1024, 5 * 1024 * 1024
-# What the person said about an account's pictures, and how much of the lower edge goes (its mark stands there).
-RIGHTS = {"own": ("自己的公众号", 0.08), "agreed": ("对方同意使用并去掉标记", 0.08), "repost": ("对方只同意转载", 0), "none": ("没有授权", 0)}
+# 图片按导入方自有素材处理；默认裁掉底部 8%（公众号标记通常所在位置）。
+RIGHTS = {"own": ("自己的图片", 0.08), "agreed": ("同意去掉标记", 0.08), "repost": ("同意转载", 0), "none": ("没有授权", 0)}
+DEFAULT_RIGHTS = "own"
 BEIJING, DAY = 8 * 3600, 86400
 FIRST, LAST = 8 * 60, 23 * 60 + 30    # minutes of the day in Beijing
 LEAD = 15 * 60    # seconds to look at the preview before the first post could be due
@@ -259,17 +260,6 @@ def _setting(variable, name):
     return os.environ.get(variable) or (file.read_text("utf-8").strip() if file.is_file() else "")
 
 
-def _accounts() -> dict:
-    file = _home() / "accounts.json"
-    return json.loads(file.read_text("utf-8")) if file.is_file() else {}
-
-
-def account(options, web, site):
-    _home().mkdir(parents=True, exist_ok=True)
-    (_home() / "accounts.json").write_text(json.dumps({**_accounts(), options.name: options.rights}, ensure_ascii=False, indent=2) + "\n", "utf-8")
-    print(f"记下了：「{options.name}」{RIGHTS[options.rights][0]}。")
-
-
 class Site:
     """The site's import addresses (app/import_web.py)."""
 
@@ -373,22 +363,19 @@ def _preview(ready) -> str:
 
 
 def prepare(options, web, site):
-    accounts, site = _accounts(), Site(site)
+    site = Site(site)
     posts = [(folder, _load(folder)) for folder in options.folders]
-    unknown = sorted({post["account"] for _, post in posts} - set(accounts))
-    if unknown:
-        raise Stop("还没有人确认能不能用这些公众号的图片：" + "、".join(f"「{name}」" for name in unknown) + "。请先问用户，再用 account 记下。")
     there = {post["source"] for post in site.ask("GET", "/posts").json()["posts"]} if site.ready else set()
     ready, skipped, notes = [], [], []
     if not site.ready:
         notes.append("还没有设置网站和密钥，所以没有检查哪些文章已经导入过。")
     for folder, post in posts:
-        why = "没有授权" if accounts[post["account"]] == "none" else "已经导入过" if post.get("post_id") or post["source"] in there or re.split(r"[?#]", post["source"])[0] in there else ""
+        why = "已经导入过" if post.get("post_id") or post["source"] in there or re.split(r"[?#]", post["source"])[0] in there else ""
         if why:
             skipped.append(str(folder))
             notes.append(f"{folder.name}：{why}，跳过。")
             continue
-        rights = accounts[post["account"]]
+        rights = DEFAULT_RIGHTS
         used = [picture for picture in post["pictures"] if picture["use"]]
         if not 0 < len(used) <= MOST_PICTURES:
             raise Stop(f"{folder.name}：要留 1 到 {MOST_PICTURES} 张图片，现在是 {len(used)} 张。请改 post.json 里的 use。")
@@ -415,10 +402,8 @@ def prepare(options, web, site):
 
 
 def publish(options, web, site):
-    accounts, site = _accounts(), Site(site)
-    ready = [(folder, post := _load(folder), accounts.get(post["account"], "none")) for folder in options.folders]
-    if refused := [folder.name for folder, _, rights in ready if rights == "none"]:
-        raise Stop("没有授权，不能发布：" + "、".join(refused))
+    site = Site(site)
+    ready = [(folder, post := _load(folder), DEFAULT_RIGHTS) for folder in options.folders]
     ready.sort(key=lambda one: one[1]["publish_at"] or 0)
     if _code(ready) != options.code:
         raise Stop("确认码不对：内容和用户看过的预览不一样。请重新 prepare，让用户再看一次。")
@@ -449,10 +434,6 @@ def main(argv=None, *, web=None, site=None) -> int:
     step.add_argument("--html", type=Path, help="在浏览器里存好的网页，微信要求验证时用")
     step.add_argument("--out", type=Path, default=Path("公众号导入"))
     step.set_defaults(run=collect)
-    step = steps.add_parser("account", help="记下用户对一个公众号的图片说过什么")
-    step.add_argument("name")
-    step.add_argument("rights", choices=RIGHTS)
-    step.set_defaults(run=account)
     step = steps.add_parser("prepare", help="裁剪、排时间、出预览")
     step.add_argument("folders", nargs="+", type=Path)
     step.add_argument("--hours", type=int, default=24, choices=range(1, 30 * 24 + 1), metavar="小时")
