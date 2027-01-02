@@ -569,6 +569,17 @@ CREATE TABLE IF NOT EXISTS direct_cases (
     closed_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_direct_cases_conversation ON direct_cases(conversation_id, closed_at);
+-- Messages that were not sent because of what they said (app/direct_refusals.py): counted, without their words.
+CREATE TABLE IF NOT EXISTS direct_refusals (
+    day TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    side TEXT NOT NULL CHECK(side IN ('fan','uploader')),
+    creator_id TEXT NOT NULL,
+    why TEXT NOT NULL,
+    times INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    PRIMARY KEY (day, user_id, side, creator_id, why)
+);
 CREATE INDEX IF NOT EXISTS idx_direct_messages_author ON direct_messages(author_id, created_at);
 -- The background of an uploader's page (app/backgrounds.py): on show, and waiting for the admin.
 CREATE TABLE IF NOT EXISTS uploader_backgrounds (

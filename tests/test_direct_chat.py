@@ -817,6 +817,16 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.open("return went;", closed=401), ["/account?next=%2Fchat%2Fpeach"])
         self.assertEqual(self.open("return went;", closed=403), ["/u/peach"])
 
+    def test_the_rules_stand_above_the_messages_for_both_sides(self):
+        fan = self.open("return b.find('#talk').innerHTML;", [said(1)])
+        self.assertIn(WORDS["talk_rules"], fan)
+        for word in ("18", "联系方式"):
+            self.assertIn(word, WORDS["talk_rules"])
+            self.assertIn(word, WORDS["desk_rules"])
+        her = self.open("return b.find('#talk').innerHTML;", [said(1)], other={"nickname": "糖糖", "days_left": 3}, me=TAO)
+        self.assertIn(WORDS["desk_rules"], her)
+        self.assertNotIn(WORDS["talk_rules"], her)
+
     def test_the_uploader_sees_the_same_window_with_the_sides_swapped(self):
         shown = self.open("const state = {me: data.talk.other, other: {nickname: '糖<i>糖', days_left: 6}, messages: data.talk.messages, more: false, unsent: []}; return [PDSocialView.talk(state), PDSocialView.said(state)];",
                           [said(1, "在吗", mine=False), said(2, "在的")])

@@ -9,7 +9,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, creators, direct_access as access, direct_cases as cases, direct_messages as messages, direct_people as people, direct_rules as rules, direct_settings as chat, direct_terms as terms, nicknames, page as pages, social_words, subscriptions
+from . import accounts, creators, direct_access as access, direct_cases as cases, direct_messages as messages, direct_people as people, direct_refusals as refusals, direct_rules as rules, direct_settings as chat, direct_terms as terms, nicknames, page as pages, social_words, subscriptions
 from .access import now
 from .meter import Meter
 from .social_uploaders import days_left
@@ -55,9 +55,9 @@ def waiting(con, user_id) -> int | None:
 
 
 class Refused(Exception):
-    """Not sent. ``help``: and yet they may be in danger."""
-    def __init__(self, status, detail, help=False):
-        self.status, self.detail, self.help = status, detail, help
+    """Not sent. ``help``: and yet they may be in danger. ``why``: what was wrong with the words (app/direct_rules.py)."""
+    def __init__(self, status, detail, help=False, why=None):
+        self.status, self.detail, self.help, self.why = status, detail, help, why
 
 
 def register(application, *, settings, db, catalog, check_csrf):
@@ -89,13 +89,19 @@ def register(application, *, settings, db, catalog, check_csrf):
         if not messages.saved_before(con, conversation_id, request.state.user, payload.client_id) and not help:
             why = rules.refusal(payload.text, chat.banned(con), page)
             if why:
-                raise Refused(422, social_words.load(con)[why])
+                raise Refused(422, social_words.load(con)[why], why=why)
         try:
             return messages.write(con, conversation_id, side, request.state.user, payload.client_id, payload.text, chat.limits(con), whatever_was_sent=help)
         except messages.TooMany as error:
             raise Refused(429, str(error), help) from None
         except ValueError as error:
             raise Refused(422, str(error), help) from None
+
+    def counted_refusal(error, request, side, creator_id):
+        """After the transaction that the refusal undid. Too many or too long is no attempt to do what is not allowed."""
+        if error.why:
+            with db.transaction() as con:
+                refusals.note(con, request.state.user, side, creator_id, error.why)
 
     # ---- the fan's side -----------------------------------------------------------------------
     def fan_of(con, request, slug) -> dict:
@@ -150,21 +156,30 @@ def register(application, *, settings, db, catalog, check_csrf):
     def write_to_her(slug: str, payload: MessageForm, request: Request):
         """Sending. The answer is the message as it was saved, also when it had been saved before."""
         check_csrf(request)
-        with db.transaction() as con:
-            her = fan_of(con, request, slug)
-            ready(her)
-            user_id, conversation_id = request.state.user, messages.begin(con, request.state.user, her["id"])
-            found = rules.guard(payload.text, messages.latest(con, conversation_id, EARLIER))
-            help = found == rules.CRISIS
-            if her["stands"] != access.OPEN:
-                why = {access.MUTED: "refused_muted", access.ENDED: "refused_ended", access.OFF: "refused_off"}[her["stands"]]
-                raise Refused(403, social_words.load(con)[why].replace("{原因}", people.muted(con, user_id) or ""), help)
-            sent = write(con, conversation_id, "fan", payload, request, help=help)
-            if found:   # delivered, and someone has to look
-                cases.open_for(con, cases.CRISIS if help else cases.MINOR, sent["id"])
-            if found == rules.MINOR:
-                people.set_minor(con, user_id, True)
-            return {**sent, **({"help": True} if help else {"closed": True} if found else {})}
+        found = None
+        try:
+            with db.transaction() as con:
+                her = fan_of(con, request, slug)
+                ready(her)
+                user_id, conversation_id = request.state.user, messages.begin(con, request.state.user, her["id"])
+                found = rules.guard(payload.text, messages.latest(con, conversation_id, EARLIER))
+                help = found == rules.CRISIS
+                if her["stands"] != access.OPEN:
+                    why = {access.MUTED: "refused_muted", access.ENDED: "refused_ended", access.OFF: "refused_off"}[her["stands"]]
+                    raise Refused(403, social_words.load(con)[why].replace("{原因}", people.muted(con, user_id) or ""), help)
+                sent = write(con, conversation_id, "fan", payload, request, help=help)
+                if found:   # delivered, and someone has to look
+                    cases.open_for(con, cases.CRISIS if help else cases.MINOR, sent["id"])
+                if found == rules.MINOR:
+                    people.set_minor(con, user_id, True)
+                return {**sent, **({"help": True} if help else {"closed": True} if found else {})}
+        except Refused as error:
+            counted_refusal(error, request, "fan", her["id"])
+            if found != rules.MINOR:
+                raise
+            with db.transaction() as con:   # a new one: the refusal undid the first. Not delivered, but what they said counts
+                people.set_minor(con, request.state.user, True)
+            return {"closed": True}
 
     def counted(con, user_id) -> dict:
         mine, slugs = talks(con, settings.app_mode, user_id), {c["id"]: c["slug"] for c in creators.names(con)}
@@ -251,11 +266,15 @@ def register(application, *, settings, db, catalog, check_csrf):
     @application.post(BASE + "/{conversation_id}/messages", include_in_schema=False)
     def answer(conversation_id: str, payload: MessageForm, request: Request):
         check_csrf(request)
-        with db.transaction() as con:
-            pair = desk_of(con, request, conversation_id)
-            if people.is_minor(con, pair["user_id"]):
-                raise Refused(403, social_words.load(con)["refused_minor"])
-            return write(con, conversation_id, "uploader", payload, request, page=pages.load(con, catalog.get(pair["creator_id"])))
+        try:
+            with db.transaction() as con:
+                pair = desk_of(con, request, conversation_id)
+                if people.is_minor(con, pair["user_id"]):
+                    raise Refused(403, social_words.load(con)["refused_minor"])
+                return write(con, conversation_id, "uploader", payload, request, page=pages.load(con, catalog.get(pair["creator_id"])))
+        except Refused as error:
+            counted_refusal(error, request, "uploader", pair["creator_id"])
+            raise
 
     @application.post(BASE + "/{conversation_id}/read", include_in_schema=False)
     def read_by_uploader(conversation_id: str, payload: ReadForm, request: Request):

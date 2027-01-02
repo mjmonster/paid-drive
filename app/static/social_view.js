@@ -115,7 +115,7 @@ window.PDSocialView = (() => {
     : ended ? t('refused_ended') + (renew ? `<button class="s-btn s-orange s-small" type="button" data-do="talk-plans">${t('talk_renew')}</button>` : '') : '';
   function talk({other, longest, ...state}) {
     const why = shut(state);
-    return `${head(other)}
+    return `${head(other)}<p class="s-rules">${other.slug ? t('talk_rules') : t('desk_rules')}</p>
       <div class="s-said" id="sSaid" role="log"></div><button class="s-new" id="sNew" type="button" data-do="talk-down" hidden>${t('talk_new')}</button>
       ${why ? `<div class="s-shut" role="status">${why}</div>` : `<form class="s-write" data-form="talk"><textarea id="sWrite" name="text" rows="1" maxlength="${longest}" placeholder="${t('talk_write')}" aria-label="${t('talk_write')}"></textarea><button class="s-round s-dark" type="submit" aria-label="${t('talk_send')}">${ic('send')}</button></form>`}`;
   }

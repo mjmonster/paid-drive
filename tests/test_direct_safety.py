@@ -124,6 +124,22 @@ class RuleTests(SafetyHarness):
         self.ok(self.desk("POST", f"/people/{case['user_id']}/adult"))
         self.ok(self.write(self.fan, "是开玩笑的"))
 
+    def test_who_says_they_are_under_18_loses_the_chat_also_when_the_message_cannot_be_sent(self):
+        """Refused for something else, or too many: what they said about their age still counts."""
+        self.ok(self.desk("PUT", "/limits", {"longest": 30, "a_minute": 60, "a_day": 1}))
+        for text in ("我今年15岁，加我微信 abc12345", "我今年15岁", "我今年15岁" + "。" * 40):
+            with self.subTest(text=text):
+                self.assertTrue(self.ok(self.write(self.fan, text))["closed"])
+                self.assertTrue(self.ok(self.window(self.fan))["closed"])
+                person, = self.ok(self.desk("GET"))["people"]
+                self.ok(self.desk("POST", f"/people/{person['user_id']}/adult"))
+                self.assertEqual(self.texts(), ["在吗"])          # not delivered
+
+    def test_a_first_message_that_closes_the_chat_leaves_no_empty_conversation(self):
+        new = self.joined("new")
+        self.assertTrue(self.ok(self.write(new, "我今年15岁，加我微信 abc12345"))["closed"])
+        self.assertEqual(len(self.rows("SELECT id FROM direct_conversations")), 1)
+
     def test_an_answer_to_a_question_about_age_counts_too(self):
         self.ok(self.answer(self.her, self.conversation, "你多大呀？"))
         self.assertTrue(self.ok(self.write(self.fan, "15"))["closed"])
@@ -149,6 +165,39 @@ class RuleTests(SafetyHarness):
                 self.refused(self.write(self.fan, text), word)
                 self.refused(self.answer(self.her, self.conversation, text), word)
         self.assertEqual(self.texts(), ["在吗"])
+
+    def test_contact_details_are_recognised_however_they_are_written(self):
+        for text in ("加v abc12345", "+V：abc12345", "加薇 abc12345", "威信：abc12345", "扣扣 12345678", "抖音号 abc12345", "小红书搜 abc12345", "tg: @abcde", "telegram：abcde",
+                     "138-1234-5678", "一三八一二三四五六七八", "幺三八 一二三四 五六七八", "138.1234.5678", "me@example.com", "看 example.com", "example点com", "t.me/abcde"):
+            with self.subTest(text=text):
+                self.refused(self.write(self.fan, text), "联系方式")
+                self.refused(self.answer(self.her, self.conversation, text), "联系方式")
+        self.assertEqual(self.texts(), ["在吗"])
+
+    def test_numbers_and_names_of_apps_in_ordinary_talk_go_through(self):
+        self.ok(self.desk("PUT", "/limits", {"longest": 500, "a_minute": 60, "a_day": 1000}))
+        for text in ("今天看了 v8 引擎", "我在抖音看到你的", "订单号 2027010205530526005711359520", "2027-01-02 13:00 见", "价格 12345678", "你微信头像真好看", "解锁微信要多少钱", "一二三四五六七八九十", "3点到家", "小红书 iphone 壳推荐",
+                     "I like the line of that, really", "要加 vitamin 吗", "1999年12月31日 生日"):
+            with self.subTest(text=text):
+                self.ok(self.write(self.fan, text))
+
+    def test_more_ways_to_say_that_one_is_under_18(self):
+        self.ok(self.desk("PUT", "/limits", {"longest": 500, "a_minute": 60, "a_day": 1000}))
+        user = self.rows("SELECT id FROM users WHERE username='小糖'")[0]["id"]
+        for text in ("我才16", "我今年才 16 啦", "我还没满18", "我不满十八岁", "我还没到18岁呢", "我未满 18 周岁", "我10后", "我是2012年出生的", "我12年的"):
+            with self.subTest(text=text):
+                self.assertTrue(self.ok(self.write(self.fan, text)).get("closed"))
+                self.ok(self.desk("POST", f"/people/{user}/adult"))
+
+    def test_adults_who_talk_about_age_are_not_shut_out(self):
+        self.ok(self.desk("PUT", "/limits", {"longest": 500, "a_minute": 60, "a_day": 1000}))
+        for text in ("我女儿15岁", "我15岁的时候", "我今年18岁", "我没满18岁的时候", "我95后", "我1999年出生的", "我10年的老粉了", "我才16号到", "我还没到18楼"):
+            with self.subTest(text=text):
+                self.assertNotIn("closed", self.ok(self.write(self.fan, text)))
+
+    def test_she_cannot_say_that_she_is_under_18(self):
+        self.refused(self.answer(self.her, self.conversation, "我今年16岁"), "18")
+        self.ok(self.answer(self.her, self.conversation, "你满18岁了吗"))
 
     def test_she_cannot_give_away_what_fans_pay_for(self):
         def sell(content):
@@ -179,6 +228,44 @@ class RuleTests(SafetyHarness):
         self.ok(self.desk("PUT", "/limits", {"longest": 500, "a_minute": 60, "a_day": 2}))
         self.refused(self.write(self.fan, "https://x.cn"))
         self.ok(self.write(self.fan, "第二条"))
+
+
+class BlockedTests(SafetyHarness):
+    """Who keeps trying what is not allowed: how often and why, never what they wrote."""
+    def blocked(self):
+        return self.ok(self.desk("GET"))["blocked"]
+
+    def test_the_portal_counts_blocked_messages_of_both_sides_without_their_words(self):
+        for text in ("加我微信 abc12345", "138-1234-5678", "约炮吗"):
+            self.refused(self.write(self.fan, text))
+        self.refused(self.answer(self.her, self.conversation, "me@example.com"))
+        fan, her = self.blocked()                                      # who tried most is on top
+        self.assertEqual((fan["username"], fan["side"], fan["times"], fan["why"]), ("小糖", "fan", 3, {"refused_contact": 2, "refused_sexual": 1}))
+        self.assertEqual((her["username"], her["side"], her["times"], her["why"]), ("taotao", "uploader", 1, {"refused_contact": 1}))
+        for secret in ("abc12345", "5678", "example.com"):
+            self.assertNotIn(secret, self.desk("GET").text)
+
+    def test_too_many_or_too_long_is_not_an_attempt(self):
+        self.ok(self.desk("PUT", "/limits", {"longest": 5, "a_minute": 60, "a_day": 1}))
+        self.assertEqual(self.write(self.fan, "再来一条").status_code, 429)
+        self.refused(self.write(self.fan, "这一条实在太长了"))
+        self.assertEqual(self.blocked(), [])
+
+    def test_it_is_forgotten_after_thirty_days(self):
+        from app import direct_refusals
+        self.refused(self.write(self.fan, "me@example.com"))
+        self.days = 29
+        self.csrf = self.login()
+        self.assertEqual(len(self.blocked()), 1)
+        self.days = 31
+        self.csrf = self.login()
+        self.assertEqual(self.blocked(), [])
+        with self.app.state.db.transaction() as con:
+            direct_refusals.forget_old(con)
+        self.assertEqual(self.rows("SELECT * FROM direct_refusals"), [])
+
+    def test_the_agreement_says_that_attempts_are_counted(self):
+        self.assertIn("次数", self.ok(self.desk("GET"))["terms"]["agreement"])
 
 
 class CaseTests(SafetyHarness):

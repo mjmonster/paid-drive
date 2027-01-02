@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_settings as chat, direct_terms as terms, subscriptions
+from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_refusals as refusals, direct_settings as chat, direct_terms as terms, subscriptions
 from .access import audit
 
 
@@ -47,7 +47,7 @@ def register(application, *, base, settings, db, current_admin):
                                "subscribers": subscriptions.holders(con, settings.app_mode, subscriptions.PERSON, c["id"]),
                                "plans": sum(subscriptions.PERSON in p["features"] and p["on_sale"] and p["creator_id"] in (None, c["id"]) for p in plans)}
                               for c in creators.names(con) if creators.status(con, c["id"]) != "removed"],
-                "banned": chat.banned(con), "people": people.restricted(con), "cases": [{**case, "uploader": names.get(case["creator_id"])} for case in cases.listing(con)]}
+                "banned": chat.banned(con), "people": people.restricted(con), "blocked": refusals.listing(con), "cases": [{**case, "uploader": names.get(case["creator_id"])} for case in cases.listing(con)]}
 
     def change(request, event, reference, work):
         """One change in one transaction, with who made it. ``work`` answers False when there was nothing to change."""
