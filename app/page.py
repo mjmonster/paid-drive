@@ -420,12 +420,22 @@ def for_viewer(content, collection, unlocked: bool, payer_count: int, wechat: bo
 
 # ---- storage -------------------------------------------------------------
 
-def load(con, collection) -> dict:
-    row = con.execute("SELECT content_json FROM pages WHERE collection_id=?", (collection["id"],)).fetchone()
-    if not row:
+def saved(con, collection_id) -> str | None:
+    """A page as it is kept. The same text is the same page, so it also says whether anything changed."""
+    row = con.execute("SELECT content_json FROM pages WHERE collection_id=?", (collection_id,)).fetchone()
+    return row and row["content_json"]
+
+
+def opened(text, collection) -> dict:
+    """What ``saved`` gave, ready to use."""
+    if text is None:
         return seed(collection)
-    content = json.loads(row["content_json"])
+    content = json.loads(text)
     return {**content, "feed": {"edited_label": EDITED_LABEL, **content["feed"]}, "subscribe": _subscribe(content.get("subscribe")), "schedule": _schedule(content.get("schedule"))}   # pages saved before there were any
+
+
+def load(con, collection) -> dict:
+    return opened(saved(con, collection["id"]), collection)
 
 
 def store(con, collection_id, content):

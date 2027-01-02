@@ -43,6 +43,11 @@ A new page or step: call `arrived` or `note` in `social.js`, add it to `STEPS` i
 
 The server sends each picture's size and main colour first, so nothing moves while pictures load. The feed asks for copies of at most 560 px, 20 posts at a time. Over the server's 3 Mbps line that is still the limit when many visitors come at once: free pictures could go to a CDN.
 
+## Speed
+
+- **Posts:** each request puts all posts in order but writes out only the 20 it sends. What an uploader's page holds is kept in memory with what it was made from, and compared on every request, so a saved page shows at once (`_Views` in `app/social_posts.py`). Subscribers and strangers have separate copies.
+- **Compression:** nginx compresses `/assets/` and the list of posts, nothing else (`deploy/nginx.conf.example`). It works after `scripts/deploy.sh https` has installed the new file; `update` does not do that.
+
 ## Not in it yet
 
 - Most of the one-to-one chat with a person (`docs/CHAT_SYSTEM.md`): only named test accounts see it, at `/chat/<uploader>`. For everyone else the chat button opens the AI chat, and is not shown for an uploader without one. The red number on 聊天 stays hidden for who has no such conversation.

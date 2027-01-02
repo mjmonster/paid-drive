@@ -67,6 +67,20 @@ class NginxConfigurationTests(unittest.TestCase):
         self.assertLess(rate * 2, 3_000_000, "two viewers must fit in the 3 Mbps line")
         self.assertIn("proxy_pass http://127.0.0.1:8092;", block)
 
+    def test_https_compresses_scripts_and_the_feed_and_nothing_with_a_secret(self):
+        """An answer that holds a secret must not be compressed: its length could give the secret away (BREACH)."""
+        import re
+        result = render_config("photos.example.org", "https", 8092)
+        blocks = dict(re.findall(r"location ([^{]+?) \{(.*?)\n    \}", result[result.index("listen 443"):], re.S))
+        self.assertEqual({place for place, block in blocks.items() if "gzip on;" in block}, {"/assets/", "= /api/social/posts"})
+        self.assertEqual(result.count("gzip on;"), 2)
+        for place, kinds in (("/assets/", ("text/css", "text/javascript")), ("= /api/social/posts", ("application/json",))):
+            with self.subTest(place=place):
+                types = re.search(r"gzip_types ([^;]+);", blocks[place]).group(1).split()
+                self.assertLessEqual(set(kinds), set(types))
+                self.assertIn("gzip_vary on;", blocks[place])
+                self.assertIn("proxy_pass http://127.0.0.1:8092;", blocks[place])
+
     def test_every_https_location_passes_the_real_visitor_address(self):
         """nginx drops inherited proxy_set_header lines as soon as a location sets its own."""
         import re
