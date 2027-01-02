@@ -6,7 +6,7 @@ browser, page and day holds that browser's counters, so unique visitors is a
 row count. The browser is identified only by a one-way hash of its session id.
 Days follow China time; demo and live are counted apart.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -31,6 +31,17 @@ def window(days: int) -> tuple[str, str]:
     return (today - timedelta(days=max(1, min(int(days), MAX_DAYS)) - 1)).isoformat(), today.isoformat()
 
 
+def days_of(days: int) -> list[str]:
+    """The latest ``days`` China days, oldest first."""
+    first = date.fromisoformat(window(days)[0])
+    return [(first + timedelta(days=n)).isoformat() for n in range(max(1, min(int(days), MAX_DAYS)))]
+
+
+def start_of(day: str) -> int:
+    """When that China day began."""
+    return int(datetime.fromisoformat(day).replace(tzinfo=CHINA).timestamp())
+
+
 def visitor_id(session_id: str) -> str:
     return hashlib.sha256(("page-stats:" + session_id).encode()).hexdigest()[:32]
 
@@ -52,7 +63,7 @@ def record(con, mode: str, collection_id: str, session_id: str, kind: str, times
 
 def moved(con, old_session: str, new_session: str):
     """The browser got a new session: it stays the same visitor, with the same page of a running test."""
-    for table in ("page_visits", "visitor_sources", "experiment_assignments", "social_steps"):
+    for table in ("page_visits", "visitor_sources", "experiment_assignments", "social_steps", "register_steps"):
         con.execute(f"UPDATE {table} SET visitor=? WHERE visitor=?", (visitor_id(new_session), visitor_id(old_session)))
 
 
@@ -118,7 +129,7 @@ def report(con, mode: str, days: int, collection_id: str | None = None, timestam
     days = max(1, min(int(days), MAX_DAYS))
     today = datetime.fromtimestamp(timestamp or now(), CHINA).date()
     labels = [(today - timedelta(days=offset)).isoformat() for offset in range(days - 1, -1, -1)]
-    start = int(datetime.fromisoformat(labels[0]).replace(tzinfo=CHINA).timestamp())
+    start = start_of(labels[0])
     scope, only = (" AND collection_id=?", (collection_id,)) if collection_id else ("", ())
     window = (mode, labels[0], labels[-1], *only)
 
@@ -216,7 +227,7 @@ def ab_report(con, mode: str, collection_id: str, offers, days: int, timestamp: 
     days = max(1, min(int(days), MAX_DAYS))
     today = datetime.fromtimestamp(timestamp or now(), CHINA).date()
     labels = [(today - timedelta(days=offset)).isoformat() for offset in range(days - 1, -1, -1)]
-    start = int(datetime.fromisoformat(labels[0]).replace(tzinfo=CHINA).timestamp())
+    start = start_of(labels[0])
     variants = {"a": _ab_empty(), "b": _ab_empty()}
     daily = {d: {"a": _ab_empty(), "b": _ab_empty()} for d in labels}
 

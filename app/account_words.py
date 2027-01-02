@@ -11,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from .access import now
 
-AGREEMENT = """一、账号
+VISITS = "我们还会记录你注册时来自哪个渠道，以及你使用本站的日期。"   # app/user_stats.py
+AGREEMENT = f"""一、账号
 账号由用户名和密码组成，不需要手机号。请保管好密码，不要把账号借给别人。
 
 二、购买和订阅
@@ -24,7 +25,7 @@ AGREEMENT = """一、账号
 使用 AI 聊天前，还需要年满 18 周岁，并同意它的《服务协议》和《隐私政策》。
 
 四、我们保存什么
-用户名、加密后的密码、注册和登录时间、你购买的内容，以及你自愿填写的邮箱。我们看不到你的密码。下单时，我们会保存 IP 地址（用来推算所在城市）、设备和浏览器类型，以及你从哪个渠道来到本站。如果你使用 AI 聊天，聊天也会和账号关联。我们用 Cookie 记住你的浏览器和登录状态。
+用户名、加密后的密码、注册和登录时间、你购买的内容，以及你自愿填写的邮箱。我们看不到你的密码。下单时，我们会保存 IP 地址（用来推算所在城市）、设备和浏览器类型，以及你从哪个渠道来到本站。如果你使用 AI 聊天，聊天也会和账号关联。{VISITS}我们用 Cookie 记住你的浏览器和登录状态。
 
 五、用来做什么
 让你换手机后仍能看到已购内容，处理付款、核对异常付款，统计访问和销售，以及在你联系客服时找到你的账号和订单。
@@ -149,6 +150,11 @@ def agreement(con) -> dict:
     """The text, and an id made from it: another text is another id."""
     text = load(con)["agreement"]
     return {"id": hashlib.sha256(text.encode()).hexdigest()[:16], "text": text}
+
+
+def behind(con) -> bool:
+    """The saved agreement is from before the days of use were kept, or leaves them out. It never changes by itself."""
+    return "使用本站的日期" not in load(con)["agreement"]
 
 
 def keep_agreement(con) -> str:

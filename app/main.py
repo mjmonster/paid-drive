@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
-from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_refusals, direct_terms, direct_web, experiments, import_web, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions
+from . import account_web, account_words, accounts, admin_web, auth, bpage, browser_sessions as sessions, chat_terms, companion_public, companion_talks, creators, direct_access, direct_messages, direct_refusals, direct_terms, direct_web, experiments, import_web, order_clients, pack_orders, page as pages, social_web, social_words, sources, stats, subscription_web, subscriptions, user_stats
 from .access import (MY_ORDER, audit, email_hint, enqueue_link, fulfil_order, issue_video_link, normalize_email,
                      now, order_payload, session_purchase, token_hash, video_link_valid)
 from .catalog import Catalog
@@ -298,6 +298,8 @@ def create_app(settings: Settings | None = None):
         with db.connection() as con:
             return unlocked(con, request.state.sid, collection_id, settings.app_mode)
 
+    activity = user_stats.Activity(db)
+
     @application.middleware("http")
     async def browser_session(request, call_next):
         # Public CSS/JS and the provider callback need no browser session.
@@ -330,6 +332,10 @@ def create_app(settings: Settings | None = None):
             response = JSONResponse({"detail": "请求内容过大。"}, status_code=413)
         else:
             response = await call_next(request)
+        # Read after the answer: logging in and registering count too.
+        user = getattr(request.state, "user", None) if needs_session else None
+        if user and activity.is_use(request.method, response.status_code, response.headers.get("Content-Type", "")):
+            activity.note(user)
         # Never with a public answer: a shared cache could keep the cookie and hand this buyer's access to others.
         if (needs_session and session and not getattr(request.state, "new_cookie", None)
                 and "public" not in response.headers.get("Cache-Control", "") and renew_session(session)):

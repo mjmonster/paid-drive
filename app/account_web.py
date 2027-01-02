@@ -5,9 +5,10 @@ a cookie of its own; this keeps the two on the same person.
 """
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import FileResponse
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, subscriptions, uploaders
+from . import account_words as wording, accounts, browser_sessions as sessions, companion_fans as fans, companion_visitors as visitors, page as pages, subscriptions, uploaders, user_stats
 from .access import audit, normalize_email
 from .auth import DUMMY_HASH, hash_password, verify_password
 
@@ -29,6 +30,10 @@ class LoginForm(Form):
 class RegisterForm(LoginForm):
     agreement: str = Field(max_length=40)      # the id of the text that was shown
     invite: str | None = Field(default=None, max_length=100)
+
+
+class StepForm(Form):
+    step: Literal["opened"]                    # the page's only news; the server sees the other steps itself
 
 
 class InviteForm(Form):
@@ -121,11 +126,23 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
         with db.connection() as con:
             return described(con, request)
 
+    @application.post(BASE + "/step", status_code=204, include_in_schema=False)
+    def report_step(payload: StepForm, request: Request):
+        """The page shows the form to register, for the statistics."""
+        check_csrf(request)
+        limit("account-step:" + address(request), 600, 60)   # many phones share an address
+        with db.transaction() as con:
+            user_stats.step(con, settings.app_mode, request.state.sid, payload.step)
+        return Response(status_code=204)
+
     @application.post(BASE + "/register", include_in_schema=False)
     def sign_up(payload: RegisterForm, request: Request, response: Response):
         """Open to everyone while the admin allows it, and always with an uploader's invitation. Logs in at once."""
         check_csrf(request)
         limit("account-new:" + address(request), 20, 3600)   # many phones share an address
+        if not payload.invite:   # an invited uploader is no customer
+            with db.transaction() as con:   # kept also when it is refused
+                user_stats.step(con, settings.app_mode, request.state.sid, "tried")
         name, password = valid(accounts.check_name, payload.username), valid(accounts.check_password, payload.password)
         secret = hash_password(password)   # slow on purpose, so not while the database is held
         with db.transaction() as con:
@@ -140,6 +157,8 @@ def register(application, *, settings, db, catalog, limit, check_csrf, chat, htm
             if payload.invite and not uploaders.accept(con, payload.invite, user_id):
                 raise HTTPException(400, GONE)
             renew(con, request, user_id)
+            if not payload.invite:
+                user_stats.step(con, settings.app_mode, request.state.sid, "done", user_id)
             take(con, request, response, user_id)
             audit(con, "account_created", user_id)
             return described(con, request)

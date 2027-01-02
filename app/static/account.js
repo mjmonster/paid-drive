@@ -6,7 +6,7 @@
   const {esc} = window.PDPage;
   const KNOWN = 'pd-account';   // the last user name used here, so a returning person gets the login first
   const box = document.querySelector('#account');
-  const s = {data: null, view: '', next: '', invite: '', page: null, fresh: null, busy: false, timer: 0};
+  const s = {data: null, view: '', next: '', invite: '', page: null, fresh: null, busy: false, timer: 0, told: false};
   const w = name => esc(s.data.words[name]);
 
   async function api(path, method = 'GET', body) {
@@ -78,6 +78,10 @@
     document.title = s.data.words[{login: 'login_title', register: 'register_title', reset: 'reset_title', done: 'done_title', me: 'mine'}[view]];
     box.innerHTML = (view === 'done' ? '' : `<p class="acct-back"><a href="${esc(s.next || '/')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>${w('back')}</a></p>`) + VIEWS[view]();
     window.scrollTo(0, 0);
+    if (view === 'register' && !s.page && !s.told) {   // for the admin's 「数据」; an invited uploader is no customer
+      s.told = true;
+      api('/step', 'POST', {step: 'opened'}).catch(() => {});
+    }
   }
   function complain(text) {
     const place = document.querySelector('#accountError');

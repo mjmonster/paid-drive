@@ -157,6 +157,14 @@ class WordsTests(AdminHarness):
             chat_terms.store(con, chat_terms.ChatTerms(agreement=chat_terms.AGREEMENT.replace(chat_terms.ACCOUNTS, chat_terms.NO_ACCOUNTS)))
         self.assertEqual(len(self.ok(self.call("GET"))["outdated"]), 1)
 
+    def test_an_agreement_that_does_not_say_that_visits_are_kept_is_pointed_out(self):
+        overview = self.ok(self.call("GET"))
+        self.assertFalse(overview["agreement_behind"])
+        self.assertIn("使用本站的日期", overview["words"]["agreement"])
+        overview = self.ok(self.call("PUT", "/words", {**overview["words"], "agreement": "自己写的协议"}))
+        self.assertTrue(overview["agreement_behind"])
+        self.assertIn("使用本站的日期", overview["agreement_sentence"])
+
     def test_the_account_agreement_says_how_the_site_sells_and_what_it_keeps(self):
         text = self.phone().state()["agreement"]["text"]
         for words in ("不会自动续费", "到期后停止", "不折算差价", "以付款页面写明的为准", "IP 地址", "Cookie", "联系客服"):

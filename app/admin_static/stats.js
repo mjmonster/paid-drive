@@ -1,5 +1,6 @@
 /* Admin 「数据」 tab: how many people visit, where they come from and how many buy,
- * for one creator's page or the whole site. The numbers come ready from app/stats.py.
+ * for one creator's page or the whole site. The numbers come ready from app/stats.py
+ * and, for registered users, app/user_stats.py.
  * editor.js owns login and the tab bar and hands this tab its container via PDStats.open. */
 window.PDStats = (() => {
   'use strict';
@@ -18,12 +19,26 @@ window.PDStats = (() => {
   const SOURCES = DAILY.filter(([key]) => !['views', 'orders'].includes(key));
   const STEPS = {posts: ['看动态', '打开「动态」瀑布流'], post: ['打开一条动态', '点开一条动态看大图'], uploader: ['看UP主主页', '打开UP主的新主页'], chat: ['看聊天页', '打开「聊天」'], talk_offer: ['想聊天，还没订阅', '点了真人聊天，看到需要订阅'], talk: ['打开真人聊天', '打开和某位UP主的真人聊天'], me: ['看我的', '打开「我的」'],
     plans: ['打开订阅窗口', '点了订阅，看到套餐'], pay: ['点付款', '在订阅窗口点了付款按钮']};
+  const USERS = [
+    ['registered', '注册用户', '全部账号，不含受邀的UP主'], ['new', '新注册', '这段时间里注册的账号'],
+    ['active_today', '今日活跃', '今天登录着打开过页面或操作过的账号，几台设备只算一个'], ['active_week', '7 天活跃', '最近 7 天里用过本站的账号'], ['active_month', '30 天活跃', '最近 30 天里用过本站的账号'],
+    ['paying', '付过款', '付过款的账号，包含 AI 聊天的解锁和回复套餐'], ['never_bought', '从未付款', '注册了但从没付过款'],
+    ['repeat', '多次付款', '付过两次或更多的账号'], ['average_cents', '人均消费', '付过款的账号，平均每个一共付了多少，包含 AI 聊天'],
+    ['subscribers', '订阅中', '现在有订阅的账号，包含客服开通的'], ['new_subscribers', '新订阅用户', '这段时间里第一次付款订阅的账号'], ['expiring', '7 天内到期', '订阅会在 7 天内结束，还没有续订的账号'],
+    ['renewal', '续订率', '这段时间里到期的订阅中，又买了同一位UP主或全部UP主套餐的比例。到期后再买也算，所以以后可能上升'],
+  ];
+  const USER_DAYS = [USERS[1], ['active', '活跃用户', '当天用过本站的账号'], ['buyers', '付款用户', '当天付过款的账号'], USERS[10]];
+  const USER_SOURCES = [['registered', '注册', '这段时间里注册的账号'], ['paying', '其中付过款', ''], ['revenue_cents', '付款金额', '这些账号到现在一共付了多少，包含 AI 聊天']];
+  const USER_STEPS = [['visitors', '来过网站', '来过的浏览器'], ['opened', '打开注册页', '看到注册表单'], ['tried', '点了注册', '点过注册按钮，包括没有成功的'], ['done', '注册成功', ''], ['paid', '注册后付款', '注册以后付过款']];
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
   const duration = value => value == null ? '—' : [Math.floor(value / 60) && Math.floor(value / 60) + ' 分', (value % 60 || value < 60) && value % 60 + ' 秒'].filter(Boolean).join(' ');
-  const FORMATS = {conversion: percent, quick_leave: percent, stay_seconds: duration, revenue_cents: value => '¥' + yuan(value), subscription_cents: value => '¥' + yuan(value)};
-  const show = (key, value) => (FORMATS[key] || (n => Number(n).toLocaleString('en-US')))(value);
+  const FORMATS = {conversion: percent, renewal: percent, average_cents: value => value == null ? '—' : '¥' + yuan(value), quick_leave: percent, stay_seconds: duration, revenue_cents: value => '¥' + yuan(value), subscription_cents: value => '¥' + yuan(value)};
+  const show = (key, value) => (FORMATS[key] || (n => n == null ? '—' : Number(n).toLocaleString('en-US')))(value);
   const heads = columns => columns.map(([, label, help]) => `<th scope="col" title="${esc(help)}">${label}</th>`).join('');
   const cells = (columns, row) => columns.map(([key]) => `<td>${show(key, row[key])}</td>`).join('');
+
+  const tiles = (metrics, totals) => `<div class="stat-tiles">${metrics.map(([key, label, help]) => `<div class="stat-tile" title="${esc(help)}"><span class="stat-label">${label}</span><span class="stat-value">${show(key, totals[key])}</span></div>`).join('')}</div>`;
+  const share = part => `<td><progress class="share" max="1" value="${part.toFixed(3)}" aria-hidden="true"></progress>${percent(part)}</td>`;
 
   async function open(root, ctx) {
     Object.assign(s, {root, ctx});
@@ -49,12 +64,13 @@ window.PDStats = (() => {
         <div class="seg" role="group" aria-label="时间范围">${[7, 30].map(n => `<button type="button" data-stats-days="${n}" class="${n === s.days ? 'is-on' : ''}">近 ${n} 天</button>`).join('')}</div>
         ${mode === 'demo' ? '<span class="stats-note">演示模式的数据，和正式数据分开统计</span>' : ''}
       </div>
-      <div class="stat-tiles">${METRICS.map(([key, label, help]) => `<div class="stat-tile" title="${esc(help)}"><span class="stat-label">${label}</span><span class="stat-value">${show(key, totals[key])}</span></div>`).join('')}</div>
+      ${tiles(METRICS, totals)}
       <h2 class="stats-title">访客来源</h2>
       ${sources.length ? `<table class="stats-table"><thead><tr><th scope="col">来源</th><th scope="col">占比</th>${heads(SOURCES)}</tr></thead>
         <tbody>${sources.map(source).join('')}</tbody></table>` : '<p class="stats-note">这段时间还没有访客。</p>'}
       ${linkMaker()}
       ${appPart()}
+      ${usersPart()}
       <h2 class="stats-title">每日明细</h2>
       <table class="stats-table"><thead><tr><th scope="col">日期</th>${heads(DAILY)}</tr></thead>
         <tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(DAILY, d)}</tr>`).join('')}</tbody></table>
@@ -67,14 +83,34 @@ window.PDStats = (() => {
     if (!visitors) return '';
     return `<h2 class="stats-title">新版：访客走到了哪一步</h2>
       <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col" title="占新版全部访客的比例">占比</th><th scope="col">访客</th><th scope="col">次数</th></tr></thead>
-        <tbody>${steps.map(r => `<tr><th scope="row" title="${esc(STEPS[r.step][1])}">${STEPS[r.step][0]}</th><td><progress class="share" max="1" value="${(r.visitors / visitors).toFixed(3)}" aria-hidden="true"></progress>${percent(r.visitors / visitors)}</td><td>${n(r.visitors)}</td><td>${n(r.times)}</td></tr>`).join('')}</tbody></table>
+        <tbody>${steps.map(r => `<tr><th scope="row" title="${esc(STEPS[r.step][1])}">${STEPS[r.step][0]}</th>${share(r.visitors / visitors)}<td>${n(r.visitors)}</td><td>${n(r.times)}</td></tr>`).join('')}</tbody></table>
       ${posts.length ? `<h2 class="stats-title">新版：最多人打开的动态</h2>
       <table class="stats-table"><thead><tr><th scope="col">动态</th><th scope="col">UP主</th><th scope="col">访客</th><th scope="col" title="在这条动态里打开订阅窗口的访客">打开订阅窗口</th><th scope="col">点付款</th></tr></thead>
         <tbody>${posts.map(p => `<tr><th scope="row">${esc(p.text === null ? '（已删除）' : [...p.text].slice(0, 24).join('') || '（没有文字）')}</th><td>${esc(p.by || '—')}</td><td>${n(p.visitors)}</td><td>${n(p.plans)}</td><td>${n(p.pay)}</td></tr>`).join('')}</tbody></table>` : ''}`;
   }
+  /** Registered users, by account instead of by browser. */
+  function usersPart() {
+    const {users} = s.data, title = '<h2 class="stats-title">注册用户</h2>';
+    if (!users) return `${title}<p class="stats-note">账号属于整个网站，不属于某个主页。请在上方选择「全部主页」查看。</p>`;
+    const {since, totals, steps, returned, sources, days} = users;
+    return `${title}${tiles(USERS, totals)}
+      ${steps ? `<h2 class="stats-title">注册用户：从访问到付款</h2>
+      <table class="stats-table"><thead><tr><th scope="col">步骤</th><th scope="col" title="占来过网站的浏览器的比例">占比</th><th scope="col">浏览器</th></tr></thead>
+        <tbody>${USER_STEPS.map(([key, label, help]) => `<tr><th scope="row" title="${esc(help)}">${label}</th>${share(steps.visitors ? steps[key] / steps.visitors : 0)}<td>${show('', steps[key])}</td></tr>`).join('')}</tbody></table>
+      <p class="stats-note">从 ${esc(steps.since)} 算起，按浏览器计算。</p>` : ''}
+      ${sources.length ? `<h2 class="stats-title">注册用户：来自哪个渠道</h2>
+      <table class="stats-table"><thead><tr><th scope="col">来源</th>${heads(USER_SOURCES)}</tr></thead>
+        <tbody>${sources.map(r => `<tr><th scope="row">${esc(r.label)}</th>${cells(USER_SOURCES, r)}</tr>`).join('')}</tbody></table>` : ''}
+      <h2 class="stats-title">注册用户：注册后还回来吗</h2>
+      <table class="stats-table"><thead><tr><th scope="col">注册后</th><th scope="col" title="正好在那一天又用过本站">回来的比例</th><th scope="col">回来了</th><th scope="col">已到那一天的用户</th></tr></thead>
+        <tbody>${returned.map(r => `<tr><th scope="row">${r.after} 天后</th><td>${percent(r.users ? r.back / r.users : null)}</td><td>${show('', r.back)}</td><td>${show('', r.users)}</td></tr>`).join('')}</tbody></table>
+      <h2 class="stats-title">注册用户：每日明细</h2>
+      <table class="stats-table"><thead><tr><th scope="col">日期</th>${heads(USER_DAYS)}</tr></thead>
+        <tbody>${[...days].reverse().map(d => `<tr><th scope="row">${esc(d.day.slice(5))}</th>${cells(USER_DAYS, d)}</tr>`).join('')}</tbody></table>
+      <p class="stats-note">这一部分按账号计算，同一个人用手机和电脑只算一位，不含受邀的UP主。${since ? `活跃和回访从 ${esc(since)} 开始记录，更早的显示为 —。` : '活跃和回访还没有记录。'}「注册后还回来吗」看最近 90 天，不随上方的时间范围变化。金额不扣除客服处理的退款。</p>`;
+  }
   function source(row) {
-    const share = s.data.totals.visitors ? row.visitors / s.data.totals.visitors : 0;
-    return `<tr><th scope="row">${esc(row.label)}</th><td><progress class="share" max="1" value="${share.toFixed(3)}" aria-hidden="true"></progress>${percent(share)}</td>${cells(SOURCES, row)}</tr>`;
+    return `<tr><th scope="row">${esc(row.label)}</th>${share(s.data.totals.visitors ? row.visitors / s.data.totals.visitors : 0)}${cells(SOURCES, row)}</tr>`;
   }
 
   // ---- tagged links ----------------------------------------------------------

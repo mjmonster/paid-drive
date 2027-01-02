@@ -167,6 +167,13 @@ class AccountPageTests(AdminHarness):
         self.assertEqual(got["sent"], [{"who": "a@b.cn", "old": "correct horse", "new": "a better one"}])
         self.assertEqual((got["gone"], got["kept"]), (["/c/alpha-collection"], ["小明"]))    # the name, never what was typed
 
+    def test_showing_the_form_to_register_is_reported_once_and_never_for_an_invited_uploader(self):
+        script = "await b.click('do', {do: 'to-login'}); await b.click('do', {do: 'to-register'}); return sent('POST /api/account/step');"
+        self.assertEqual(self.page(script), [{"step": "opened"}])
+        self.assertEqual(self.page("return sent('POST /api/account/step');", phone=self.registered()), [])
+        invited = {"POST /api/account/invite": {"name": "Alpha", "slug": "alpha-collection"}}
+        self.assertEqual(self.page(script, hash="#invite=" + "x" * 30, **invited), [])
+
     def test_the_agreement_stands_before_the_buttons_that_agree_to_it(self):
         shown = self.page("return shown();", search="?next=%2Fc%2Falpha-collection")
         self.assertLess(shown.index("《账号协议》"), shown.index("同意协议，一键注册"))
