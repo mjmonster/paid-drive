@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accounts_admin, auth, bpage, companion_admin, creators, direct_admin, earnings, experiments, orders, page as pages, social_admin, social_stats, stats, subscriptions, subscriptions_admin, user_stats, videos as video_rules
+from . import accounts_admin, auth, bpage, companion_admin, creators, direct_admin, earnings, experiments, orders, page as pages, social_admin, social_stats, sources, stats, subscriptions, subscriptions_admin, user_stats, videos as video_rules
 from .access import audit, now
 from .variants import Size
 from .videos import VideoError
@@ -68,6 +68,12 @@ class PayoutRequest(BaseModel):
     creator_id: str = Field(max_length=100)
     amount_cents: int = Field(strict=True, gt=0, le=10**11)
     note: str = Field(default="", max_length=200)
+
+
+class SourceNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(max_length=100)
+    note: str = Field(max_length=60)
 
 
 class OrderSearch(BaseModel):
@@ -304,8 +310,21 @@ def register(application, *, settings, db, catalog, variants, videos, converted_
             # Name each page by its persona (profile name) when it has one.
             choices = [{"id": c["id"], "slug": c["slug"], "title": pages.load(con, c)["profile"].get("name") or c["title"]} for c in listed]
             return {"mode": settings.app_mode, "pages": choices, **stats.report(con, settings.app_mode, days, page),
+                    "source_notes": sources.notes(con),
                     "app": social_stats.report(con, catalog, settings.app_mode, days, page),
                     "users": None if page else user_stats.report(con, settings.app_mode, days)}
+
+    @application.put(base + "/api/sources/note", include_in_schema=False)
+    def note_source(payload: SourceNote, request: Request):
+        """What a channel stands for, such as the tag in ?src=01. An empty note removes it."""
+        session = current_admin(request, write=True)
+        with db.transaction() as con:
+            try:
+                source = sources.write_note(con, payload.source, payload.note)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            audit(con, "source_noted", f"{source} by {session['username']}")
+            return {"source_notes": sources.notes(con)}
 
     @application.post(base + "/api/orders/search", include_in_schema=False)
     def search_orders(payload: OrderSearch, request: Request):

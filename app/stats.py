@@ -191,8 +191,9 @@ def report(con, mode: str, days: int, collection_id: str | None = None, timestam
         table[d].update(_stay([r for r in stays if r["day"] == d]))
     for key, cell in channels.items():
         cell.update(_stay([r for r in stays if (r["source"] or sources.UNRECORDED) == key]))
+    noted = sources.notes(con)
     return {"days": [dict(day=d, **_rated(table[d])) for d in labels], "totals": _rated(totals),
-            "sources": [dict(source=key, label=sources.label(key), **_rated(cell))
+            "sources": [dict(source=key, label=sources.label(key, noted), **_rated(cell))
                         for key, cell in sorted(channels.items(), key=lambda c: (-c[1]["visitors"], -c[1]["revenue_cents"], c[0]))]}
 
 

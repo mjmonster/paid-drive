@@ -70,6 +70,7 @@ window.PDStats = (() => {
       ${sources.length ? `<table class="stats-table"><thead><tr><th scope="col">来源</th><th scope="col">占比</th>${heads(SOURCES)}</tr></thead>
         <tbody>${sources.map(source).join('')}</tbody></table>` : '<p class="stats-note">这段时间还没有访客。</p>'}
       ${linkMaker()}
+      ${notesPart()}
       ${appPart()}
       ${usersPart()}
       <h2 class="stats-title">每日明细</h2>
@@ -104,7 +105,7 @@ window.PDStats = (() => {
         <tbody>${USER_PHONE.map(([key, label, help]) => `<tr><th scope="row" title="${esc(help)}">${label}</th><td>${show('', phone[key])}</td></tr>`).join('')}</tbody></table>` : ''}
       ${sources.length ? `<h2 class="stats-title">注册用户：来自哪个渠道</h2>
       <table class="stats-table"><thead><tr><th scope="col">来源</th>${heads(USER_SOURCES)}</tr></thead>
-        <tbody>${sources.map(r => `<tr><th scope="row">${esc(r.label)}</th>${cells(USER_SOURCES, r)}</tr>`).join('')}</tbody></table>` : ''}
+        <tbody>${sources.map(r => `<tr><th scope="row" class="src-name">${esc(r.label)}</th>${cells(USER_SOURCES, r)}</tr>`).join('')}</tbody></table>` : ''}
       <h2 class="stats-title">注册用户：注册后还回来吗</h2>
       <table class="stats-table"><thead><tr><th scope="col">注册后</th><th scope="col" title="正好在那一天又用过本站">回来的比例</th><th scope="col">回来了</th><th scope="col">已到那一天的用户</th></tr></thead>
         <tbody>${returned.map(r => `<tr><th scope="row">${r.after} 天后</th><td>${percent(r.users ? r.back / r.users : null)}</td><td>${show('', r.back)}</td><td>${show('', r.users)}</td></tr>`).join('')}</tbody></table>
@@ -114,7 +115,7 @@ window.PDStats = (() => {
       <p class="stats-note">这一部分按账号计算，同一个人用手机和电脑只算一位，不含受邀的UP主。${since ? `活跃和回访从 ${esc(since)} 开始记录，更早的显示为 —。` : '活跃和回访还没有记录。'}「注册后还回来吗」看最近 90 天，不随上方的时间范围变化。金额不扣除客服处理的退款。</p>`;
   }
   function source(row) {
-    return `<tr><th scope="row">${esc(row.label)}</th>${share(s.data.totals.visitors ? row.visitors / s.data.totals.visitors : 0)}${cells(SOURCES, row)}</tr>`;
+    return `<tr><th scope="row" class="src-name">${esc(row.label)}${['direct', 'unrecorded'].includes(row.source) ? '' : ' ' + noteButton(row.source)}</th>${share(s.data.totals.visitors ? row.visitors / s.data.totals.visitors : 0)}${cells(SOURCES, row)}</tr>`;
   }
 
   // ---- tagged links ----------------------------------------------------------
@@ -130,6 +131,39 @@ window.PDStats = (() => {
       <p class="stats-note" id="sourceLinkText">每个渠道发一个专用链接，就能看到各渠道带来的访客和收入。链接指向上方选中的主页。</p>
     </form>`;
   }
+
+  // ---- what a tag stands for -------------------------------------------------
+  const noteButton = source => `<button class="tool-link" type="button" data-source-note="${esc(source)}">备注</button>`;
+  function notesPart() {
+    const notes = Object.entries(s.data.source_notes);
+    return `<form class="cr-add" id="sourceNote">
+      <input name="source" placeholder="渠道名，例如 01" aria-label="要备注的渠道名" maxlength="100" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <input name="note" placeholder="代表什么，例如 小红书第一篇笔记" aria-label="渠道备注" maxlength="60" autocomplete="off">
+      <button class="btn btn-primary" type="submit">保存备注</button>
+      <p class="stats-note">备注只在后台显示，访客看不到。备注留空再保存，就会删除。</p>
+    </form>
+    ${notes.length ? `<table class="stats-table"><thead><tr><th scope="col">渠道名</th><th scope="col">备注</th><th scope="col">修改</th></tr></thead>
+      <tbody>${notes.map(([source, note]) => `<tr><th scope="row">${esc(source)}</th><td class="src-name">${esc(note)}</td><td>${noteButton(source)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-source-note]');
+    if (!button) return;
+    const {source, note} = s.root.querySelector('#sourceNote').elements;
+    source.value = button.dataset.sourceNote;
+    note.value = s.data.source_notes[source.value] || '';
+    note.focus();
+  });
+  document.addEventListener('submit', async event => {
+    const form = event.target.closest('#sourceNote');
+    if (!form) return;
+    event.preventDefault();
+    const {source, note} = form.elements;
+    try {
+      await s.ctx.api('/api/sources/note', {method: 'PUT', body: {source: source.value.trim(), note: note.value}});
+      s.ctx.toast(note.value.trim() ? '备注已保存。' : '备注已删除。');
+      await load();
+    } catch (error) { s.ctx.toast(error.message, true); }
+  });
 
   document.addEventListener('click', event => {
     const range = event.target.closest('[data-stats-days]');

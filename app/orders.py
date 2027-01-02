@@ -131,5 +131,5 @@ def detail(con, mode, reference) -> dict | None:
     return {**_brief(row, names), "term": term, "trade_no": row["trade_no"], "method": row["method"], "revoked_at": row["revoked_at"],
             "customer": {"number": _number(row), "account_email": row["account_email"], "email": row["email"], "email_typed": row["email_typed"], "email_verified": bool(row["email_verified"]), "ip": row["ip"],
                          "region": ip_region.locate(row["ip"]), "device": order_clients.device(row["user_agent"]),
-                         "source": sources.label(source) if source else None},
+                         "source": sources.label(source, sources.notes(con)) if source else None},
             "page": _page(con, row, names), "chat": _chat(con, row), "trail": _trail(con, reference), "others": _others(con, row, names)}
