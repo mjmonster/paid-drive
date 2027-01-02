@@ -220,25 +220,24 @@ class PublishTests(SkillHarness):
         self.prepare(folder)
         self.assertEqual([image.size for image in self.shown(folder)], [(900, 1104)])
 
-    def test_the_times_are_by_day_in_the_next_24_hours_and_half_an_hour_apart(self):
+    def test_the_times_are_random_by_day_in_the_next_24_hours(self):
         for hour in range(0, 24, 5):
             start = 1_800_000_000 - 1_800_000_000 % 86400 + hour * 3600
-            taken = [start + 6 * 3600]
-            times = tool.random_times(15, start, taken, 24, random.Random(hour))
+            times = tool.random_times(100, start, 24, random.Random(hour))
             with self.subTest(hour=hour):
-                self.assertEqual(len(times), 15)
+                self.assertEqual(len(times), 100)
                 for at in times:
                     self.assertTrue(start < at <= start + 86400)
                     minutes = (at + 8 * 3600) % 86400 // 60
                     self.assertTrue(8 * 60 <= minutes <= 23 * 60 + 30, minutes)
-                every = sorted(times + taken)
-                self.assertGreaterEqual(min(b - a for a, b in zip(every, every[1:])), 1800)
-        self.assertNotEqual(tool.random_times(3, start, [], 24, random.Random(1)), tool.random_times(3, start, [], 24, random.Random(2)))
+                every = sorted(times)
+                self.assertLess(min(b - a for a, b in zip(every, every[1:])), 1800)
+        self.assertNotEqual(tool.random_times(3, start, 24, random.Random(1)), tool.random_times(3, start, 24, random.Random(2)))
 
-    def test_too_many_posts_for_one_day_need_a_longer_time(self):
+    def test_a_period_that_is_all_night_is_said(self):
+        midnight = 1_800_000_000 - 1_800_000_000 % 86400 + 16 * 3600    # 00:00 in Beijing
         with self.assertRaisesRegex(tool.Stop, "--hours"):
-            tool.random_times(60, 1_800_000_000, [], 24, random.Random(1))
-        self.assertEqual(len(tool.random_times(60, 1_800_000_000, [], 96, random.Random(1))), 60)
+            tool.random_times(1, midnight, 2, random.Random(1))
 
     def test_preparing_again_keeps_the_times_that_were_shown(self):
         folder = self.ready()
