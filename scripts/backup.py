@@ -15,6 +15,7 @@ from pathlib import Path
 import sqlite3
 import tarfile
 import tempfile
+import time
 
 
 def create_backup(database: Path, content: Path, output: Path, support_qr: Path | None = None) -> Path:
@@ -41,7 +42,9 @@ def create_backup(database: Path, content: Path, output: Path, support_qr: Path 
         source = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=30)
         target = sqlite3.connect(snapshot)
         try:
-            source.backup(target, pages=1024)
+            # In one step: SQLite starts a copy made in several steps again whenever a visitor writes
+            # in between. The site uses WAL, so nobody waits for this.
+            source.backup(target)
             check = target.execute("PRAGMA integrity_check").fetchone()
             if check != ("ok",):
                 raise RuntimeError("SQLite integrity check failed; no backup written.")
@@ -61,7 +64,9 @@ def create_backup(database: Path, content: Path, output: Path, support_qr: Path 
         os.close(handle)
         temporary = Path(temporary_name)
         try:
-            with tarfile.open(temporary, "w:gz", dereference=False) as archive:
+            # Level 0 stores without compressing. Nearly all of it is photos, which do not get smaller:
+            # any other level costs minutes of CPU on the server. It stays an ordinary .tar.gz.
+            with tarfile.open(temporary, "w:gz", compresslevel=0, dereference=False) as archive:
                 archive.add(snapshot, arcname="data/paiddrive.sqlite3")
                 archive.add(content, arcname="content")
                 archive.add(metadata, arcname="backup.json")
@@ -81,11 +86,12 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--support-qr", type=Path)
     args = parser.parse_args()
+    started = time.monotonic()
     try:
         result = create_backup(args.database, args.content, args.output, args.support_qr)
     except (OSError, ValueError, sqlite3.Error, RuntimeError) as error:
         parser.exit(1, f"Backup failed: {error}\n")
-    print(f"Backup created: {result}")
+    print(f"Backup created: {result} ({result.stat().st_size / 1e6:.1f} MB in {time.monotonic() - started:.1f}s)")
 
 
 if __name__ == "__main__":
