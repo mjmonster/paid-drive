@@ -6,7 +6,7 @@ Built on 2027-01-01 after the owner's design. It stays closed until the admin op
 
 | Address | What | Code |
 |---|---|---|
-| `/` | 动态: posts of all uploaders and of the site, newest first | `app/social_posts.py` |
+| `/` | 动态: posts of all uploaders and of the site with at least one picture to see, newest first | `app/social_posts.py` |
 | `/p/<uploader>/<post>` | One post, over the feed. `-` as the uploader: a post without one | `app/social_posts.py` |
 | `/chat` | 聊天: subscribed uploaders, then the others | `app/social_uploaders.py` |
 | `/chat/<uploader>` | The chat with a person, for test accounts | `app/direct_*.py`, `app/static/social_talk.js` |
@@ -21,6 +21,7 @@ The routes are in `app/social_web.py` and `app/social_admin.py`; the pages in `a
 
 - **Switch:** off, preview (only who opened the preview link), on. Each preview has a new link.
 - **Who sees what** is decided where it always was (`unlocked`, `page.for_viewer`). A locked picture is a number, nothing else. Posts without a picture to see are left out.
+- **On top:** the admin ticks up to 10 uploaders in 「新版」; the latest few posts of each (3 unless changed) come first (`app/social_top.py`).
 - **Texts:** one set for the whole site. A new text is one line in `app/social_words.py`; a test fails when a page has a text of its own.
 - **Nickname:** 2 to 20 characters, 3 changes a day, never an uploader's name. Until one is chosen it is made up, such as 粉丝4821.
 - **Background:** an uploader sends her own; it is shown after the admin agreed. Until then, and without one, it is her page's cover.
