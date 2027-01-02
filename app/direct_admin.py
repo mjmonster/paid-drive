@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_refusals as refusals, direct_settings as chat, direct_terms as terms, subscriptions
+from . import accounts, creators, direct_cases as cases, direct_messages as messages, direct_people as people, direct_refusals as refusals, direct_settings as chat, direct_terms as terms, phones, subscriptions
 from .access import audit
 
 
@@ -41,7 +41,7 @@ def register(application, *, base, settings, db, current_admin):
 
     def overview(con) -> dict:
         names, plans = {c["id"]: c["name"] for c in creators.names(con)}, subscriptions.plans(con)
-        return {"stage": chat.stage(con), "testers": chat.testers(con), "limits": chat.limits(con).model_dump(),
+        return {"stage": chat.stage(con), "phones_open": phones.stage(con) == "on", "testers": chat.testers(con), "limits": chat.limits(con).model_dump(),
                 "terms": {"id": terms.fingerprint(terms.load(con)), **terms.load(con).model_dump()}, "fields": terms.FIELDS,
                 "uploaders": [{"id": c["id"], "name": c["name"], "on": chat.uploader_on(con, c["id"]), "answering": chat.answering(con, c["id"]), **messages.figures(con, c["id"]),
                                "subscribers": subscriptions.holders(con, settings.app_mode, subscriptions.PERSON, c["id"]),
@@ -69,7 +69,7 @@ def register(application, *, base, settings, db, current_admin):
 
     @application.put(base + "/stage", include_in_schema=False)
     def put_stage(payload: StageForm, request: Request):
-        return change(request, "direct_stage", payload.stage, lambda con: chat.switch(con, payload.stage))
+        return change(request, "direct_stage", payload.stage, lambda con: chat.switch(con, payload.stage, phones.stage(con) == "on"))
 
     @application.put(base + "/uploaders/{creator_id}", include_in_schema=False)
     def switch_uploader(creator_id: str, payload: Switch, request: Request):

@@ -5,7 +5,7 @@ import secrets
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import account_words as wording, accounts, chat_terms, creators, page as pages, phones as numbers, uploaders
+from . import account_words as wording, accounts, chat_terms, creators, direct_settings, page as pages, phones as numbers, uploaders
 from .access import audit
 from .auth import hash_password
 from .sms import masked
@@ -30,6 +30,15 @@ class StageForm(Form):
     stage: str = Field(max_length=20)
 
 
+class SmsForm(Form):
+    secret_id: str = Field(default="", max_length=100)     # both empty: as saved
+    secret_key: str = Field(default="", max_length=100)
+    app_id: str = Field(max_length=20)
+    sign_name: str = Field(max_length=20)
+    template_id: str = Field(max_length=20)
+    minutes: bool
+
+
 class DailyForm(Form):
     a_day: int = Field(strict=True, ge=1, le=10000)
 
@@ -42,10 +51,9 @@ def register(application, *, base, settings, db, catalog, current_admin, phones)
     base += "/api/accounts"
 
     def phone_part(con) -> dict:
-        """``sent``: what the stand-in was given. A real sender has nothing to show here, and must not."""
         key = numbers.test_key(con)
-        return {"stage": numbers.stage(con), "a_day": numbers.a_day(con), "bound": numbers.count(con), "link": key and f"{settings.app_url}/account?phone_test={key}",
-                "sent": [{**one, "phone": masked(one["phone"])} for one in reversed(getattr(phones.sender, "sent", ()))]}
+        return {"stage": numbers.stage(con), "a_day": numbers.a_day(con), "bound": numbers.count(con), "link": key and f"{settings.app_url}/account?phone_test={key}", "sms": phones.sender.described(con), "chat_open": direct_settings.stage(con) == "on",
+                "sent": [{**one, "phone": masked(one["phone"])} for one in reversed(phones.sender.sent)]}
 
     def overview(con) -> dict:
         listed = [c for c in creators.listing(con, settings.app_mode) if c["status"] != "removed"]
@@ -80,7 +88,20 @@ def register(application, *, base, settings, db, catalog, current_admin, phones)
 
     @application.put(base + "/phone/stage", include_in_schema=False)
     def switch_phones(payload: StageForm, request: Request):
-        return change(request, "phone_stage", payload.stage, lambda con: numbers.switch(con, payload.stage))
+        return change(request, "phone_stage", payload.stage, lambda con: numbers.switch(con, payload.stage, phones.sender.real(con)))
+
+    @application.put(base + "/sms", include_in_schema=False)
+    def put_sms(payload: SmsForm, request: Request):
+        typed = {name: value.strip() if isinstance(value, str) else value for name, value in payload.model_dump().items()}
+        return change(request, "sms_settings", "", lambda con: phones.sender.save(con, **typed))
+
+    @application.delete(base + "/sms", include_in_schema=False)
+    def remove_sms(request: Request):
+        def remove(con):
+            if numbers.stage(con) == "on":
+                raise ValueError("手机号验证已经对所有人开放。请先停止开放，再移除。")
+            return phones.sender.remove(con)
+        return change(request, "sms_removed", "", remove)
 
     @application.put(base + "/phone/limit", include_in_schema=False)
     def limit_phones(payload: DailyForm, request: Request):

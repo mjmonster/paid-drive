@@ -237,7 +237,7 @@ Someone the AI chat already marked as under 18 cannot use this chat either. Whet
 
 ### Phone number check
 
-**Status:** built on 2027-01-02 at the owner's word, with the stand-in only: no message is really sent, and it cannot be opened to customers. What is left is under "Before real messages" below.
+**Status:** built on 2027-01-02 at the owner's word, and opened to customers by step 8 once messages really go out.
 
 **Decided:**
 
@@ -313,9 +313,7 @@ The portal shows only the last four digits. The inbox shows nothing.
 
 **Before real messages:**
 
-1. The name in front of each message, such as 【…】, and the approved text belong to the other project's setup. This site probably needs its own, or fans get a code from a name they do not know.
-2. A Tencent version of `Sender` in `app/sms.py`, its keys in the portal (locked with `app/secret_box.py`), and refusing real messages on a developer's computer.
-3. A stage "open" in `app/phones.py`, possible only with a real sender.
+The name in front of each message, such as 【…】, and the approved text belong to the other project's setup. This site probably needs its own, or fans get a code from a name they do not know. Both are typed in the portal's 「用户」 tab with the keys (「短信服务（腾讯云）」).
 
 ## 13. Code
 
@@ -352,7 +350,7 @@ A fan names the uploader, never a conversation. The server finds the conversatio
 
 ## 14. Build order
 
-Each step is tested first and can be merged alone. The switch stays off for customers until step 8.
+Each step is tested first and can be merged alone. The switch stays off for customers until the owner opens it with step 8.
 
 | Step | What is built | It is done when |
 |---|---|---|
@@ -363,7 +361,7 @@ Each step is tested first and can be merged alone. The switch stays off for cust
 | 5 | The notice, rules, help card, reports, mutes, admin queue, deleting old messages | Every row of "What the server checks" in section 12 has a test |
 | 6 | The tick box 「真人聊天」, the subscribe page, the ended state, the waiting-time figures, and the steps towards paying on the statistics page | Every row of the table in section 10 has a test |
 | 7 (built, with the stand-in) | The phone number: optional when registering, possible to add later, needed for chat, and resetting a password with it. **Only after the owner's go-ahead** | Tapping chat without a number asks for it and then opens the conversation, nobody can write without one, the plan says so before paying, and a code dies after 5 wrong tries |
-| 8 | A test with your own accounts, then one uploader | The owner has given the go-ahead, and someone is named to answer every day |
+| 8 (switches built, not opened) | A test with your own accounts, then one uploader | The owner has given the go-ahead, and someone is named to answer every day |
 
 After that, in this order: email about unread messages, uploader pictures, voice. Instant delivery only if fans ask for it.
 
@@ -404,6 +402,18 @@ After that, in this order: email about unread messages, uploader pictures, voice
 - **Who chatted before** and has no number reads everything, and finds 「绑定手机号」 in place of the field.
 - **Customer service** finds an account by its whole number and can remove the number. The list shows the last four digits.
 - **「数据」** has a new step, 「想聊天，还没绑定手机号」, and a table of its own: saw the field, asked for a code, added the number, reset the password.
+
+**What step 8 adds:** the way to open it. Each switch waits for the one before it, and none can be taken away under an open one:
+
+1. **SMS keys** in 「用户」. `Messages` in `app/sms.py` (Proxy) sends with Tencent Cloud when there are keys and the site runs for real, and otherwise with the stand-in. A developer's computer never sends a real message.
+2. **Phone numbers for everyone,** in 「用户」. Possible only while messages really go out. If the keys are lost later, people are told that the code was not sent; the stand-in never takes over.
+3. **The chat for everyone,** in 「真人聊天」. Possible only while phone numbers are open to everyone.
+
+- **Guests** see the chat button and the plans once it is open, and log in to go on.
+- **Going back to the test** closes the chat for customers, paid or not. Customer service handles the money.
+- **A message that failed** shows Tencent's reason in the portal.
+
+**Before opening it, outside the code:** the approved signature and text, one real message to your own phone, the texts and agreements confirmed, and someone named to answer every day.
 
 **Smallest useful version:** steps 1 to 4 are enough to try it yourself. Steps 5 and 6 are needed before any customer uses it, and step 7 unless the owner says otherwise. Steps 1 to 6 do not wait for the phone question.
 

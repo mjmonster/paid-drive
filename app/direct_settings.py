@@ -1,7 +1,7 @@
 """The chat with a person: its switch, its test accounts and its limits (Repository).
 
-Closed, or open to the accounts the admin names. Opening it to customers is not built yet, on purpose: what they need
-first is in docs/CHAT_SYSTEM.md, section 14.
+Closed, a test for the accounts the admin names, or open to everyone with a plan that has it. It opens only when everyone can
+prove a phone number (docs/CHAT_SYSTEM.md, section 14).
 """
 import json
 
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .access import now
 
-STAGES = ("off", "test")
+STAGES = ("off", "test", "on")
 
 
 class Limits(BaseModel):
@@ -38,9 +38,11 @@ def _store(con, to, kept: Limits):
                 (to, kept.model_dump_json(), now()))
 
 
-def switch(con, to):
+def switch(con, to, phones_open):
     if to not in STAGES:
         raise ValueError("没有这个选项。")
+    if to == "on" and not phones_open:
+        raise ValueError("还不能开放：请先在「用户」里把手机号验证对所有人开放。")
     _store(con, to, limits(con))
 
 
@@ -80,13 +82,14 @@ def switch_uploader(con, creator_id, on):
 
 def is_open_to(con, user_id) -> bool:
     """Whether the chat is there for this account at all. While it is a test: for the test accounts."""
-    return bool(user_id) and stage(con) == "test" and is_tester(con, user_id)
+    at = stage(con)
+    return bool(user_id) and (at == "on" or at == "test" and is_tester(con, user_id))
 
 
 def sold_to(con, user_id, creator_id) -> bool:
     """Whether a plan with the chat may be shown to them on her page (None: a plan for all, which needs one uploader who
-    takes part). Nobody pays for a chat they cannot open."""
-    return is_open_to(con, user_id) and (uploader_on(con, creator_id) if creator_id else any(
+    takes part). Nobody pays for a chat they cannot open. Once it is open, guests see it too and log in to buy."""
+    return (stage(con) == "on" or is_open_to(con, user_id)) and (uploader_on(con, creator_id) if creator_id else any(
         uploader_on(con, r["creator_id"]) for r in con.execute("SELECT creator_id FROM direct_uploaders WHERE is_on=1").fetchall()))
 
 

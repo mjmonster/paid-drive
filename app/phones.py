@@ -3,8 +3,8 @@
 Optional, mainland only, one number for one account and never changed by its owner; customer service can take it away
 (owner, 2027-01-01). Kept encrypted, with a keyed hash to find it again.
 
-Closed, or a test: for browsers that opened the test's link and for the chat's test accounts. Opening it to customers needs
-a real sender in app/sms.py first, or they would wait for messages that never come.
+Closed; a test, for browsers that opened the test's link and for the chat's test accounts; or open to everyone. It opens only
+while messages really go out (app/sms.py), or people would wait for what never comes, and it cannot close under an open chat.
 """
 from dataclasses import dataclass
 import hmac
@@ -16,7 +16,7 @@ from . import direct_settings, phone_codes as codes
 from .access import now
 from .sms import NotSent, masked
 
-STAGES = ("off", "test")
+STAGES = ("off", "test", "on")
 COOKIE = "paiddrive_phone_test"
 NUMBER = re.compile(r"1[3-9]\d{9}")
 USUAL_A_DAY = 200
@@ -43,10 +43,14 @@ def a_day(con) -> int:
     return row["a_day"] if row else USUAL_A_DAY
 
 
-def switch(con, to):
-    """Every test begins with a new key, so a link given out earlier stops working."""
+def switch(con, to, real):
+    """Every test begins with a new key, so a link given out earlier stops working. ``real``: messages really go out."""
     if to not in STAGES:
         raise ValueError("没有这个选项。")
+    if to == "on" and not real:
+        raise ValueError("还不能开放：短信还发不出去。请先接入腾讯云短信。")
+    if to != "on" and direct_settings.stage(con) == "on":
+        raise ValueError("真人聊天已经对所有人开放，需要手机号。请先在「真人聊天」里停止开放。")
     if to != stage(con):
         con.execute("INSERT INTO phone_settings(id,stage,test_key,a_day,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage,test_key=excluded.test_key,updated_at=excluded.updated_at",
                     (to, secrets.token_urlsafe(24) if to == "test" else None, a_day(con), now()))
@@ -63,7 +67,7 @@ def key_fits(con, key) -> bool:
 
 def offered(con, user_id, key="") -> bool:
     """Whether this browser sees anything of it. ``key``: from the test's link."""
-    return stage(con) == "test" and (key_fits(con, key) or bool(user_id) and direct_settings.is_tester(con, user_id))
+    return stage(con) == "on" or stage(con) == "test" and (key_fits(con, key) or bool(user_id) and direct_settings.is_tester(con, user_id))
 
 
 def needed(con) -> bool:
@@ -133,6 +137,9 @@ class Phones:
 
     def _send(self, phone, code, purpose, code_id) -> bool:
         try:
+            with self.db.connection() as con:
+                if stage(con) == "on" and not self.sender.real(con):   # the keys are lost: never the stand-in for a customer
+                    raise NotSent("no_keys")
             self.sender.send(phone, code, purpose)
             return True
         except NotSent as error:

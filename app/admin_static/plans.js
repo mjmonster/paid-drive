@@ -44,7 +44,7 @@ window.PDPlans = (() => {
         <td><span class="cr-status${p.on_sale ? ' active' : ''}">${p.on_sale ? '已上架' : '未上架'}</span></td>
         <td class="cr-tools">${tool('up', '↑', p.id, '', !i)}${tool('down', '↓', p.id, '', i === plans.length - 1)}${tool('edit', '编辑', p.id)}${tool('copy', '复制', p.id)}${p.on_sale ? tool('off', '下架', p.id) : tool('on', '上架', p.id, 'go')}${p.ordered ? '' : tool('delete', '删除', p.id, 'danger')}</td></tr>`).join('')}</tbody></table>` : '<p class="stats-note">还没有套餐。用下面的模板新建一个。</p>'}
       <p class="cr-tools pl-new">${templates.map((t, i) => tool('new', `+ 新建「${esc(t.name)}」`, String(i))).join('')}</p>
-      <p class="stats-note">包含「真人聊天」的套餐，测试期间只有测试账号能看到和购买，而且只在打开了真人聊天的UP主主页上出现。修改或下架套餐，不会影响已经订阅的人：他们按购买时的内容用到到期。支付平台不支持自动续费，到期后需要顾客再次购买；提前续费会加在剩余时间后面。</p>`;
+      <p class="stats-note">包含「真人聊天」的套餐，在真人聊天对所有人开放前，只有测试账号能看到和购买，而且只在打开了真人聊天的UP主主页上出现。修改或下架套餐，不会影响已经订阅的人：他们按购买时的内容用到到期。支付平台不支持自动续费，到期后需要顾客再次购买；提前续费会加在剩余时间后面。</p>`;
   }
 
   function edit() {

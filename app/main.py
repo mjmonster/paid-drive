@@ -31,7 +31,7 @@ from .payment_log import PaymentLog
 from .phones import Phones
 from .payments import PaymentError, ZPay, money_text, new_reference
 from .secret_box import SecretBox
-from .sms import StandIn
+from .sms import Messages
 from .unlocks import SELLS, unlocked
 from .variants import ImageVariants, Size
 from .videos import Videos, cover_number
@@ -107,7 +107,7 @@ def create_app(settings: Settings | None = None):
     gateway = ZPay(settings)
     box = SecretBox(settings.database_path.parent / "secret.key")
     companion_settings = ModelSettings(db, box)
-    sms = StandIn()
+    sms = Messages(db, box, live=settings.app_mode == "live")
     phones = Phones(db, box, sms)
     companion_model = ChatModel(companion_settings)
     payment_log = PaymentLog(db)
